@@ -818,6 +818,17 @@ mod tests {
 	}
 
 	#[test]
+	fn image_slot_flags_round_trip() {
+		let mut pe = synthetic_pe(&[(0x10000, 0x10000, SCN_MEM_EXECUTE)]);
+		pe.resize(0x20000, 0);
+		let flags = ImageFlags::IMAGE_SLOT_8;
+		let xex = Xex2Builder::new(pe).image_flags(flags).build().unwrap();
+		let parsed = crate::Xex2::parse(&xex).unwrap();
+
+		assert_eq!(parsed.security_info.image_info.image_flags, flags);
+	}
+
+	#[test]
 	fn tls_info_round_trips() {
 		let mut pe = synthetic_pe(&[(0x1000, 0x1000, SCN_MEM_EXECUTE)]);
 		pe.resize(0x2000, 0);

@@ -554,11 +554,34 @@ impl_bitflags_serialize!(SystemFlags);
 bitflags! {
 	/// ImageInfo flags (SecurityInfo + 0x10C).
 	///
-	/// Verified by the kernel during XEX loading (sub_8007c4f0). The low 16
-	/// bits must be zero, and bits 29-31 encode the module type (must be
-	/// 0x80000000 for normal title modules).
+	/// Bits 8 through 19 populate the hypervisor's global image slots 0
+	/// through 11 while the image mapping exists.
 	#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 	pub struct ImageFlags: u32 {
+		/// Populates hypervisor image slot 0.
+		const IMAGE_SLOT_0              = 0x0000_0100;
+		/// Populates hypervisor image slot 1.
+		const IMAGE_SLOT_1              = 0x0000_0200;
+		/// Populates hypervisor image slot 2.
+		const IMAGE_SLOT_2              = 0x0000_0400;
+		/// Populates hypervisor image slot 3.
+		const IMAGE_SLOT_3              = 0x0000_0800;
+		/// Populates hypervisor image slot 4.
+		const IMAGE_SLOT_4              = 0x0000_1000;
+		/// Populates hypervisor image slot 5.
+		const IMAGE_SLOT_5              = 0x0000_2000;
+		/// Populates hypervisor image slot 6.
+		const IMAGE_SLOT_6              = 0x0000_4000;
+		/// Populates hypervisor image slot 7.
+		const IMAGE_SLOT_7              = 0x0000_8000;
+		/// Populates hypervisor image slot 8.
+		const IMAGE_SLOT_8              = 0x0001_0000;
+		/// Populates hypervisor image slot 9.
+		const IMAGE_SLOT_9              = 0x0002_0000;
+		/// Populates hypervisor image slot 10.
+		const IMAGE_SLOT_10             = 0x0004_0000;
+		/// Populates hypervisor image slot 11.
+		const IMAGE_SLOT_11             = 0x0008_0000;
 		/// Image uses 4K pages instead of the default 64K. Must be consistent
 		/// between SecurityInfo offsets 0x10C and 0x110 or the kernel rejects
 		/// the image. System modules use 4K pages because they're small and
