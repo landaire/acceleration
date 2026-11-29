@@ -299,18 +299,41 @@ impl std::fmt::Display for DeviceId {
 }
 
 bitflags! {
-	/// Game region bitmask. Used in both keyvault (u16) and XEX ImageInfo (u32).
-	///
-	/// The console's keyvault stores which regions it supports. XEX executables
-	/// store which regions they're allowed to run in. The kernel ANDs them
-	/// together during load.
+	/// XEX ImageInfo game regions. Byte n holds the sub-regions of console
+	/// region area n: the hypervisor loads an image on a console whose
+	/// [`ConsoleGameRegion`] has area A and sub-region bits S when
+	/// `(S << 8 * A) & regions` is nonzero. Area names follow the default
+	/// locales the dashboard picks for each region.
 	#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 	pub struct GameRegion: u32 {
-		const NTSC_US = 0x000000FF;
-		const NTSC_JP = 0x0000FF00;
-		const PAL     = 0x00FE0000;
-		const PAL_AU  = 0x01000000;
-		const ALL     = 0x01FEFFFF;
+		/// Area 0.
+		const NORTH_AMERICA         = 0x0000_00FF;
+		/// Area 1, sub-region 0: console region 0x101.
+		const JAPAN                 = 0x0000_0100;
+		/// Area 1, sub-regions 2 to 7, which the dashboard lists as other
+		/// Asian regions.
+		const OTHER_ASIA            = 0x0000_FC00;
+		/// Area 2, sub-region 0: console region 0x201.
+		const AUSTRALIA_NEW_ZEALAND = 0x0001_0000;
+		/// Area 2, sub-regions 1 to 7.
+		const EUROPE                = 0x00FE_0000;
+	}
+}
+
+/// A console's game region, stored in the keyvault: the area in the high byte
+/// and a set of sub-region bits in the low byte. See [`GameRegion`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ConsoleGameRegion(pub u16);
+
+impl Serialize for ConsoleGameRegion {
+	fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+		s.serialize_u16(self.0)
+	}
+}
+
+impl<'de> Deserialize<'de> for ConsoleGameRegion {
+	fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+		Ok(ConsoleGameRegion(u16::deserialize(d)?))
 	}
 }
 

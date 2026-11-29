@@ -124,7 +124,7 @@ async fn open_stfs_package(sender: Sender<BackgroundTaskMessage>) -> anyhow::Res
 
 		let data = Arc::new(file.read().await);
 		let parsed_package = XContentPackage::parse(data.as_slice())?;
-		let fs = parsed_package.inner_file_system.into_vfs_path(data);
+		let fs = parsed_package.inner_file_system.into_vfs_path(data)?;
 		let package_ref = XContentPackageReference { header: parsed_package.header, fs };
 
 		sender

@@ -28,6 +28,7 @@ rust_library(
     features = [],
     deps = [
         "//crates/stfs:stfs",
+        "//crates/svod:svod",
         "//crates/xecrypt:xecrypt",
         "//crates/xenon_types:xenon_types",
         "//third-party/rust:byteorder",
@@ -56,6 +57,7 @@ rust_test(
     },
     deps = [
         "//crates/stfs:stfs",
+        "//crates/svod:svod",
         "//crates/xecrypt:xecrypt",
         "//crates/xenon_types:xenon_types",
         "//third-party/rust:byteorder",
@@ -82,6 +84,7 @@ rust_test(
     },
     deps = [
         "//crates/stfs:stfs",
+        "//crates/svod:svod",
         "//crates/xecrypt:xecrypt",
         "//crates/xenon_types:xenon_types",
         "//third-party/rust:byteorder",

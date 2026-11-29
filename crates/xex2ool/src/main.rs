@@ -7,22 +7,30 @@ use clap::Parser;
 use clap::Subcommand;
 use clap::ValueEnum;
 use memmap2::Mmap;
-use tabled::Table;
-use tabled::Tabled;
-use tabled::builder::Builder;
-use tabled::settings::Style;
 use tempfile::Builder as TempFileBuilder;
 use xex2::Xex2;
+use xex2::header::OptionalHeaderKey;
+use xex2::opt::Privileges;
+use xex2::opt::SystemFlags;
 
+mod flags;
 mod idc;
 mod kernel_exports;
+mod report;
 mod xml;
 
-#[derive(Clone, Copy, ValueEnum, Default)]
+use crate::flags::DecodedFlags;
+use crate::report::Cell;
+use crate::report::Report;
+use crate::report::Section;
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
 enum OutputFormat {
 	#[default]
 	Text,
 	Json,
+	/// Markdown tables; supported by `info` and `imports`
+	Markdown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
@@ -58,11 +66,11 @@ struct LimitArgs {
 	#[arg(short = 'r', long)]
 	region: bool,
 
-	/// Remove bounding path restriction
+	/// Remove the bounding path optional header entry
 	#[arg(short = 'b', long)]
 	bounding_path: bool,
 
-	/// Remove device ID restriction
+	/// Remove the device ID optional header entry
 	#[arg(short = 'd', long)]
 	device_id: bool,
 
@@ -74,11 +82,11 @@ struct LimitArgs {
 	#[arg(short = 'y', long)]
 	dates: bool,
 
-	/// Remove keyvault privilege restrictions
+	/// Remove the console feature requirement (clears image flag FEATURE_CHECK)
 	#[arg(short = 'v', long)]
 	kv_privileges: bool,
 
-	/// Remove signed-keyvault-only restriction
+	/// Remove the title ownership requirement (clears image flag OWNERSHIP_CHECK)
 	#[arg(short = 'k', long)]
 	signed_kv_only: bool,
 
@@ -268,8 +276,24 @@ enum Commands {
 	},
 }
 
+/// Rejects Markdown for commands that have no Markdown output.
+fn check_format(args: &Args) -> Result<(), clap::Error> {
+	let supports_markdown = matches!(args.command, Commands::Info { .. } | Commands::Imports { .. });
+	if args.format == OutputFormat::Markdown && !supports_markdown {
+		return Err(<Args as clap::CommandFactory>::command().error(
+			clap::error::ErrorKind::ArgumentConflict,
+			"--format markdown is supported only by the info and imports commands",
+		));
+	}
+
+	Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
 	let args = Args::parse();
+	if let Err(error) = check_format(&args) {
+		error.exit();
+	}
 	let fmt = args.format;
 
 	match args.command {
@@ -344,69 +368,63 @@ fn cmd_info(path: &PathBuf, extended: bool, fmt: OutputFormat) -> anyhow::Result
 	let data = fs::read(path)?;
 	let xex = Xex2::parse(&data)?;
 
-	if matches!(fmt, OutputFormat::Json) {
-		let info = info_json(&xex, &data, extended)?;
-		println!("{}", serde_json::to_string_pretty(&info)?);
-		return Ok(());
+	match fmt {
+		OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&info_json(&xex, &data, extended)?)?),
+		OutputFormat::Text => print!("{}", info_report(&xex, &data, extended)?.to_text()),
+		OutputFormat::Markdown => print!("{}", info_report(&xex, &data, extended)?.to_markdown()),
 	}
 
+	Ok(())
+}
+
+fn info_report(xex: &Xex2, data: &[u8], extended: bool) -> anyhow::Result<Report> {
 	let header = &xex.header;
 	let security = &xex.security_info;
 	let file_format = header.file_format_info()?;
+	let flags = |decoded: DecodedFlags| Cell::lines(decoded.to_lines());
 
-	let mut b = Builder::default();
+	let mut report = Report::default();
+	let mut info = Section::fields("Module Info");
 
-	use xex2::opt::AllowedMediaTypes;
-	use xex2::opt::ModuleFlags;
+	info.field("Module Flags", flags(DecodedFlags::new(header.module_flags)));
+	info.field("Image Flags", flags(DecodedFlags::image_flags(security.image_info.image_flags)));
+	if let Some(system_flags) = header.system_flags() {
+		info.field("System Flags", flags(DecodedFlags::new(system_flags)));
+	}
+	if let Some(privileges) = header.privileges() {
+		info.field("Privileges", flags(DecodedFlags::new(privileges)));
+	}
 
-	b.push_record([
-		"Module Flags",
-		&format_flags(
-			header.module_flags,
-			&[
-				(ModuleFlags::TITLE, "Title"),
-				(ModuleFlags::EXPORTS_TO_TITLE, "ExportsToTitle"),
-				(ModuleFlags::SYSTEM_DEBUGGER, "SystemDebugger"),
-				(ModuleFlags::DLL, "DLL"),
-				(ModuleFlags::PATCH, "Patch"),
-				(ModuleFlags::PATCH_DELTA, "PatchDelta"),
-				(ModuleFlags::PATCH_FULL, "PatchFull"),
-				(ModuleFlags::BOUND_PATH, "BoundPath"),
-				(ModuleFlags::DEVICE_ID, "DeviceID"),
-			],
-		),
-	]);
-
-	b.push_record(["Data Offset", &format!("{:#010x}", header.data_offset)]);
-	b.push_record(["Load Address", &format!("{:#010x}", security.image_info.load_address)]);
-	b.push_record(["Image Size", &format!("{:#010x}", security.image_size)]);
+	info.field("Data Offset", format!("{:#010x}", header.data_offset));
+	info.field("Load Address", format!("{:#010x}", security.image_info.load_address));
+	info.field("Image Size", format!("{:#010x}", security.image_size));
 
 	if let Some(entry) = header.entry_point() {
-		b.push_record(["Entry Point", &format!("{:#010x}", entry)]);
+		info.field("Entry Point", format!("{entry:#010x}"));
 	}
 	if let Some(base) = header.original_base_address() {
-		b.push_record(["Original Base", &format!("{:#010x}", base)]);
+		info.field("Original Base", format!("{base:#010x}"));
 	}
 	if let Some(stack) = header.default_stack_size() {
-		b.push_record(["Default Stack", &format!("{:#010x}", stack)]);
+		info.field("Default Stack", format!("{stack:#010x}"));
 	}
 	if let Some(heap) = header.default_heap_size() {
-		b.push_record(["Default Heap", &format!("{:#010x}", heap)]);
+		info.field("Default Heap", format!("{heap:#010x}"));
 	}
 
 	if let Some(exec) = header.execution_info() {
-		b.push_record(["Title ID", &format!("{}", exec.title_id)]);
-		b.push_record(["Media ID", &format!("{}", exec.media_id)]);
-		b.push_record(["Version", &format!("{}", exec.version)]);
-		b.push_record(["Base Version", &format!("{}", exec.base_version)]);
-		b.push_record(["Disc", &format!("{}/{}", exec.disc_number, exec.disc_count)]);
-		b.push_record(["Savegame ID", &format!("{:08X}", exec.savegame_id)]);
+		info.field("Title ID", exec.title_id.to_string());
+		info.field("Media ID", exec.media_id.to_string());
+		info.field("Version", exec.version.to_string());
+		info.field("Base Version", exec.base_version.to_string());
+		info.field("Disc", format!("{}/{}", exec.disc_number, exec.disc_count));
+		info.field("Savegame ID", format!("{:08X}", exec.savegame_id));
 	}
 
-	b.push_record(["Encryption", &format!("{:?}", file_format.encryption_type)]);
-	b.push_record(["Compression", &format!("{:?}", file_format.compression_type)]);
+	info.field("Encryption", format!("{:?}", file_format.encryption_type));
+	info.field("Compression", format!("{:?}", file_format.compression_type));
 	if let Some(ws) = file_format.window_size {
-		b.push_record(["LZX Window", &format!("{:#x}", ws)]);
+		info.field("LZX Window", format!("{ws:#x}"));
 	}
 
 	if let Some(dr) = header.date_range() {
@@ -417,184 +435,118 @@ fn cmd_info(path: &PathBuf, extended: bool, fmt: OutputFormat) -> anyhow::Result
 		};
 		let before = dr.not_before.map(&fmt_ft).unwrap_or_else(|| "none".into());
 		let after = dr.not_after.map(&fmt_ft).unwrap_or_else(|| "none".into());
-		b.push_record(["Date Range", &format!("{} -- {}", before, after)]);
+		info.field("Date Range", format!("{before} -- {after}"));
 	}
 
-	b.push_record(["Game Regions", &format!("{:#010x}", security.image_info.game_regions)]);
-	b.push_record([
-		"Allowed Media",
-		&format_flags(
-			security.image_info.allowed_media_types,
-			&[
-				(AllowedMediaTypes::HARD_DISK, "HDD"),
-				(AllowedMediaTypes::DVD_X2, "DVDX2"),
-				(AllowedMediaTypes::DVD_CD, "DVDCD"),
-				(AllowedMediaTypes::DVD_5, "DVD5"),
-				(AllowedMediaTypes::DVD_9, "DVD9"),
-				(AllowedMediaTypes::SYSTEM_FLASH, "Flash"),
-				(AllowedMediaTypes::MEMORY_UNIT, "MU"),
-				(AllowedMediaTypes::USB_MASS_STORAGE, "USB"),
-				(AllowedMediaTypes::NETWORK, "Network"),
-				(AllowedMediaTypes::DIRECT_FROM_MEMORY, "Memory"),
-				(AllowedMediaTypes::RAM_DRIVE, "RAMDrive"),
-				(AllowedMediaTypes::SVOD, "SVOD"),
-				(AllowedMediaTypes::INSECURE_PACKAGE, "InsecurePkg"),
-				(AllowedMediaTypes::SAVEGAME_PACKAGE, "SavegamePkg"),
-				(AllowedMediaTypes::LOCALLY_SIGNED_PACKAGE, "LocalSigned"),
-				(AllowedMediaTypes::LIVE_SIGNED_PACKAGE, "LiveSigned"),
-				(AllowedMediaTypes::XBOX_PLATFORM_PACKAGE, "XboxPlatform"),
-			],
-		),
-	]);
+	info.field("Game Regions", flags(DecodedFlags::game_regions(security.image_info.game_regions)));
+	info.field("Allowed Media", flags(DecodedFlags::new(security.image_info.allowed_media_types)));
 
 	if let Some(ratings) = header.game_ratings() {
-		b.push_record(["ESRB", &ratings.esrb.to_string()]);
-		b.push_record(["PEGI", &ratings.pegi.to_string()]);
-		b.push_record(["CERO", &ratings.cero.to_string()]);
+		info.field("ESRB", ratings.esrb.to_string());
+		info.field("PEGI", ratings.pegi.to_string());
+		info.field("CERO", ratings.cero.to_string());
 	}
 
 	if let Some(bp) = header.bounding_path() {
-		b.push_record(["Bounding Path", &bp]);
+		info.field("Bounding Path", bp);
 	}
 
 	if let Some(tls) = header.tls_info() {
-		b.push_record(["TLS Slots", &tls.slot_count.to_string()]);
-		b.push_record(["TLS Data Addr", &format!("{:#010x}", tls.raw_data_address)]);
-		b.push_record(["TLS Data Size", &format!("{:#x}", tls.data_size)]);
+		info.field("TLS Slots", tls.slot_count.to_string());
+		info.field("TLS Data Addr", format!("{:#010x}", tls.raw_data_address));
+		info.field("TLS Data Size", format!("{:#x}", tls.data_size));
 	}
 
 	if let Some(res) = header.resource_info() {
-		b.push_record(["Resources", &res.resources.len().to_string()]);
+		info.field("Resources", res.resources.len().to_string());
 	}
 
 	if let Some(table) = header.import_table() {
-		b.push_record(["Import Libraries", &table.libraries.len().to_string()]);
+		info.field("Import Libraries", table.libraries.len().to_string());
 	}
 
-	let mut table = b.build();
-	table.with(Style::rounded());
-	println!("Module Info");
-	println!("{}", table);
+	report.sections.push(info);
 
 	if let Some(res) = header.resource_info()
 		&& !res.resources.is_empty()
 	{
-		println!("\nResources");
-		#[derive(Tabled)]
-		struct ResourceRow {
-			name: String,
-			address: String,
-			size: String,
+		let mut section = Section::table("Resources", vec!["name", "address", "size"]);
+		for resource in &res.resources {
+			section.push(vec![
+				Cell::from(resource.name.to_string()),
+				Cell::from(format!("{:#010x}", resource.address.0)),
+				Cell::from(format!("{:#x}", resource.size)),
+			]);
 		}
-
-		let rows: Vec<_> = res
-			.resources
-			.iter()
-			.map(|r| ResourceRow {
-				name: r.name.to_string(),
-				address: format!("{:#010x}", r.address.0),
-				size: format!("{:#x}", r.size),
-			})
-			.collect();
-		let mut t = Table::new(rows);
-		t.with(Style::rounded());
-		println!("{}", t);
+		report.sections.push(section);
 	}
 
 	if let Some(imports) = header.import_table() {
-		println!("\nImport Libraries");
-		#[derive(Tabled)]
-		struct LibRow {
-			library: String,
-			version: String,
-			imports: usize,
+		let mut section = Section::table("Import Libraries", vec!["library", "version", "imports"]);
+		for lib in &imports.libraries {
+			section.push(vec![
+				Cell::from(lib.name.clone()),
+				Cell::from(lib.version.to_string()),
+				Cell::from((lib.records.len() / 2).to_string()),
+			]);
 		}
-
-		let rows: Vec<_> = imports
-			.libraries
-			.iter()
-			.map(|lib| LibRow {
-				library: lib.name.clone(),
-				version: lib.version.to_string(),
-				imports: lib.records.len() / 2,
-			})
-			.collect();
-		let mut t = Table::new(rows);
-		t.with(Style::rounded());
-		println!("{}", t);
+		report.sections.push(section);
 	}
 
 	if extended {
-		println!("\nOptional Headers");
-		#[derive(Tabled)]
-		struct HeaderRow {
-			key: String,
-			name: String,
-			value: String,
-		}
-
-		let rows: Vec<_> = header
-			.optional_headers
-			.iter()
-			.map(|(key, value)| HeaderRow {
-				key: format!("{:#010x}", key),
-				name: optional_header_name(*key).to_string(),
-				value: match value {
-					xex2::header::OptionalHeaderValue::Inline(v) => format!("{:#010x}", v),
-					xex2::header::OptionalHeaderValue::Data(data) if data.len() <= 16 => hex_str(data),
-					xex2::header::OptionalHeaderValue::Data(data) => format!("[{} bytes]", data.len()),
+		let mut section = Section::table("Optional Headers", vec!["key", "name", "value"]);
+		for (key, value) in &header.optional_headers {
+			let value = match value {
+				xex2::header::OptionalHeaderValue::Inline(v) => match decoded_inline_header(*key, *v) {
+					Some(decoded) => flags(decoded),
+					None => Cell::from(format!("{v:#010x}")),
 				},
-			})
-			.collect();
-		let mut t = Table::new(rows);
-		t.with(Style::rounded());
-		println!("{}", t);
+				xex2::header::OptionalHeaderValue::Data(data) if data.len() <= 16 => Cell::from(hex_str(data)),
+				xex2::header::OptionalHeaderValue::Data(data) => Cell::from(format!("[{} bytes]", data.len())),
+			};
+			section.push(vec![Cell::from(format!("{key:#010x}")), Cell::from(optional_header_name(*key)), value]);
+		}
+		report.sections.push(section);
 
-		println!("\nSecurity Info");
-		let mut sb = Builder::default();
-		sb.push_record(["Header Size", &format!("{:#010x}", security.header_size)]);
-		sb.push_record(["Image Flags", &format!("{:#010x}", security.image_info.image_flags)]);
-		sb.push_record(["Page Desc Count", &security.page_descriptor_count.to_string()]);
-		sb.push_record(["File Key", &hex_str(&security.image_info.file_key.0)]);
-		sb.push_record(["Image Hash", &hex_str(&*security.image_info.image_hash)]);
-		sb.push_record(["Header Hash", &hex_str(&*security.image_info.header_hash)]);
-		sb.push_record(["Import Count", &security.image_info.import_table_count.to_string()]);
+		let mut security_section = Section::fields("Security Info");
+		security_section.field("Header Size", format!("{:#010x}", security.header_size));
+		security_section.field("Page Desc Count", security.page_descriptor_count.to_string());
+		security_section.field("File Key", hex_str(&security.image_info.file_key.0));
+		security_section.field("Image Hash", hex_str(&*security.image_info.image_hash));
+		security_section.field("Header Hash", hex_str(&*security.image_info.header_hash));
+		security_section.field("Import Count", security.image_info.import_table_count.to_string());
 
 		if let Some(key) = header.lan_key() {
-			sb.push_record(["LAN Key", &hex_str(&key)]);
+			security_section.field("LAN Key", hex_str(&key));
 		}
 		if let Some(device) = header.device_id() {
-			sb.push_record(["Device ID", &hex_str(&*device)]);
+			security_section.field("Device ID", hex_str(&*device));
 		}
+		report.sections.push(security_section);
 
-		let mut st = sb.build();
-		st.with(Style::rounded());
-		println!("{}", st);
-
-		if let Some(descriptors) = page_descriptor_rows(&xex, &data) {
-			println!("\nPage Descriptors");
-			#[derive(Tabled)]
-			struct DescriptorRow {
-				address: String,
-				pages: u32,
-				#[tabled(rename = "type")]
-				section_type: String,
+		if let Some(descriptors) = page_descriptor_rows(xex, data) {
+			let mut section = Section::table("Page Descriptors", vec!["address", "pages", "type"]);
+			for descriptor in &descriptors {
+				section.push(vec![
+					Cell::from(format!("{:#010x}", descriptor.address)),
+					Cell::from(descriptor.page_count.to_string()),
+					Cell::from(descriptor.section_type.to_string()),
+				]);
 			}
-			let rows: Vec<_> = descriptors
-				.iter()
-				.map(|d| DescriptorRow {
-					address: format!("{:#010x}", d.address),
-					pages: d.page_count,
-					section_type: d.section_type.to_string(),
-				})
-				.collect();
-			let mut t = Table::new(rows);
-			t.with(Style::rounded());
-			println!("{}", t);
+			report.sections.push(section);
 		}
 	}
 
-	Ok(())
+	Ok(report)
+}
+
+/// The decoded flags of an inline optional header that holds a flag word.
+fn decoded_inline_header(key: u32, value: u32) -> Option<DecodedFlags> {
+	match OptionalHeaderKey::from_u32(key)? {
+		OptionalHeaderKey::SystemFlags => Some(DecodedFlags::new(SystemFlags::from_bits_retain(value))),
+		OptionalHeaderKey::Privileges => Some(DecodedFlags::new(Privileges::from_bits_retain(value))),
+		_ => None,
+	}
 }
 
 /// One stored page descriptor, placed at the address its pages start at.
@@ -609,8 +561,9 @@ struct DescriptorInfo {
 /// descriptor table runs past `data`.
 fn page_descriptor_rows(xex: &Xex2, data: &[u8]) -> Option<Vec<DescriptorInfo>> {
 	let security = &xex.security_info;
-	let slots = xex2::page_descriptors::descriptor_slots(data, xex.header.security_offset, security.page_descriptor_count)
-		.ok()?;
+	let slots =
+		xex2::page_descriptors::descriptor_slots(data, xex.header.security_offset, security.page_descriptor_count)
+			.ok()?;
 	let page_size: u64 =
 		if security.image_info.image_flags.contains(xex2::opt::ImageFlags::SMALL_PAGES) { 0x1000 } else { 0x10000 };
 	let mut address = u64::from(security.image_info.load_address.0);
@@ -633,7 +586,14 @@ fn info_json(xex: &Xex2, data: &[u8], extended: bool) -> anyhow::Result<serde_js
 
 	let mut info = serde_json::Map::new();
 
-	info.insert("module_flags".into(), serde_json::to_value(header.module_flags.bits())?);
+	info.insert("module_flags".into(), DecodedFlags::new(header.module_flags).to_json());
+	info.insert("image_flags".into(), DecodedFlags::image_flags(security.image_info.image_flags).to_json());
+	if let Some(flags) = header.system_flags() {
+		info.insert("system_flags".into(), DecodedFlags::new(flags).to_json());
+	}
+	if let Some(privileges) = header.privileges() {
+		info.insert("privileges".into(), DecodedFlags::new(privileges).to_json());
+	}
 	info.insert("data_offset".into(), serde_json::to_value(header.data_offset)?);
 	info.insert("image_size".into(), serde_json::to_value(security.image_size)?);
 	info.insert("load_address".into(), serde_json::to_value(security.image_info.load_address.0)?);
@@ -660,8 +620,8 @@ fn info_json(xex: &Xex2, data: &[u8], extended: bool) -> anyhow::Result<serde_js
 		info.insert("lzx_window_size".into(), serde_json::to_value(ws)?);
 	}
 
-	info.insert("game_regions".into(), serde_json::to_value(security.image_info.game_regions)?);
-	info.insert("allowed_media_types".into(), serde_json::to_value(security.image_info.allowed_media_types)?);
+	info.insert("game_regions".into(), DecodedFlags::game_regions(security.image_info.game_regions).to_json());
+	info.insert("allowed_media_types".into(), DecodedFlags::new(security.image_info.allowed_media_types).to_json());
 
 	if let Some(ratings) = header.game_ratings() {
 		info.insert("game_ratings".into(), serde_json::to_value(&ratings)?);
@@ -680,7 +640,14 @@ fn info_json(xex: &Xex2, data: &[u8], extended: bool) -> anyhow::Result<serde_js
 	}
 
 	if extended {
-		info.insert("security_info".into(), serde_json::to_value(security)?);
+		// The flag fields of ImageInfo appear decoded at the top level.
+		let mut security_json = serde_json::to_value(security)?;
+		if let Some(image_info) = security_json.get_mut("image_info").and_then(serde_json::Value::as_object_mut) {
+			for field in ["image_flags", "game_regions", "allowed_media_types"] {
+				image_info.remove(field);
+			}
+		}
+		info.insert("security_info".into(), security_json);
 
 		let headers: serde_json::Map<String, serde_json::Value> = header
 			.optional_headers
@@ -688,7 +655,10 @@ fn info_json(xex: &Xex2, data: &[u8], extended: bool) -> anyhow::Result<serde_js
 			.map(|(k, v)| {
 				let key_str = k.to_string();
 				let val = match v {
-					xex2::header::OptionalHeaderValue::Inline(v) => serde_json::json!({ "type": "inline", "value": v }),
+					xex2::header::OptionalHeaderValue::Inline(v) => match decoded_inline_header(*k, *v) {
+						Some(decoded) => serde_json::json!({ "type": "inline", "value": decoded.to_json() }),
+						None => serde_json::json!({ "type": "inline", "value": v }),
+					},
 					xex2::header::OptionalHeaderValue::Data(d) => {
 						serde_json::json!({ "type": "data", "size": d.len() })
 					}
@@ -847,40 +817,24 @@ fn cmd_imports(path: &PathBuf, fmt: OutputFormat) -> anyhow::Result<()> {
 		}
 	};
 
-	if matches!(fmt, OutputFormat::Json) {
-		println!("{}", serde_json::to_string_pretty(&table)?);
-		return Ok(());
+	let mut report = Report::default();
+	for lib in &table.libraries {
+		let title = format!("{} (v{}, min v{})", lib.name, lib.version, lib.version_min);
+		let mut section = Section::table(title, vec!["#", "IAT", "Thunk"]);
+		for (index, [iat, thunk]) in lib.records.as_chunks::<2>().0.iter().enumerate() {
+			section.push(vec![
+				Cell::from(index.to_string()),
+				Cell::from(format!("{iat:#010x}")),
+				Cell::from(format!("{thunk:#010x}")),
+			]);
+		}
+		report.sections.push(section);
 	}
 
-	for lib in &table.libraries {
-		println!("{} (v{}, min v{})", lib.name, lib.version, lib.version_min);
-
-		#[derive(Tabled)]
-		struct ImportRow {
-			#[tabled(rename = "#")]
-			index: usize,
-			#[tabled(rename = "IAT")]
-			iat: String,
-			#[tabled(rename = "Thunk")]
-			thunk: String,
-		}
-
-		let rows: Vec<_> = lib
-			.records
-			.chunks(2)
-			.enumerate()
-			.filter_map(|(i, chunk)| {
-				if chunk.len() < 2 {
-					return None;
-				}
-				Some(ImportRow { index: i, iat: format!("{:#010x}", chunk[0]), thunk: format!("{:#010x}", chunk[1]) })
-			})
-			.collect();
-
-		let mut t = Table::new(rows);
-		t.with(Style::rounded());
-		println!("{}", t);
-		println!();
+	match fmt {
+		OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&table)?),
+		OutputFormat::Text => print!("{}", report.to_text()),
+		OutputFormat::Markdown => print!("{}", report.to_markdown()),
 	}
 
 	Ok(())
@@ -1100,18 +1054,181 @@ fn hex_str(bytes: &[u8]) -> String {
 	bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-fn format_flags<F: bitflags::Flags<Bits = u32> + Copy>(flags: F, names: &[(F, &str)]) -> String {
-	let set: Vec<&str> = names.iter().filter(|(f, _)| flags.contains(*f)).map(|(_, n)| *n).collect();
-	if set.is_empty() {
-		format!("{:#010x}", flags.bits())
-	} else {
-		format!("{:#010x}\n{}", flags.bits(), set.join("\n"))
-	}
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// A XEX with every flag field set to named and unknown bits.
+	fn flagged_xex(system_flags: Option<u32>, game_regions: u32) -> (Vec<u8>, Xex2) {
+		use xex2::opt::AllowedMediaTypes;
+		use xex2::opt::ImageFlags;
+		use xex2::opt::ModuleFlags;
+
+		let mut pe = vec![0u8; 64 * 1024];
+		pe[0..2].copy_from_slice(b"MZ");
+		let data = xex2::builder::Xex2Builder::new(pe)
+			.module_flags(ModuleFlags::from_bits_retain(0x0000_0109))
+			.image_flags(ImageFlags::from_bits_retain(0x0001_0005))
+			.build()
+			.unwrap();
+		let mut xex = Xex2::parse(&data).unwrap();
+
+		xex.security_info.image_info.game_regions = game_regions;
+		xex.security_info.image_info.allowed_media_types = AllowedMediaTypes::from_bits_retain(0x0000_0045);
+		if let Some(flags) = system_flags {
+			xex.header
+				.optional_headers
+				.insert(OptionalHeaderKey::SystemFlags as u32, xex2::header::OptionalHeaderValue::Inline(flags));
+			xex.header
+				.optional_headers
+				.insert(OptionalHeaderKey::Privileges as u32, xex2::header::OptionalHeaderValue::Inline(0x0000_00C1));
+		}
+
+		(data, xex)
+	}
+
+	#[test]
+	fn info_text_decodes_every_flag_field() {
+		let (data, xex) = flagged_xex(Some(0x0000_0051), 0x8000_00FF);
+		let text = info_report(&xex, &data, true).unwrap().to_text();
+
+		for expected in [
+			"0x00000109",
+			"TITLE",
+			"DLL",
+			"Unknown(0x00000100)",
+			"0x00010005",
+			"IMAGE_SLOT_8",
+			"PAGE_TYPE_MASK",
+			"0x00000051",
+			"NO_FORCED_REBOOT",
+			"INSECURE_SOCKETS",
+			"Unknown(0x00000010)",
+			"0x000000c1",
+			"LASER_ALWAYS_ON",
+			"LASER_ALWAYS_ON_2",
+			"0x800000ff",
+			"NORTH_AMERICA",
+			"Unknown(0x80000000)",
+			"0x00000045",
+			"HARD_DISK",
+			"DVD_CD",
+			"Unknown(0x00000040)",
+		] {
+			assert!(text.contains(expected), "{expected} missing from:\n{text}");
+		}
+		assert!(text.contains("System Flags"));
+	}
+
+	#[test]
+	fn info_json_decodes_every_flag_field() {
+		let (data, xex) = flagged_xex(Some(0x0000_0051), 0xFFFF_FFFF);
+		let info = info_json(&xex, &data, true).unwrap();
+
+		assert_eq!(
+			info["module_flags"],
+			serde_json::json!({ "bits": 0x109, "names": ["TITLE", "DLL"], "unknown": 0x100 })
+		);
+		assert_eq!(
+			info["image_flags"],
+			serde_json::json!({ "bits": 0x0001_0005, "names": ["IMAGE_SLOT_8", "PAGE_TYPE_MASK"], "unknown": 0x1 })
+		);
+		let system_flags =
+			serde_json::json!({ "bits": 0x51, "names": ["NO_FORCED_REBOOT", "INSECURE_SOCKETS"], "unknown": 0x10 });
+		assert_eq!(info["system_flags"], system_flags);
+		let privileges =
+			serde_json::json!({ "bits": 0xC1, "names": ["LASER_ALWAYS_ON", "LASER_ALWAYS_ON_2"], "unknown": 0x1 });
+		assert_eq!(info["privileges"], privileges);
+		let key = format!("{}", OptionalHeaderKey::Privileges as u32);
+		assert_eq!(info["optional_headers"][&key]["value"], privileges);
+		assert_eq!(info["game_regions"], serde_json::json!({ "bits": 0xFFFF_FFFFu32, "names": ["ALL"], "unknown": 0 }));
+		assert_eq!(
+			info["allowed_media_types"],
+			serde_json::json!({ "bits": 0x45, "names": ["HARD_DISK", "DVD_CD"], "unknown": 0x40 })
+		);
+
+		// Extended output carries no raw copy of these fields.
+		let image_info = info["security_info"]["image_info"].as_object().unwrap();
+		for field in ["image_flags", "game_regions", "allowed_media_types"] {
+			assert!(!image_info.contains_key(field), "{field}");
+		}
+		let key = format!("{}", OptionalHeaderKey::SystemFlags as u32);
+		assert_eq!(info["optional_headers"][&key]["value"], system_flags);
+	}
+
+	#[test]
+	fn info_markdown_decodes_flags_and_escapes_strings() {
+		let (data, mut xex) = flagged_xex(Some(0x0000_0051), 0x8000_00FF);
+		let path = b"\\Device\\a|b\nc";
+		let mut blob = ((4 + path.len() + 1 + 3) as u32 & !3).to_be_bytes().to_vec();
+		blob.extend_from_slice(path);
+		blob.resize(u32::from_be_bytes(blob[..4].try_into().unwrap()) as usize, 0);
+		xex.header
+			.optional_headers
+			.insert(OptionalHeaderKey::BoundingPath as u32, xex2::header::OptionalHeaderValue::Data(blob));
+
+		let normal = info_report(&xex, &data, false).unwrap().to_markdown();
+		let extended = info_report(&xex, &data, true).unwrap().to_markdown();
+
+		let row = |name: &str, lines: &[&str]| {
+			let cells: Vec<_> = lines.iter().map(|line| crate::report::escape_markdown(line)).collect();
+			format!("| {name} | {} |", cells.join("<br>"))
+		};
+		let expected_rows = [
+			row("Module Flags", &["0x00000109", "TITLE", "DLL", "Unknown(0x00000100)"]),
+			row("Image Flags", &["0x00010005", "IMAGE_SLOT_8", "PAGE_TYPE_MASK", "Unknown(0x00000001)"]),
+			row("System Flags", &["0x00000051", "NO_FORCED_REBOOT", "INSECURE_SOCKETS", "Unknown(0x00000010)"]),
+			row("Privileges", &["0x000000c1", "LASER_ALWAYS_ON", "LASER_ALWAYS_ON_2", "Unknown(0x00000001)"]),
+			row("Game Regions", &["0x800000ff", "NORTH_AMERICA", "Unknown(0x80000000)"]),
+			row("Allowed Media", &["0x00000045", "HARD_DISK", "DVD_CD", "Unknown(0x00000040)"]),
+			"| Bounding Path | &#92;Device&#92;a&#124;b&#10;c |".to_owned(),
+		];
+		for expected in &expected_rows {
+			assert!(normal.contains(expected.as_str()), "{expected} missing from:\n{normal}");
+			assert!(extended.contains(expected.as_str()), "{expected} missing from:\n{extended}");
+		}
+		assert!(normal.contains("## Module Info\n\n| Field | Value |\n"));
+		assert!(!normal.contains("## Optional Headers"));
+		assert!(extended.contains("## Optional Headers\n\n| key | name | value |\n| --- | --- | --- |\n"));
+		let system_flags = ["0x00000051", "NO_FORCED_REBOOT", "INSECURE_SOCKETS", "Unknown(0x00000010)"];
+		assert!(extended.contains(&format!(
+			"| 0x00030000 | SystemFlags | {} |",
+			system_flags.iter().map(|line| crate::report::escape_markdown(line)).collect::<Vec<_>>().join("<br>")
+		)));
+		assert!(extended.contains("## Security Info"));
+
+		// Every table row keeps its column count.
+		for line in extended.lines().filter(|line| line.starts_with('|')) {
+			let separators = line.matches('|').count();
+			assert!(separators == 3 || separators == 4, "{line}");
+		}
+	}
+
+	#[test]
+	fn markdown_is_rejected_for_other_commands() {
+		let info = Args::try_parse_from(["xex2ool", "--format", "markdown", "info", "a.xex"]).unwrap();
+		assert!(check_format(&info).is_ok());
+
+		let imports = Args::try_parse_from(["xex2ool", "-f", "markdown", "imports", "a.xex"]).unwrap();
+		assert!(check_format(&imports).is_ok());
+
+		let xml = Args::try_parse_from(["xex2ool", "--format", "markdown", "xml", "a.xex"]).unwrap();
+		assert_eq!(check_format(&xml).unwrap_err().kind(), clap::error::ErrorKind::ArgumentConflict);
+	}
+
+	#[test]
+	fn info_omits_absent_system_flags() {
+		let (data, xex) = flagged_xex(None, 0);
+
+		let info = info_json(&xex, &data, false).unwrap();
+		assert!(info.get("system_flags").is_none());
+		assert_eq!(info["game_regions"], serde_json::json!({ "bits": 0, "names": [], "unknown": 0 }));
+
+		assert!(info.get("privileges").is_none());
+		let text = info_report(&xex, &data, false).unwrap().to_text();
+		assert!(!text.contains("System Flags"));
+		assert!(!text.contains("Privileges"));
+	}
 
 	#[test]
 	fn invalid_in_place_image_patch_preserves_input() {
@@ -1157,7 +1274,9 @@ mod tests {
 		let rows = page_descriptor_rows(&xex, &source).unwrap();
 		let expected: Vec<_> = rows
 			.iter()
-			.map(|d| serde_json::json!({ "address": d.address, "page_count": d.page_count, "type": d.section_type.to_string() }))
+			.map(
+				|d| serde_json::json!({ "address": d.address, "page_count": d.page_count, "type": d.section_type.to_string() }),
+			)
 			.collect();
 		assert_eq!(rows.first().unwrap().address, 0x9200_0000);
 		assert_eq!(rows.iter().map(|d| d.page_count).sum::<u32>(), 3);

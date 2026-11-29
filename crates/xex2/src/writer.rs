@@ -72,7 +72,9 @@ pub enum TargetMachine {
 pub struct RemoveLimits {
 	pub media: bool,
 	pub region: bool,
+	/// Removes the BoundingPath optional header entry.
 	pub bounding_path: bool,
+	/// Removes the DeviceId optional header entry.
 	pub device_id: bool,
 	pub console_id: bool,
 	pub dates: bool,
@@ -305,7 +307,7 @@ pub(crate) fn plan_edits(xex: &Xex2, source: &[u8], plan: &EditPlan) -> Result<P
 	let sec: FileOffset = xex.header.security_offset.into();
 
 	let mut blob_edits = stage_blob_edits(xex, source, plan)?;
-	stage_module_flags(source, plan, &mut patch);
+	stage_module_flags(plan, &mut patch);
 	stage_allowed_media(source, plan, sec, &mut patch);
 
 	// image_info is the RSA-signed portion of SecurityInfo. Some edits live
@@ -333,6 +335,7 @@ pub(crate) fn plan_edits(xex: &Xex2, source: &[u8], plan: &EditPlan) -> Result<P
 
 	apply_pe_replacement(xex, source, plan, &mut patch, &mut editor)?;
 	stage_blob_writes(&mut patch, &blob_edits);
+	stage_removed_optional_headers(xex, source, plan, &mut patch)?;
 
 	let header_end = xex.header.data_offset as usize;
 	if header_end <= source.len() {
@@ -347,6 +350,61 @@ pub(crate) fn plan_edits(xex: &Xex2, source: &[u8], plan: &EditPlan) -> Result<P
 	}
 
 	Ok(patch)
+}
+
+/// Removes the directory entries of the optional headers that [`RemoveLimits`] strips. The
+/// count drops by the number removed, the remaining entries move down, and the vacated slots
+/// are zeroed. The removed headers' data stays in place, unreferenced, so no other offset in
+/// the file changes. Runs after every other directory edit and reads the directory they produce.
+fn stage_removed_optional_headers(xex: &Xex2, source: &[u8], plan: &EditPlan, patch: &mut Patch) -> Result<()> {
+	const COUNT_OFFSET: usize = 0x14;
+	const DIRECTORY_OFFSET: usize = 0x18;
+
+	let mut removed = Vec::new();
+	if plan.limits.bounding_path {
+		if plan.bounding_path.is_some() {
+			return Err(Xex2Error::BoundingPathRemovedAndSet.into_report());
+		}
+		removed.push(OptionalHeaderKey::BoundingPath as u32);
+	}
+	if plan.limits.device_id {
+		removed.push(OptionalHeaderKey::DeviceId as u32);
+	}
+	if removed.is_empty() {
+		return Ok(());
+	}
+
+	let header_end = (xex.header.data_offset as usize).min(source.len());
+	let mut header = source[..header_end].to_vec();
+	patch.apply_to_prefix(&mut header)?;
+
+	let count = BigEndian::read_u32(&header[COUNT_OFFSET..DIRECTORY_OFFSET]) as usize;
+	let directory_end = count
+		.checked_mul(8)
+		.and_then(|len| len.checked_add(DIRECTORY_OFFSET))
+		.filter(|end| *end <= header.len())
+		.ok_or_else(|| {
+			Xex2Error::OptionalHeaderDirectoryOutOfBounds { count: count as u32, header_size: header_end }.into_report()
+		})?;
+
+	let entries = header[DIRECTORY_OFFSET..directory_end].as_chunks::<8>().0;
+	let kept: Vec<&[u8; 8]> =
+		entries.iter().filter(|entry| !removed.contains(&BigEndian::read_u32(&entry[..4]))).collect();
+	if kept.len() == entries.len() {
+		return Ok(());
+	}
+
+	let mut directory = Vec::with_capacity(directory_end - COUNT_OFFSET);
+	directory.extend_from_slice(&(kept.len() as u32).to_be_bytes());
+	for entry in kept {
+		directory.extend_from_slice(entry);
+	}
+	directory.resize(directory_end - COUNT_OFFSET, 0);
+
+	patch.discard_within(COUNT_OFFSET..directory_end)?;
+	patch.write(COUNT_OFFSET as u64, directory);
+
+	Ok(())
 }
 
 fn stage_bounding_path(xex: &Xex2, source: &[u8], plan: &EditPlan, patch: &mut Patch) -> Result<()> {
@@ -684,33 +742,10 @@ fn stage_blob_edits(xex: &Xex2, source: &[u8], plan: &EditPlan) -> Result<Vec<Bl
 	Ok(edits)
 }
 
-fn stage_module_flags(source: &[u8], plan: &EditPlan, patch: &mut Patch) {
-	let new_flags = resolve_module_flags(source, plan);
-	if let Some(flags) = new_flags {
+fn stage_module_flags(plan: &EditPlan, patch: &mut Patch) {
+	if let Some(flags) = plan.module_flags {
 		patch.write(HEADER_MODULE_FLAGS.get(), flags.bits().to_be_bytes().to_vec());
 	}
-}
-
-fn resolve_module_flags(source: &[u8], plan: &EditPlan) -> Option<ModuleFlags> {
-	// Explicit override wins.
-	if let Some(flags) = plan.module_flags {
-		return Some(flags);
-	}
-	if !plan.limits.bounding_path && !plan.limits.device_id && plan.bounding_path.is_none() {
-		return None;
-	}
-	let current = ModuleFlags::from_bits_retain(BigEndian::read_u32(&source[HEADER_MODULE_FLAGS.as_usize()..]));
-	let mut new = current;
-	if plan.limits.bounding_path {
-		new.remove(ModuleFlags::BOUND_PATH);
-	}
-	if plan.limits.device_id {
-		new.remove(ModuleFlags::DEVICE_ID);
-	}
-	if plan.bounding_path.is_some() {
-		new.insert(ModuleFlags::BOUND_PATH);
-	}
-	(new != current).then_some(new)
 }
 
 fn stage_allowed_media(source: &[u8], plan: &EditPlan, sec: FileOffset, patch: &mut Patch) {
@@ -749,10 +784,10 @@ fn apply_limits(plan: &EditPlan, editor: &mut ImageInfoEditor<'_>) {
 			let flags = ImageFlags::from_bits_retain(current);
 			let mut clear = ImageFlags::empty();
 			if plan.limits.keyvault_privileges {
-				clear |= ImageFlags::KV_PRIVILEGES_REQUIRED;
+				clear |= ImageFlags::FEATURE_CHECK;
 			}
 			if plan.limits.signed_keyvault_only {
-				clear |= ImageFlags::SIGNED_KEYVAULT_REQUIRED;
+				clear |= ImageFlags::OWNERSHIP_CHECK;
 			}
 			(flags - clear).bits()
 		});

@@ -12,6 +12,8 @@ pub enum SystemUpdateError {
 		"the package has content type {content_type:#x} and installer type {installer_type:?}, not a system update"
 	)]
 	NotSystemUpdate { content_type: u32, installer_type: Option<u32> },
+	#[error("the update package file system is not STFS")]
+	NotStfs,
 	#[error("package file {name} could not be read")]
 	PackageFile { name: String, source: stfs::StfsError },
 	#[error("delta patch {patch} could not be applied to {base}")]

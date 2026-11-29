@@ -281,37 +281,6 @@ fn import_table_hash_formula_matches_fixtures() {
 }
 
 #[test]
-fn bounding_path_clears_module_flag() {
-	let (data, xex) = load_or_skip!("haloreach-powerhouse.xex");
-	let original = xex.header.module_flags;
-
-	let limits = xex2::writer::RemoveLimits { bounding_path: true, ..Default::default() };
-	let patched = xex.modify(&data, &limits).unwrap();
-
-	let new_flags = u32::from_be_bytes(patched[0x04..0x08].try_into().unwrap());
-	let new_flags = xex2::opt::ModuleFlags::from_bits_retain(new_flags);
-	assert!(!new_flags.contains(xex2::opt::ModuleFlags::BOUND_PATH));
-	// Other flag bits untouched.
-	let mask = !xex2::opt::ModuleFlags::BOUND_PATH.bits();
-	assert_eq!(new_flags.bits() & mask, original.bits() & mask);
-}
-
-#[test]
-fn device_id_clears_module_flag() {
-	let (data, xex) = load_or_skip!("haloreach-powerhouse.xex");
-	let original = xex.header.module_flags;
-
-	let limits = xex2::writer::RemoveLimits { device_id: true, ..Default::default() };
-	let patched = xex.modify(&data, &limits).unwrap();
-
-	let new_flags = u32::from_be_bytes(patched[0x04..0x08].try_into().unwrap());
-	let new_flags = xex2::opt::ModuleFlags::from_bits_retain(new_flags);
-	assert!(!new_flags.contains(xex2::opt::ModuleFlags::DEVICE_ID));
-	let mask = !xex2::opt::ModuleFlags::DEVICE_ID.bits();
-	assert_eq!(new_flags.bits() & mask, original.bits() & mask);
-}
-
-#[test]
 fn image_flag_limits_re_sign() {
 	let (data, xex) = load_or_skip!("haloreach-powerhouse.xex");
 	// Combine with `region` to guarantee image_info changes and thus a re-sign,
@@ -329,10 +298,115 @@ fn image_flag_limits_re_sign() {
 	let flags_off = sec_off + 0x10C;
 	let new_flags = u32::from_be_bytes(patched[flags_off..flags_off + 4].try_into().unwrap());
 	let new_flags = xex2::opt::ImageFlags::from_bits_retain(new_flags);
-	assert!(!new_flags.contains(xex2::opt::ImageFlags::KV_PRIVILEGES_REQUIRED));
-	assert!(!new_flags.contains(xex2::opt::ImageFlags::SIGNED_KEYVAULT_REQUIRED));
+	assert!(!new_flags.contains(xex2::opt::ImageFlags::FEATURE_CHECK));
+	assert!(!new_flags.contains(xex2::opt::ImageFlags::OWNERSHIP_CHECK));
 
 	verify_devkit_signature(&patched);
+}
+
+/// A XEX with a bounding path, an entry point after it in the directory, and the directory
+/// entries as (key, value) pairs.
+fn bounded_xex() -> (Vec<u8>, Vec<(u32, u32)>) {
+	use xex2::builder::BoundingPath;
+	use xex2::builder::Xex2Builder;
+	use xex2::opt::ModuleFlags;
+
+	let mut pe = vec![0u8; 64 * 1024];
+	pe[0..2].copy_from_slice(b"MZ");
+	let data = Xex2Builder::new(pe)
+		.module_flags(ModuleFlags::TITLE)
+		.bounding_path(BoundingPath::new(r"\Device\Flash\dash.xex").unwrap())
+		.entry_point(xenon_types::VirtualAddress(0x8200_1000))
+		.build()
+		.unwrap();
+	let entries = directory(&data);
+
+	(data, entries)
+}
+
+fn directory(data: &[u8]) -> Vec<(u32, u32)> {
+	let count = u32::from_be_bytes(data[0x14..0x18].try_into().unwrap()) as usize;
+	(0..count)
+		.map(|index| {
+			let offset = 0x18 + index * 8;
+			let word = |at: usize| u32::from_be_bytes(data[at..at + 4].try_into().unwrap());
+			(word(offset), word(offset + 4))
+		})
+		.collect()
+}
+
+#[test]
+fn removing_bounding_path_drops_its_directory_entry() {
+	let (data, entries) = bounded_xex();
+	let xex = Xex2::parse(&data).unwrap();
+	assert!(xex.header.bounding_path().is_some());
+	let key = xex2::header::OptionalHeaderKey::BoundingPath as u32;
+	let removed = entries.iter().position(|entry| entry.0 == key).unwrap();
+	assert!(entries[removed + 1..].iter().any(|entry| entry.0 == xex2::header::OptionalHeaderKey::EntryPoint as u32));
+
+	let limits = xex2::writer::RemoveLimits { bounding_path: true, ..Default::default() };
+	let patched = xex.modify(&data, &limits).unwrap();
+
+	let parsed = Xex2::parse(&patched).unwrap();
+	assert!(parsed.header.bounding_path().is_none());
+	assert_eq!(parsed.header.entry_point(), Some(0x8200_1000));
+	assert_eq!(patched[0x04..0x08], data[0x04..0x08]);
+
+	let mut expected = entries.clone();
+	expected.remove(removed);
+	assert_eq!(directory(&patched), expected);
+	let vacated = 0x18 + expected.len() * 8;
+	assert_eq!(patched[vacated..vacated + 8], [0; 8]);
+
+	// The removed header's data stays where it was.
+	let blob = entries[removed].1 as usize;
+	assert_eq!(patched[blob..blob + 32], data[blob..blob + 32]);
+	assert_eq!(patched.len(), data.len());
+
+	verify_devkit_signature(&patched);
+	verify_header_hash(&patched);
+}
+
+#[test]
+fn removing_device_id_drops_its_directory_entry() {
+	let (mut data, entries) = bounded_xex();
+
+	// Turn the bounding path entry into a device ID entry: the key stays in directory order and
+	// the path blob holds at least the 20 bytes of a device ID.
+	let bounding_key = xex2::header::OptionalHeaderKey::BoundingPath as u32;
+	let device_key = xex2::header::OptionalHeaderKey::DeviceId as u32;
+	let index = entries.iter().position(|entry| entry.0 == bounding_key).unwrap();
+	let offset = 0x18 + index * 8;
+	data[offset..offset + 4].copy_from_slice(&device_key.to_be_bytes());
+	let xex = Xex2::parse(&data).unwrap();
+	assert!(xex.header.device_id().is_some());
+
+	let limits = xex2::writer::RemoveLimits { device_id: true, ..Default::default() };
+	let patched = xex.modify(&data, &limits).unwrap();
+
+	let parsed = Xex2::parse(&patched).unwrap();
+	assert!(parsed.header.device_id().is_none());
+	assert_eq!(parsed.header.entry_point(), Some(0x8200_1000));
+	assert_eq!(patched[0x04..0x08], data[0x04..0x08]);
+	assert_eq!(parsed.header.optional_header_count as usize, entries.len() - 1);
+
+	verify_devkit_signature(&patched);
+	verify_header_hash(&patched);
+}
+
+#[test]
+fn removing_and_setting_the_bounding_path_is_rejected() {
+	let (data, _) = bounded_xex();
+	let path = xex2::builder::BoundingPath::new(r"\Device\Harddisk0\Partition1\default.xex").unwrap();
+
+	let result = Xex2::parse(&data)
+		.unwrap()
+		.rebuild(&data)
+		.remove_limits(xex2::writer::RemoveLimits { bounding_path: true, ..Default::default() })
+		.set_bounding_path(path)
+		.write_to(&mut Vec::new());
+
+	assert!(result.is_err());
 }
 
 fn verify_devkit_signature(patched: &[u8]) {
@@ -679,7 +753,7 @@ fn composed_header_edits_remain_verifiable() {
 		records: Vec::new(),
 	}];
 	let source = Xex2Builder::new(pe.clone())
-		.module_flags(ModuleFlags::TITLE | ModuleFlags::BOUND_PATH)
+		.module_flags(ModuleFlags::TITLE)
 		.bounding_path(BoundingPath::new(r"\Device\Flash\dash.xex").unwrap())
 		.imports(imports)
 		.resources(vec![ResourceEntry {
@@ -704,7 +778,7 @@ fn composed_header_edits_remain_verifiable() {
 	Xex2::parse(&flash_only)
 		.unwrap()
 		.rebuild(&flash_only)
-		.remove_limits(RemoveLimits::all())
+		.remove_limits(RemoveLimits { bounding_path: false, ..RemoveLimits::all() })
 		.set_bounding_path(relocated_path.clone())
 		.add_resource(ResourceEntry {
 			name: ResourceName::new("shrdres").unwrap(),
@@ -715,7 +789,7 @@ fn composed_header_edits_remain_verifiable() {
 		.unwrap();
 	let parsed = Xex2::parse(&patched).unwrap();
 	assert_eq!(parsed.extract_basefile(&patched).unwrap(), pe);
-	assert!(parsed.header.module_flags.contains(ModuleFlags::BOUND_PATH));
+	assert_eq!(parsed.header.module_flags, ModuleFlags::TITLE);
 	assert_eq!(parsed.security_info.image_info.allowed_media_types.bits(), u32::MAX);
 	assert_eq!(parsed.header.import_table().unwrap().libraries[0].version_min, Version::from(0));
 	assert_eq!(parsed.header.resource_info().unwrap().resources.len(), 2);
@@ -772,7 +846,7 @@ fn composes_new_resource_header_with_bounding_path_replacement() {
 	let mut pe = vec![0u8; 64 * 1024];
 	pe[0..2].copy_from_slice(b"MZ");
 	let source = Xex2Builder::new(pe.clone())
-		.module_flags(ModuleFlags::TITLE | ModuleFlags::BOUND_PATH)
+		.module_flags(ModuleFlags::TITLE)
 		.bounding_path(BoundingPath::new(r"\Device\Flash\dash.xex").unwrap())
 		.build()
 		.unwrap();
@@ -794,7 +868,7 @@ fn composes_new_resource_header_with_bounding_path_replacement() {
 
 	let parsed = Xex2::parse(&patched).unwrap();
 	assert_eq!(parsed.header.bounding_path().as_deref(), Some(path.as_str()));
-	assert!(parsed.header.module_flags.contains(ModuleFlags::BOUND_PATH));
+	assert_eq!(parsed.header.module_flags, ModuleFlags::TITLE);
 	assert_eq!(parsed.header.resource_info().unwrap().resources, vec![resource]);
 	assert_eq!(parsed.extract_basefile(&patched).unwrap(), pe);
 	verify_devkit_signature(&patched);

@@ -85,8 +85,8 @@ everything at once.
 | `-d`, `--device-id`      | Device-ID restriction                  |
 | `-i`, `--console-id`     | Console-ID restriction                 |
 | `-y`, `--dates`          | Date-range restriction                 |
-| `-v`, `--kv-privileges`  | Keyvault privilege requirement         |
-| `-k`, `--signed-kv-only` | Signed-keyvault-only requirement       |
+| `-v`, `--kv-privileges`  | Console feature requirement            |
+| `-k`, `--signed-kv-only` | Title ownership requirement            |
 | `-l`, `--lib-versions`   | Minimum library-version requirements   |
 | `-z`, `--zero-media-id`  | Zero the media ID field                |
 | `-a`, `--all`            | All of the above                       |

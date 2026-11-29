@@ -61,9 +61,11 @@ impl<'a> UpdatePackage<'a> {
 			.into_report());
 		}
 
-		let XboxFilesystem::Stfs(filesystem) = package.inner_file_system;
+		let XboxFilesystem::Stfs(filesystem) = package.inner_file_system else {
+			return Err(SystemUpdateError::NotStfs.into_report());
+		};
 
-		Ok(Self { data, header: package.header, filesystem })
+		Ok(Self { data, header: package.header, filesystem: *filesystem })
 	}
 
 	pub fn header(&self) -> &XContentHeader {

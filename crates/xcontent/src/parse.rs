@@ -9,6 +9,9 @@ use std::io::Read;
 use std::sync::Arc;
 use stfs::StfsPackage;
 use stfs::stfs_vfs::StfsVfs;
+use svod::Sha1Digest;
+use svod::SvodFlags;
+use svod::SvodVolume;
 use vfs::VfsPath;
 
 use serde::Serialize;
@@ -30,7 +33,7 @@ const PAGE_ALIGNMENT_MASK: usize = PAGE_ALIGNMENT - 1;
 mod metadata_offsets {
 	pub const VOLUME_KIND: u64 = 0x3A9;
 	pub const VOLUME_DESCRIPTOR: u64 = 0x379;
-	pub const DATA_FILE_COUNT: u64 = 0x3AD;
+	pub const DATA_FILE_COUNT: u64 = 0x39D;
 	pub const DEVICE_ID: u64 = 0x3FD;
 	pub const DISPLAY_DESCRIPTION: u64 = 0xD11;
 	pub const PUBLISHER_NAME: u64 = 0x1611;
@@ -314,27 +317,31 @@ impl XContentMetadata {
 
 #[derive(Debug, Serialize)]
 pub enum XboxFilesystem {
-	Stfs(StfsPackage),
+	Stfs(Box<StfsPackage>),
+	/// Read the file system from the package data files with [`svod::SvodPackage`].
+	Svod(SvodVolume),
 }
 
 impl XboxFilesystem {
 	/// Filesystem over `data`, the complete package this filesystem was parsed from.
-	pub fn into_vfs<T>(self, data: Arc<T>) -> Box<dyn vfs::FileSystem>
+	pub fn into_vfs<T>(self, data: Arc<T>) -> Result<Box<dyn vfs::FileSystem>, XContentError>
 	where
 		T: AsRef<[u8]> + Debug + Send + Sync + 'static,
 	{
 		match self {
-			XboxFilesystem::Stfs(package) => Box::new(StfsVfs::new(data, package)),
+			XboxFilesystem::Stfs(package) => Ok(Box::new(StfsVfs::new(data, *package))),
+			XboxFilesystem::Svod(_) => Err(XContentError::SvodDataFilesRequired),
 		}
 	}
 
 	/// Root path of [`into_vfs`][Self::into_vfs].
-	pub fn into_vfs_path<T>(self, data: Arc<T>) -> VfsPath
+	pub fn into_vfs_path<T>(self, data: Arc<T>) -> Result<VfsPath, XContentError>
 	where
 		T: AsRef<[u8]> + Debug + Send + Sync + 'static,
 	{
 		match self {
-			XboxFilesystem::Stfs(package) => VfsPath::new(StfsVfs::new(data, package)),
+			XboxFilesystem::Stfs(package) => Ok(VfsPath::new(StfsVfs::new(data, *package))),
+			XboxFilesystem::Svod(_) => Err(XContentError::SvodDataFilesRequired),
 		}
 	}
 }
@@ -377,10 +384,17 @@ impl XContentPackage {
 			FileSystem::Stfs(_) => {
 				let reader = stfs::SliceReader(input);
 				let package = StfsPackage::open(&reader)?;
-				XboxFilesystem::Stfs(package)
+				XboxFilesystem::Stfs(Box::new(package))
 			}
-			FileSystem::Svod(_) => todo!(),
-			FileSystem::Fatx => todo!(),
+			FileSystem::Svod(descriptor) => XboxFilesystem::Svod(SvodVolume {
+				flags: SvodFlags(descriptor.flags),
+				data_block_count: descriptor.data_block_count,
+				data_block_offset: descriptor.data_block_offset,
+				data_file_count: header.metadata.data_file_count,
+				data_file_combined_size: header.metadata.data_file_combined_size,
+				root_hash: Sha1Digest(descriptor.root_hash),
+			}),
+			FileSystem::Fatx => return Err(XContentError::UnsupportedFilesystem { kind: FileSystemKind::Fatx }),
 		};
 
 		Ok(XContentPackage { header, inner_file_system: inner_fs })
@@ -445,7 +459,8 @@ impl SvodVolumeDescriptor {
 			},
 			flags: cursor.read_u8()?,
 			data_block_count: cursor.read_u24::<BigEndian>()?,
-			data_block_offset: cursor.read_u24::<BigEndian>()?,
+			// Little-endian, unlike the block count: measured packages store image block 0x84 as `84 00 00`.
+			data_block_offset: cursor.read_u24::<LittleEndian>()?,
 			reserved: {
 				let mut buf = [0u8; 5];
 				cursor.read_exact(&mut buf)?;

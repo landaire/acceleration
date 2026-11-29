@@ -1,3 +1,5 @@
+mod svod_data;
+
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::fs::File;
@@ -17,6 +19,7 @@ use system_update::FlashFile;
 use system_update::FlashFiles;
 use system_update::UpdatePackage;
 use vfs::VfsPath;
+use xcontent::XboxFilesystem;
 use xcontent::xecrypt::XContentKeyMaterial;
 use xcontent::xecrypt::XContentVerification;
 
@@ -46,7 +49,7 @@ enum Commands {
 		path: Option<String>,
 	},
 	Extract {
-		/// File path to extract from the STFS package
+		/// File path to extract from the package
 		file_name: String,
 		/// Where to write the output file
 		#[arg(default_value = ".")]
@@ -127,7 +130,7 @@ fn apply_update(package: &[u8], base: &Path, output: &Path) -> anyhow::Result<()
 
 fn main() -> anyhow::Result<()> {
 	let args = Args::parse();
-	let file = File::open(args.file_name)?;
+	let file = File::open(&args.file_name)?;
 	let mmap = unsafe { MmapOptions::new().map(&file)? };
 
 	if let Some(Commands::ApplyUpdate { base, output }) = &args.command {
@@ -321,7 +324,10 @@ fn main() -> anyhow::Result<()> {
 		return Ok(());
 	}
 
-	let mut path: VfsPath = package.inner_file_system.into_vfs_path(Arc::new(mmap));
+	let mut path: VfsPath = match package.inner_file_system {
+		XboxFilesystem::Svod(volume) => svod_data::open_vfs_path(&args.file_name, volume)?,
+		filesystem => filesystem.into_vfs_path(Arc::new(mmap))?,
+	};
 
 	match args.command.expect("default command should have been handled") {
 		Commands::Info { long: _, json: _, json_pretty: _ } | Commands::ApplyUpdate { .. } => {

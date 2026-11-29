@@ -509,7 +509,7 @@ pub struct GameRatings {
 bitflags! {
 	/// XEX system flags (optional header 0x00030000).
 	///
-	/// These are privilege bits 0-31 checked by XeCheckExecutablePrivilege.
+	/// These are privilege bits 0-31 checked by XexCheckExecutablePrivilege.
 	/// The kernel reads them from the signed XEX header to control what
 	/// system APIs the executable is allowed to call.
 	#[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -538,18 +538,25 @@ bitflags! {
 		const ACCESS_PIP               = 0x0000_8000;
 		const PREFER_BIG_BUTTON_INPUT  = 0x0010_0000;
 		const ALLOW_CONTROLLER_SWAPPING = 0x0200_0000;
-		/// Bit 26. Enables Kinect (NUI) hardware access. Controls
-		/// whether the Kinect health/safety message is shown and
-		/// how Kinect initialization behaves.
-		const ALLOW_KINECT             = 0x0400_0000;
-		/// Bit 27. Fallback Kinect permission checked when
-		/// ALLOW_KINECT is not set. Together they control NUI
-		/// camera load timeout behavior.
-		const ALLOW_KINECT_UNLESS_BOUND = 0x0800_0000;
 	}
 }
 #[cfg(feature = "serde")]
 impl_bitflags_serialize!(SystemFlags);
+
+bitflags! {
+	/// Privileges 32-63 (optional header 0x00030100): bit n is privilege
+	/// 32 + n, checked by XexCheckExecutablePrivilege like [`SystemFlags`].
+	#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+	pub struct Privileges: u32 {
+		/// Privilege 38. The Kinect camera driver leaves its laser on
+		/// instead of switching it off after the idle timeout.
+		const LASER_ALWAYS_ON          = 0x0000_0040;
+		/// Privilege 39. Same effect as [`Self::LASER_ALWAYS_ON`].
+		const LASER_ALWAYS_ON_2        = 0x0000_0080;
+	}
+}
+#[cfg(feature = "serde")]
+impl_bitflags_serialize!(Privileges);
 
 bitflags! {
 	/// ImageInfo flags (SecurityInfo + 0x10C).
@@ -582,31 +589,27 @@ bitflags! {
 		const IMAGE_SLOT_10             = 0x0004_0000;
 		/// Populates hypervisor image slot 11.
 		const IMAGE_SLOT_11             = 0x0008_0000;
-		/// Image uses 4K pages instead of the default 64K. Must be consistent
-		/// between SecurityInfo offsets 0x10C and 0x110 or the kernel rejects
-		/// the image. System modules use 4K pages because they're small and
-		/// numerous -- saves memory vs wasting up to 60K per module with 64K
-		/// granularity. Game titles use 64K pages for better TLB efficiency
-		/// with large code/data segments.
+		/// Image uses 4K pages instead of 64K. The load address must lie in
+		/// `0x90000000..0x9fffffff` exactly when this is set.
 		const SMALL_PAGES              = 0x1000_0000;
-		/// When set, the kernel reads optional header 0x4004 which
-		/// contains a (mask, expected) u64 pair and checks it against
-		/// the keyvault's restricted_privileges (shared page 0x8E038630).
-		/// This is how XEXs gate execution to consoles with specific
-		/// keyvault privilege levels. Corresponds to xextool's `-v`.
-		const KV_PRIVILEGES_REQUIRED   = 0x0400_0000;
-		/// Cleared by kernel if the HV reports the keyvault is unsigned
-		/// (shared page 0x8E038614 bit 8 clear). Corresponds to
-		/// xextool's `-k`.
-		const SIGNED_KEYVAULT_REQUIRED = 0x0800_0000;
-		/// Either bit makes the hypervisor unwrap the file key with the
-		/// second master key (hypervisor 17559 `0x29a68`). Their other
-		/// purpose is not identified. A console without hypervisor flag
-		/// `0x8` accepts both bits or neither (`0x2cc98`). System modules
-		/// in flash set both.
-		const SECOND_MASTER_KEY        = 0x0000_0006;
-		/// Selects the `XBOXREVXEX` signature salt instead of `XBOX360XEX`
-		/// (hypervisor 17559 `0x29a68`, kernel 21256 `0x800a0980`).
+		/// The console features optional header (`0x00004004`) holds a mask and
+		/// value the console feature mask must match.
+		const FEATURE_CHECK            = 0x0400_0000;
+		/// The title must be owned on the console. Cleared when the console
+		/// image policy does not require ownership.
+		const OWNERSHIP_CHECK          = 0x0800_0000;
+		/// Skips the game region check.
+		const NO_REGION_CHECK          = 0x2000_0000;
+		/// Requires the image ID to match the cached key.
+		const INVERT_ID_CHECK          = 0x0000_0008;
+		/// Two-bit page type field. A nonzero value makes the hypervisor unwrap
+		/// the file key with the key block wrap key (hypervisor 17559 `0x29a68`);
+		/// without relaxed policy only 0 and 6 are accepted (`0x2cc98`). System
+		/// modules in flash set 6.
+		const PAGE_TYPE_MASK           = 0x0000_0006;
+		/// Rejected unless the hypervisor accepted key 0x36. Bit `0x20` of the
+		/// same two-bit policy field has no identified meaning.
+		const POLICY_REQUIRED          = 0x0000_0010;
 		const REVOCATION_SALT          = 0x8000_0000;
 	}
 }
@@ -636,24 +639,17 @@ bitflags! {
 		const NETWORK                  = 0x0000_0200;
 		/// Loaded directly from memory (not from a filesystem).
 		const DIRECT_FROM_MEMORY       = 0x0000_0400;
-		const RAM_DRIVE                = 0x0000_1000;
+		const RAM_DRIVE                = 0x0000_0800;
 		/// Streamed VOD (SVOD) container format.
-		const SVOD                     = 0x0000_2000;
-		/// Allows loading from writable storage (HDD, MU, USB). Without
-		/// this, XexpVerifyMediaType rejects writable media even if the
-		/// individual media bit is set -- the kernel treats writable
-		/// storage as untrusted by default since files can be modified
-		/// after download. This flag says "trust the content signature
-		/// instead of the physical media." Used by Games on Demand,
-		/// title updates, and DLC that are LIVE-signed but stored on HDD.
-		const INSECURE_PACKAGE         = 0x0000_4000;
-		/// Same as INSECURE_PACKAGE but for savegame-adjacent content.
-		const SAVEGAME_PACKAGE         = 0x0000_8000;
+		const SVOD                     = 0x0000_1000;
+		/// Package media: `INSECURE_PACKAGE` shifted left by the package kind.
+		const INSECURE_PACKAGE         = 0x0100_0000;
+		const SAVEGAME_PACKAGE         = 0x0200_0000;
 		/// CON-signed content package (console-signed).
-		const LOCALLY_SIGNED_PACKAGE   = 0x0001_0000;
+		const LOCALLY_SIGNED_PACKAGE   = 0x0400_0000;
 		/// LIVE-signed content package (Microsoft-signed).
-		const LIVE_SIGNED_PACKAGE      = 0x0002_0000;
-		const XBOX_PLATFORM_PACKAGE    = 0x0004_0000;
+		const LIVE_SIGNED_PACKAGE      = 0x0800_0000;
+		const XBOX_PACKAGE             = 0x1000_0000;
 	}
 }
 #[cfg(feature = "serde")]
@@ -695,16 +691,8 @@ bitflags! {
 		const PATCH_FULL       = 0x0000_0020;
 		/// Headers produced by a delta patch.
 		const PATCH_DELTA      = 0x0000_0040;
-		/// Module is locked to a specific filesystem path (header key
-		/// 0x80FF). The kernel compares the actual load path against
-		/// the bound path, resolving symbolic links. If they don't
-		/// match, the load fails. Prevents a signed disc game from
-		/// being copied to HDD and run from there to bypass disc auth.
-		const BOUND_PATH       = 0x4000_0000;
-		/// Module is bound to a specific physical device (header key
-		/// 0x8105). The kernel reads a 0x14-byte device identifier
-		/// and compares it against the boot device.
-		const DEVICE_ID        = 0x2000_0000;
+		/// Loaded as a user-mode module.
+		const USER_MODE        = 0x0000_0080;
 	}
 }
 #[cfg(feature = "serde")]
@@ -784,10 +772,14 @@ impl Xex2Header {
 		})
 	}
 
+	/// The inline value of the SystemFlags optional header, if present.
 	pub fn system_flags(&self) -> Option<SystemFlags> {
-		// System flags are stored in the image_info.image_flags field,
-		// not as a separate optional header.
-		None
+		self.get_optional_inline(OptionalHeaderKey::SystemFlags).map(SystemFlags::from_bits_retain)
+	}
+
+	/// The inline value of the Privileges optional header, if present.
+	pub fn privileges(&self) -> Option<Privileges> {
+		self.get_optional_inline(OptionalHeaderKey::Privileges).map(Privileges::from_bits_retain)
 	}
 
 	pub fn lan_key(&self) -> Option<[u8; 16]> {

@@ -156,7 +156,7 @@ bitflags! {
 	/// applies a (clear_mask, set_mask) pair to the stored value.
 	///
 	/// The XEX loader (`sub_8007c4f0`) also checks this value: when
-	/// `ImageFlags::KV_PRIVILEGES_REQUIRED` is set, optional header 0x4004
+	/// `ImageFlags::FEATURE_CHECK` is set, optional header 0x4004
 	/// contains a (mask, expected) u64 pair and the kernel verifies
 	/// `(restricted_privileges & mask) == expected`. This allows individual
 	/// XEX executables to require arbitrary privilege bit combinations.
@@ -289,7 +289,7 @@ pub struct KeyVaultConfig {
 pub struct KeyVaultKeys {
 	pub console_serial_number: String,
 	pub mobo_serial_number: [u8; 0x0C],
-	pub game_region: xenon_types::GameRegion,
+	pub game_region: xenon_types::ConsoleGameRegion,
 	pub console_obfuscation_key: [u8; 0x10],
 	pub key_obfuscation_key: [u8; 0x10],
 	pub roamable_obfuscation_key: [u8; 0x10],
@@ -353,7 +353,7 @@ impl KeyVault {
 		&self.keys.dvd_key
 	}
 
-	pub fn game_region(&self) -> xenon_types::GameRegion {
+	pub fn game_region(&self) -> xenon_types::ConsoleGameRegion {
 		self.keys.game_region
 	}
 
@@ -394,7 +394,7 @@ pub struct KeyVaultRef<'a> {
 pub struct KeyVaultKeysRef<'a> {
 	pub console_serial_number: &'a str,
 	pub mobo_serial_number: &'a [u8; 0x0C],
-	pub game_region: xenon_types::GameRegion,
+	pub game_region: xenon_types::ConsoleGameRegion,
 	pub console_obfuscation_key: &'a [u8; 0x10],
 	pub key_obfuscation_key: &'a [u8; 0x10],
 	pub roamable_obfuscation_key: &'a [u8; 0x10],
@@ -438,9 +438,9 @@ impl<'a> KeyVaultRef<'a> {
 		let keys = KeyVaultKeysRef {
 			console_serial_number,
 			mobo_serial_number: kv[offsets::MOBO_SERIAL].try_into().unwrap(),
-			game_region: xenon_types::GameRegion::from_bits_retain(u16::from_be_bytes(
+			game_region: xenon_types::ConsoleGameRegion(u16::from_be_bytes(
 				kv[offsets::GAME_REGION].try_into().unwrap(),
-			) as u32),
+			)),
 			console_obfuscation_key: kv[offsets::CONSOLE_OBFUSCATION_KEY].try_into().unwrap(),
 			key_obfuscation_key: kv[offsets::KEY_OBFUSCATION_KEY].try_into().unwrap(),
 			roamable_obfuscation_key: kv[offsets::ROAMABLE_OBFUSCATION_KEY].try_into().unwrap(),
@@ -533,7 +533,7 @@ impl<'a> KeyVaultRef<'a> {
 		self.keys.dvd_key
 	}
 
-	pub fn game_region(&self) -> xenon_types::GameRegion {
+	pub fn game_region(&self) -> xenon_types::ConsoleGameRegion {
 		self.keys.game_region
 	}
 
@@ -625,9 +625,8 @@ impl KeyVaultKeys {
 		let serial_end = serial_raw.iter().position(|b| *b == 0).unwrap_or(serial_raw.len());
 		let console_serial_number = String::from_utf8_lossy(&serial_raw[..serial_end]).into_owned();
 
-		let game_region = xenon_types::GameRegion::from_bits_retain(u16::from_be_bytes(
-			data[offsets::GAME_REGION].try_into().unwrap(),
-		) as u32);
+		let game_region =
+			xenon_types::ConsoleGameRegion(u16::from_be_bytes(data[offsets::GAME_REGION].try_into().unwrap()));
 
 		Ok(KeyVaultKeys {
 			console_serial_number,

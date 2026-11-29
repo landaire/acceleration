@@ -104,8 +104,7 @@ mod ffi {
 			self.0.parsed.security_info.image_info.info_size
 		}
 
-		/// Bitflags: `ImageFlags` (SMALL_PAGES, KV_PRIVILEGES_REQUIRED,
-		/// SIGNED_KEYVAULT_REQUIRED).
+		/// Bitflags: `ImageFlags`.
 		pub fn image_flags(&self) -> u32 {
 			self.0.parsed.security_info.image_info.image_flags.bits()
 		}
@@ -585,11 +584,11 @@ mod ffi {
 		pub fn set_region(&mut self, v: bool) {
 			self.0.region = v;
 		}
-		/// Remove bounding-path restriction.
+		/// Remove the bounding-path optional header entry.
 		pub fn set_bounding_path(&mut self, v: bool) {
 			self.0.bounding_path = v;
 		}
-		/// Remove device-id restriction.
+		/// Remove the device-id optional header entry.
 		pub fn set_device_id(&mut self, v: bool) {
 			self.0.device_id = v;
 		}

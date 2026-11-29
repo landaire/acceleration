@@ -12,8 +12,8 @@ use crate::writer::TargetMachine;
 pub const RETAIL_KEY: AesKey =
 	AesKey([0x20, 0xB1, 0x85, 0xA5, 0x9D, 0x28, 0xFD, 0xC3, 0x40, 0x58, 0x3F, 0xBB, 0x08, 0x96, 0xBF, 0x91]);
 
-/// Master key the retail hypervisor applies to images with
-/// [`ImageFlags::SECOND_MASTER_KEY`] set (hypervisor 17559 offset `0x10cf8`).
+/// Key block wrap key the retail hypervisor applies to images with a nonzero
+/// [`ImageFlags::PAGE_TYPE_MASK`] field (hypervisor 17559 offset `0x10cf8`).
 pub const RETAIL_SECOND_KEY: AesKey =
 	AesKey([0xA2, 0x6C, 0x10, 0xF7, 0x1F, 0xD9, 0x35, 0xE9, 0x8B, 0x99, 0x92, 0x2C, 0xE9, 0x32, 0x15, 0x72]);
 
@@ -23,7 +23,7 @@ pub const DEVKIT_KEY: AesKey = AesKey([0u8; 16]);
 /// `machine`. `None` for a development console and an image that selects the
 /// second master key; that key has not been recovered.
 pub fn master_key(machine: TargetMachine, image_flags: ImageFlags) -> Option<AesKey> {
-	let second = image_flags.intersects(ImageFlags::SECOND_MASTER_KEY);
+	let second = image_flags.intersects(ImageFlags::PAGE_TYPE_MASK);
 	match (machine, second) {
 		(TargetMachine::Retail, false) => Some(RETAIL_KEY),
 		(TargetMachine::Retail, true) => Some(RETAIL_SECOND_KEY),

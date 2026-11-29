@@ -20,6 +20,7 @@ byteorder = { workspace = true }
 num_enum = { workspace = true }
 serde = { workspace = true }
 stfs = { version = "0.4", path = "../stfs", features = ["vfs"] }
+svod = { version = "0.4", path = "../svod" }
 xecrypt = { version = "0.4", path = "../xecrypt", features = ["serde"] }
 xenon_types = { version = "0.4", path = "../xenon_types" }
 

@@ -190,10 +190,7 @@ pub fn descriptor_slots(source: &[u8], security_offset: u32, count: u32) -> Resu
 	let truncated = || Xex2Error::PageDescriptorsTruncated.into_report();
 	let base = (security_offset as usize).checked_add(0x184).ok_or_else(truncated)?;
 	let table_len = (count as usize).checked_mul(24).ok_or_else(truncated)?;
-	let table = base
-		.checked_add(table_len)
-		.and_then(|end| source.get(base..end))
-		.ok_or_else(truncated)?;
+	let table = base.checked_add(table_len).and_then(|end| source.get(base..end)).ok_or_else(truncated)?;
 	let mut out = Vec::new();
 	out.try_reserve_exact(count as usize).map_err(|_| truncated())?;
 	out.extend(table.as_chunks::<24>().0.iter().map(|entry| {

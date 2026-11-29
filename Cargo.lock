@@ -48,6 +48,7 @@ dependencies = [
  "serde",
  "serde_json",
  "stfs",
+ "svod",
  "system_update",
  "vfs",
  "xcontent",
@@ -4565,6 +4566,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "svod"
+version = "0.4.0"
+dependencies = [
+ "fskit",
+ "insta",
+ "serde",
+ "sha-1",
+ "thiserror 2.0.21",
+ "vfs",
+]
+
+[[package]]
 name = "syn"
 version = "1.0.109"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5887,6 +5900,7 @@ dependencies = [
  "serde_json",
  "sha-1",
  "stfs",
+ "svod",
  "thiserror 2.0.21",
  "vfs",
  "xecrypt",

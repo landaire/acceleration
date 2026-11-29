@@ -16,7 +16,8 @@ Common types for Xbox 360 (Xenon) file formats. Provides newtypes for identifier
 - `ContentId` - 20-byte XContent content identifier (hex serialized)
 - `Sha1Hash` - 20-byte SHA-1 digest (hex serialized)
 - `FileOffset` - absolute offset into an on-disk file
-- `GameRegion` - game region bitflags (keyvault and XEX)
+- `GameRegion` - XEX game region bitflags
+- `ConsoleGameRegion` - console game region from the keyvault
 - FILETIME helpers: `filetime_from_xe_bytes`, `filetime_to_unix_secs`
 
 ## Feature Flags

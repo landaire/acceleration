@@ -1,0 +1,29 @@
+[package]
+name = "svod"
+version.workspace = true
+edition = "2024"
+license = "MIT OR Apache-2.0"
+license-file = "../LICENSE"
+repository = "https://github.com/landaire/acceleration"
+authors = ["Lander Brandt <landerbrandt@gmail.com>"]
+description = "Parser for Xbox 360 SVOD (Secure Virtual Optical Disc) package data files"
+keywords = ["xbox360", "svod", "xbox", "parser"]
+categories = ["parser-implementations"]
+include = ["src/**"]
+
+[features]
+default = []
+vfs = ["fskit/vfs", "dep:vfs"]
+
+[dependencies]
+fskit = { workspace = true }
+serde = { workspace = true }
+sha-1 = { workspace = true }
+thiserror = { workspace = true }
+vfs = { workspace = true, optional = true }
+
+[dev-dependencies]
+insta = { workspace = true }
+
+[package.metadata.docs.rs]
+all-features = true

@@ -1,0 +1,73 @@
+---
+source: crates/svod/src/package.rs
+expression: package
+---
+SvodPackage {
+    layout: SvodLayout {
+        data_block_total: 208,
+        data_block_offset: 132,
+        root_hash: Sha1Digest(1642b7a8a863f79d3131bdc34b6eed16d2f971ba),
+        verification: Checked,
+    },
+    volume_descriptor: GdfVolumeDescriptor {
+        root_directory: Extent {
+            sector: Sector(
+                264,
+            ),
+            size: 2048,
+        },
+        creation_time: FileTime(
+            0,
+        ),
+    },
+    entries: [
+        SvodEntry {
+            path: "empty",
+            attributes: GdfAttributes(
+                16,
+            ),
+            extent: Extent {
+                sector: Sector(
+                    0,
+                ),
+                size: 0,
+            },
+        },
+        SvodEntry {
+            path: "small.txt",
+            attributes: GdfAttributes(
+                32,
+            ),
+            extent: Extent {
+                sector: Sector(
+                    268,
+                ),
+                size: 5,
+            },
+        },
+        SvodEntry {
+            path: "sub",
+            attributes: GdfAttributes(
+                16,
+            ),
+            extent: Extent {
+                sector: Sector(
+                    266,
+                ),
+                size: 2048,
+            },
+        },
+        SvodEntry {
+            path: "sub/big.xex",
+            attributes: GdfAttributes(
+                32,
+            ),
+            extent: Extent {
+                sector: Sector(
+                    667,
+                ),
+                size: 9029,
+            },
+        },
+    ],
+}

@@ -49,6 +49,26 @@ impl Patch {
 		})
 	}
 
+	/// Drops the operations inside `range`, whose bytes a later write replaces as a whole.
+	/// Fails if an operation crosses either end of `range`.
+	pub(crate) fn discard_within(&mut self, range: std::ops::Range<usize>) -> Result<()> {
+		let crosses = self.ops.iter().any(|op| {
+			let start = op.offset as usize;
+			let end = start.saturating_add(op.bytes.len());
+			start < range.end && range.start < end && (start < range.start || end > range.end)
+		});
+		if crosses {
+			return Err(Xex2Error::PatchOverlap.into_report());
+		}
+
+		self.ops.retain(|op| {
+			let start = op.offset as usize;
+			start < range.start || start >= range.end
+		});
+
+		Ok(())
+	}
+
 	/// Apply the patch to an owned buffer.
 	pub fn apply_to_vec(&self, buf: &mut Vec<u8>) -> Result<()> {
 		self.apply_to_slice(buf.as_mut_slice())

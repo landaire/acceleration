@@ -256,7 +256,8 @@ fn parse_svod_volume_descriptor(cursor: &mut Cursor<&[u8]>) -> Result<SvodVolume
 		root_hash: Sha1Digest(read_array(cursor)?),
 		flags: cursor.read_u8()?,
 		data_block_count: cursor.read_u24::<BigEndian>()?,
-		data_block_offset: cursor.read_u24::<BigEndian>()?,
+		// Little-endian, unlike the block count: measured packages store image block 0x84 as `84 00 00`.
+		data_block_offset: cursor.read_u24::<LittleEndian>()?,
 		reserved: read_array(cursor)?,
 	})
 }

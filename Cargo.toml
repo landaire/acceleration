@@ -4,6 +4,7 @@ members = [
 	"crates/cli",
 	"crates/lzxc",
 	"crates/stfs",
+	"crates/svod",
 	"crates/system_update",
 	"crates/shadowboot",
 	"crates/expansion",

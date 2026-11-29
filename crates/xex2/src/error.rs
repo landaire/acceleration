@@ -16,6 +16,10 @@ pub enum Xex2Error {
 	InvalidSecurityOffset { offset: u32, file_size: usize },
 	#[error("missing required optional header {0:#010x}")]
 	MissingOptionalHeader(u32),
+	#[error("an optional header directory of {count} entries extends past the {header_size:#x}-byte header")]
+	OptionalHeaderDirectoryOutOfBounds { count: u32, header_size: usize },
+	#[error("the bounding path cannot be both removed and set")]
+	BoundingPathRemovedAndSet,
 	#[error("optional header {key:#010x} has invalid size {size}")]
 	InvalidOptionalHeaderSize { key: u32, size: usize },
 	#[error("invalid compression format: {0}")]
