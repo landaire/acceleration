@@ -35,6 +35,16 @@ impl PackageFile {
 	pub fn size(&self) -> usize {
 		self.entry.file_size
 	}
+
+	/// The name the update installs the file under on the system flash
+	/// volume, or `None` for a file it does not install there.
+	pub fn flash_name(&self) -> Option<&str> {
+		// xam strips the seven characters of the prefix from each name (6717
+		// xam `0x81906f28`).
+		const FLASH_PREFIX: &str = "$flash_";
+
+		self.name().strip_prefix(FLASH_PREFIX)
+	}
 }
 
 impl<'a> UpdatePackage<'a> {

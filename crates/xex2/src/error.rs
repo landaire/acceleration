@@ -10,6 +10,8 @@ use crate::writer::TargetMachine;
 pub enum Xex2Error {
 	#[error("invalid XEX magic: {}", hex4(.found))]
 	InvalidMagic { found: [u8; 4] },
+	#[error("the {len}-byte input is shorter than the XEX2 fixed header")]
+	FixedHeaderTruncated { len: usize },
 	#[error("header offset {offset:#x} exceeds file size {file_size:#x}")]
 	InvalidHeaderOffset { offset: u32, file_size: usize },
 	#[error("security offset {offset:#x} exceeds file size {file_size:#x}")]
@@ -22,6 +24,8 @@ pub enum Xex2Error {
 	BoundingPathRemovedAndSet,
 	#[error("optional header {key:#010x} has invalid size {size}")]
 	InvalidOptionalHeaderSize { key: u32, size: usize },
+	#[error("optional header {key:#010x} data at {offset:#x} lies outside the {buffer_size:#x}-byte buffer")]
+	OptionalHeaderDataOutOfBounds { key: u32, offset: u32, buffer_size: usize },
 	#[error("invalid compression format: {0}")]
 	InvalidCompressionFormat(u16),
 	#[error("invalid encryption type: {0}")]

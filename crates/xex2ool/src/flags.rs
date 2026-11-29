@@ -2,6 +2,9 @@ use bitflags::Flags;
 use xenon_types::GameRegion;
 use xex2::opt::ImageFlags;
 
+/// The GameRegions value that allows every region, and the name it is printed as.
+pub const UNRESTRICTED_GAME_REGIONS: (&str, u32) = ("ALL", 0xFFFF_FFFF);
+
 /// Flag bits with the names of the defined flags they set.
 #[derive(Debug, PartialEq, Eq)]
 pub struct DecodedFlags {
@@ -46,10 +49,9 @@ impl DecodedFlags {
 	/// All bits set means unrestricted: `Xex2Builder` writes it, as do retail images. It is
 	/// shown as `ALL` instead of the named regions and the unnamed bits.
 	pub fn game_regions(bits: u32) -> Self {
-		const UNRESTRICTED: u32 = 0xFFFF_FFFF;
-
-		if bits == UNRESTRICTED {
-			return Self { bits, names: vec!["ALL"], unknown: 0 };
+		let (name, unrestricted) = UNRESTRICTED_GAME_REGIONS;
+		if bits == unrestricted {
+			return Self { bits, names: vec![name], unknown: 0 };
 		}
 
 		Self::new(GameRegion::from_bits_retain(bits))

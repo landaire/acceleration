@@ -27,6 +27,7 @@ rust_binary(
     env = ENV | {"CARGO_BIN_NAME": "xex2ool"},
     features = [],
     deps = [
+        "//crates/system_update:system_update",
         "//crates/xenon_types:xenon_types",
         "//crates/xex2:xex2",
         "//third-party/rust:anyhow",
@@ -38,6 +39,8 @@ rust_binary(
         "//third-party/rust:suture",
         "//third-party/rust:tabled",
         "//third-party/rust:tempfile",
+        "//third-party/rust:thiserror",
+        "//third-party/rust:zip",
     ],
     labels = [
         "bin",
@@ -59,6 +62,8 @@ rust_test(
         "CARGO_MANIFEST_DIR": "crates/xex2ool",
     },
     deps = [
+        "//crates/system_update:system_update",
+        "//crates/xecrypt:xecrypt",
         "//crates/xenon_types:xenon_types",
         "//crates/xex2:xex2",
         "//third-party/rust:anyhow",
@@ -70,5 +75,7 @@ rust_test(
         "//third-party/rust:suture",
         "//third-party/rust:tabled",
         "//third-party/rust:tempfile",
+        "//third-party/rust:thiserror",
+        "//third-party/rust:zip",
     ],
 )

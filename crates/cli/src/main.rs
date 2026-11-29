@@ -118,9 +118,12 @@ fn apply_update(package: &[u8], base: &Path, output: &Path) -> anyhow::Result<()
 		match file {
 			FlashFile::Supplied(bytes) => std::fs::write(output.join(name.as_str()), bytes)?,
 			FlashFile::Update(bytes) => std::fs::write(output.join(name.as_str()), bytes)?,
-			FlashFile::Patched(module) => {
+			FlashFile::Patched { module, .. } => {
 				std::fs::write(output.join(format!("{}.headers", name.as_str())), &module.headers)?;
 				std::fs::write(output.join(format!("{}.basefile", name.as_str())), &module.image)?;
+			}
+			FlashFile::PatchedHeaders { headers, .. } => {
+				std::fs::write(output.join(format!("{}.headers", name.as_str())), headers)?;
 			}
 		}
 	}

@@ -59,6 +59,14 @@ pub struct Report {
 }
 
 impl Report {
+	/// Appends the sections of `other`, each title prefixed with `prefix`.
+	pub fn append_titled(&mut self, prefix: &str, other: Report) {
+		self.sections.extend(other.sections.into_iter().map(|mut section| {
+			section.title = format!("{prefix}: {}", section.title);
+			section
+		}));
+	}
+
 	pub fn to_text(&self) -> String {
 		let mut out = String::new();
 		for (index, section) in self.sections.iter().enumerate() {

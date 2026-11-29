@@ -7,6 +7,7 @@ use clap::Parser;
 use clap::Subcommand;
 use clap::ValueEnum;
 use memmap2::Mmap;
+use system_update::SignedHeaders;
 use tempfile::Builder as TempFileBuilder;
 use xex2::Xex2;
 use xex2::header::OptionalHeaderKey;
@@ -14,12 +15,18 @@ use xex2::opt::Privileges;
 use xex2::opt::SystemFlags;
 
 mod flags;
+mod flash;
 mod idc;
 mod kernel_exports;
 mod report;
 mod xml;
 
 use crate::flags::DecodedFlags;
+use crate::flash::BaseFiles;
+use crate::flash::Condition;
+use crate::flash::FlashSurvey;
+use crate::flash::ModuleFilter;
+use crate::flash::ModuleKind;
 use crate::report::Cell;
 use crate::report::Report;
 use crate::report::Section;
@@ -29,7 +36,8 @@ enum OutputFormat {
 	#[default]
 	Text,
 	Json,
-	/// Markdown tables; supported by `info` and `imports`
+	/// Markdown tables; supported by `info`, `imports` and `flash`, and by
+	/// the `info` and `imports` operations of `flash`
 	Markdown,
 }
 
@@ -190,6 +198,41 @@ enum Commands {
 		/// Path to the XEX file
 		file: PathBuf,
 	},
+	/// Inspect the XEX modules of system flash files after system updates.
+	/// Updates are applied in memory: delta patched modules are rebuilt
+	/// virtually and no intermediate file is written. Lists the selected
+	/// modules, or runs an operation on them. Only the idc, basefile and
+	/// resources operations write files, and only their own outputs
+	Flash {
+		/// Base flash files: a ZIP archive or a directory of flash files
+		base: PathBuf,
+
+		/// System update input: an XContent package, a ZIP archive, or an
+		/// extracted update directory, searched recursively in path order
+		/// without following symbolic links; may repeat. Packages apply in
+		/// order. Archive members and directory files are recognized by
+		/// their magic. XEX files a package does not install on flash and
+		/// XEX files stored directly in an archive or directory are
+		/// inspected too
+		#[arg(short, long)]
+		update: Vec<PathBuf>,
+
+		/// Select modules by FIELD=VALUE; may repeat, and every condition
+		/// must hold. FIELD is name, kind, signed-by, module-flags,
+		/// image-flags, allowed-media, game-regions, bounding-path or
+		/// device-id. A flag field takes flag names as printed and numeric
+		/// masks, separated by commas, and matches when all are set. A delta
+		/// patch file whose target was not rebuilt, and a module whose
+		/// headers fail to verify, are kept as unknown when a condition on
+		/// their signed fields cannot be decided
+		#[arg(long = "filter", value_name = "FIELD=VALUE")]
+		filters: Vec<Condition>,
+
+		/// Operation to run on the selected modules; without one, they are
+		/// listed
+		#[command(subcommand)]
+		operation: Option<FlashOperation>,
+	},
 	/// Generate a patch from a base XEX and a patched XEX
 	GeneratePatch {
 		/// Original XEX the patch applies to
@@ -276,13 +319,59 @@ enum Commands {
 	},
 }
 
+/// An operation on the modules a `flash` command selects. Each reads the
+/// modules in memory, as the top-level command of its name reads a XEX file.
+#[derive(Subcommand)]
+enum FlashOperation {
+	/// Print info about each selected module
+	Info {
+		/// Print extended info (security, optional headers)
+		#[arg(short, long)]
+		extended: bool,
+	},
+	/// List the import libraries and imports of each selected module
+	Imports,
+	/// Output the metadata of the selected module as XML
+	Xml,
+	/// Generate an IDA Pro IDC script for the selected module
+	Idc {
+		/// Output path (defaults to <module>.idc)
+		#[arg(short, long)]
+		output: Option<PathBuf>,
+	},
+	/// Extract the basefile (PE image) of the selected module
+	Basefile {
+		/// Output path (defaults to <module>.pe)
+		#[arg(short, long)]
+		output: Option<PathBuf>,
+
+		/// Also write the rebuilt XEX headers of a virtual XEXP result, the
+		/// first `data_offset` bytes of the patched module, to this path
+		#[arg(long)]
+		headers_output: Option<PathBuf>,
+	},
+	/// Extract the resources of the selected module
+	Resources {
+		/// Output directory (defaults to current directory)
+		#[arg(short, long, default_value = ".")]
+		output_dir: PathBuf,
+	},
+}
+
 /// Rejects Markdown for commands that have no Markdown output.
 fn check_format(args: &Args) -> Result<(), clap::Error> {
-	let supports_markdown = matches!(args.command, Commands::Info { .. } | Commands::Imports { .. });
+	let supports_markdown = match &args.command {
+		Commands::Info { .. } | Commands::Imports { .. } => true,
+		Commands::Flash { operation, .. } => {
+			matches!(operation, None | Some(FlashOperation::Info { .. } | FlashOperation::Imports))
+		}
+		_ => false,
+	};
 	if args.format == OutputFormat::Markdown && !supports_markdown {
 		return Err(<Args as clap::CommandFactory>::command().error(
 			clap::error::ErrorKind::ArgumentConflict,
-			"--format markdown is supported only by the info and imports commands",
+			"--format markdown is supported only by the info, imports and flash commands and by the info and \
+			 imports operations of flash",
 		));
 	}
 
@@ -307,6 +396,9 @@ fn main() -> anyhow::Result<()> {
 		Commands::Imports { file } => cmd_imports(&file, fmt),
 		Commands::Idc { file, output } => cmd_idc(&file, output),
 		Commands::Xml { file } => cmd_xml(&file),
+		Commands::Flash { base, update, filters, operation } => {
+			cmd_flash(&base, &update, ModuleFilter::new(filters), operation, fmt)
+		}
 		Commands::GeneratePatch { base, patched, patch_format, output } => {
 			cmd_generate_patch(&base, &patched, patch_format, &output)
 		}
@@ -375,6 +467,127 @@ fn cmd_info(path: &PathBuf, extended: bool, fmt: OutputFormat) -> anyhow::Result
 	}
 
 	Ok(())
+}
+
+fn cmd_flash(
+	base: &Path,
+	updates: &[PathBuf],
+	filter: ModuleFilter,
+	operation: Option<FlashOperation>,
+	fmt: OutputFormat,
+) -> anyhow::Result<()> {
+	let base = BaseFiles::read(base)?;
+	let survey = FlashSurvey::new(&base, updates, &filter)?;
+
+	let Some(operation) = operation else {
+		match fmt {
+			OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&survey.to_json())?),
+			OutputFormat::Text => print!("{}", survey.to_report().to_text()),
+			OutputFormat::Markdown => print!("{}", survey.to_report().to_markdown()),
+		}
+		return Ok(());
+	};
+
+	match operation {
+		FlashOperation::Info { extended } => {
+			let output = flash_modules_output(
+				&survey,
+				fmt,
+				"info",
+				|headers| info_json(headers.xex(), headers.bytes(), extended),
+				|headers| info_report(headers.xex(), headers.bytes(), extended),
+			)?;
+			print!("{output}");
+		}
+		FlashOperation::Imports => {
+			let output = flash_modules_output(&survey, fmt, "imports", flash_imports_json, flash_imports_report)?;
+			print!("{output}");
+		}
+		FlashOperation::Xml => {
+			let headers = survey.headers(survey.single()?)?;
+			print!("{}", xml::generate_xml(headers.xex()));
+		}
+		FlashOperation::Idc { output } => {
+			let module = survey.single()?;
+			let headers = survey.headers(module)?;
+			write_idc(headers.xex(), &output.unwrap_or_else(|| Path::new(&module.name).with_extension("idc")))?;
+		}
+		FlashOperation::Basefile { output, headers_output } => {
+			let module = survey.single()?;
+			if headers_output.is_some() && module.kind != ModuleKind::VirtualXexp {
+				anyhow::bail!(
+					"--headers-output needs a virtual XEXP result; {} is a {}, whose headers are the start of its XEX \
+					 file",
+					module.name,
+					module.kind.label()
+				);
+			}
+
+			let loaded = survey.load(module)?;
+			let out_path = output.unwrap_or_else(|| Path::new(&module.name).with_extension("pe"));
+			write_basefile(&loaded.image, &out_path, headers_output.as_deref().zip(loaded.patched_headers.as_deref()))?;
+		}
+		FlashOperation::Resources { output_dir } => {
+			let module = survey.single()?;
+			let loaded = survey.load(module)?;
+			extract_resources(&loaded.xex, &loaded.image, &output_dir)?;
+		}
+	}
+
+	Ok(())
+}
+
+/// The output of an operation on every module a `flash` command selects.
+/// JSON gives each module's output under `key` beside the fields that
+/// identify it. Text and Markdown give a table of the selected modules, then
+/// each module's sections titled with its name.
+fn flash_modules_output(
+	survey: &FlashSurvey<'_>,
+	fmt: OutputFormat,
+	key: &str,
+	json: impl Fn(&SignedHeaders<'_>) -> anyhow::Result<serde_json::Value>,
+	report: impl Fn(&SignedHeaders<'_>) -> anyhow::Result<Report>,
+) -> anyhow::Result<String> {
+	match fmt {
+		OutputFormat::Json => {
+			let mut modules = Vec::new();
+			for module in survey.selected() {
+				let mut entry = module.identity_json();
+				entry.insert(key.to_owned(), json(&survey.headers(module)?)?);
+				modules.push(serde_json::Value::Object(entry));
+			}
+
+			Ok(format!("{}\n", serde_json::to_string_pretty(&survey.operation_json(modules))?))
+		}
+		OutputFormat::Text | OutputFormat::Markdown => {
+			let mut output = survey.selection_report();
+			for module in survey.selected() {
+				output.append_titled(&module.name, report(&survey.headers(module)?)?);
+			}
+			output.sections.extend(survey.uninspected_sections());
+
+			Ok(if fmt == OutputFormat::Markdown { output.to_markdown() } else { output.to_text() })
+		}
+	}
+}
+
+/// The import table of a flash module, or null when it has none.
+fn flash_imports_json(headers: &SignedHeaders<'_>) -> anyhow::Result<serde_json::Value> {
+	let Some(table) = headers.xex().header.import_table() else {
+		return Ok(serde_json::Value::Null);
+	};
+
+	Ok(serde_json::to_value(&table)?)
+}
+
+fn flash_imports_report(headers: &SignedHeaders<'_>) -> anyhow::Result<Report> {
+	let Some(table) = headers.xex().header.import_table() else {
+		let mut section = Section::fields("Imports");
+		section.field("Import Table", "none");
+		return Ok(Report { sections: vec![section] });
+	};
+
+	Ok(imports_report(&table))
 }
 
 fn info_report(xex: &Xex2, data: &[u8], extended: bool) -> anyhow::Result<Report> {
@@ -694,6 +907,29 @@ struct Module {
 	patched_headers: Option<Vec<u8>>,
 }
 
+impl Module {
+	/// Parse a XEX and extract its image. With `unchecked`, the image is
+	/// extracted for that console type without verifying the headers or page
+	/// descriptors.
+	fn extract(data: &[u8], unchecked: Option<Machine>) -> anyhow::Result<Self> {
+		let xex = Xex2::parse(data)?;
+		let image = match unchecked {
+			Some(machine) => xex.extract_basefile_unchecked(data, machine.into())?,
+			None => xex.extract_basefile(data)?,
+		};
+
+		Ok(Self { xex, image, patched_headers: None })
+	}
+
+	/// Apply a delta patch to its base XEX.
+	fn patched(base: &[u8], patch: &[u8]) -> anyhow::Result<Self> {
+		let patched = xex2::delta::apply_delta_patch(base, patch, xex2::delta::FILE_HEADER_LIMIT)?;
+		let xex = patched.xex()?;
+
+		Ok(Self { xex, image: patched.image, patched_headers: Some(patched.headers) })
+	}
+}
+
 /// Map a file read-only.
 fn map_file(path: &PathBuf) -> anyhow::Result<Mmap> {
 	let file = fs::File::open(path)?;
@@ -708,19 +944,10 @@ fn map_file(path: &PathBuf) -> anyhow::Result<Mmap> {
 fn load_module(path: &PathBuf, patch: Option<&PathBuf>, unchecked: Option<Machine>) -> anyhow::Result<Module> {
 	let data = map_file(path)?;
 	let Some(patch) = patch else {
-		let xex = Xex2::parse(&data[..])?;
-		let image = match unchecked {
-			Some(machine) => xex.extract_basefile_unchecked(&data[..], machine.into())?,
-			None => xex.extract_basefile(&data[..])?,
-		};
-		return Ok(Module { xex, image, patched_headers: None });
+		return Module::extract(&data, unchecked);
 	};
 
-	let patch_data = map_file(patch)?;
-	let patched = xex2::delta::apply_delta_patch(&data, &patch_data, xex2::delta::FILE_HEADER_LIMIT)?;
-	let xex = patched.xex()?;
-
-	Ok(Module { xex, image: patched.image, patched_headers: Some(patched.headers) })
+	Module::patched(&data, &map_file(patch)?)
 }
 
 /// Console type, for the master key of an unchecked extraction.
@@ -747,18 +974,18 @@ fn cmd_basefile(
 	unchecked: Option<Machine>,
 ) -> anyhow::Result<()> {
 	let module = load_module(path, patch, unchecked)?;
+	let out_path = output.unwrap_or_else(|| path.with_extension("pe"));
 
-	let out_path = output.unwrap_or_else(|| {
-		let mut p = path.clone();
-		p.set_extension("pe");
-		p
-	});
+	write_basefile(&module.image, &out_path, headers_output.as_deref().zip(module.patched_headers.as_deref()))
+}
 
-	fs::write(&out_path, &module.image)?;
-	println!("Wrote {} bytes to {}", module.image.len(), out_path.display());
+/// Write a module's image, and with `headers` its patched headers.
+fn write_basefile(image: &[u8], out_path: &Path, headers: Option<(&Path, &[u8])>) -> anyhow::Result<()> {
+	fs::write(out_path, image)?;
+	println!("Wrote {} bytes to {}", image.len(), out_path.display());
 
-	if let (Some(headers_path), Some(headers)) = (headers_output, module.patched_headers) {
-		fs::write(&headers_path, &headers)?;
+	if let Some((headers_path, headers)) = headers {
+		fs::write(headers_path, headers)?;
 		println!("Wrote {} bytes of patched headers to {}", headers.len(), headers_path.display());
 	}
 
@@ -768,11 +995,16 @@ fn cmd_basefile(
 fn cmd_resources(
 	path: &PathBuf,
 	patch: Option<&PathBuf>,
-	output_dir: &PathBuf,
+	output_dir: &Path,
 	unchecked: Option<Machine>,
 ) -> anyhow::Result<()> {
-	let Module { xex, image: basefile, .. } = load_module(path, patch, unchecked)?;
+	let module = load_module(path, patch, unchecked)?;
 
+	extract_resources(&module.xex, &module.image, output_dir)
+}
+
+/// Write each resource of a module, read from its image, to `output_dir`.
+fn extract_resources(xex: &Xex2, basefile: &[u8], output_dir: &Path) -> anyhow::Result<()> {
 	let resources = match xex.header.resource_info() {
 		Some(r) => r,
 		None => {
@@ -817,6 +1049,17 @@ fn cmd_imports(path: &PathBuf, fmt: OutputFormat) -> anyhow::Result<()> {
 		}
 	};
 
+	match fmt {
+		OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&table)?),
+		OutputFormat::Text => print!("{}", imports_report(&table).to_text()),
+		OutputFormat::Markdown => print!("{}", imports_report(&table).to_markdown()),
+	}
+
+	Ok(())
+}
+
+/// One table per import library, of its IAT and thunk address pairs.
+fn imports_report(table: &xex2::imports::ImportTable) -> Report {
 	let mut report = Report::default();
 	for lib in &table.libraries {
 		let title = format!("{} (v{}, min v{})", lib.name, lib.version, lib.version_min);
@@ -831,13 +1074,7 @@ fn cmd_imports(path: &PathBuf, fmt: OutputFormat) -> anyhow::Result<()> {
 		report.sections.push(section);
 	}
 
-	match fmt {
-		OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&table)?),
-		OutputFormat::Text => print!("{}", report.to_text()),
-		OutputFormat::Markdown => print!("{}", report.to_markdown()),
-	}
-
-	Ok(())
+	report
 }
 
 fn cmd_generate_patch(
@@ -978,12 +1215,11 @@ fn cmd_patch(
 	Ok(())
 }
 
-fn parse_u32(value: &str) -> anyhow::Result<u32> {
-	Ok(if let Some(hex) = value.strip_prefix("0x").or_else(|| value.strip_prefix("0X")) {
-		u32::from_str_radix(hex, 16)?
-	} else {
-		value.parse()?
-	})
+fn parse_u32(value: &str) -> Result<u32, std::num::ParseIntError> {
+	match value.strip_prefix("0x").or_else(|| value.strip_prefix("0X")) {
+		Some(hex) => u32::from_str_radix(hex, 16),
+		None => value.parse(),
+	}
 }
 
 fn parse_resource(spec: &str) -> anyhow::Result<xex2::opt::ResourceEntry> {
@@ -1022,15 +1258,14 @@ fn cmd_idc(path: &PathBuf, output: Option<PathBuf>) -> anyhow::Result<()> {
 	let data = fs::read(path)?;
 	let xex = Xex2::parse(&data)?;
 
+	write_idc(&xex, &output.unwrap_or_else(|| path.with_extension("idc")))
+}
+
+/// Write an IDA Pro IDC script for a module.
+fn write_idc(xex: &Xex2, out_path: &Path) -> anyhow::Result<()> {
 	let idc = idc::generate_idc(&xex.header, xex.security_info.image_info.load_address.0, xex.security_info.image_size);
 
-	let out_path = output.unwrap_or_else(|| {
-		let mut p = path.clone();
-		p.set_extension("idc");
-		p
-	});
-
-	fs::write(&out_path, &idc)?;
+	fs::write(out_path, &idc)?;
 	println!("Wrote IDC to {}", out_path.display());
 
 	Ok(())
@@ -1214,6 +1449,54 @@ mod tests {
 
 		let xml = Args::try_parse_from(["xex2ool", "--format", "markdown", "xml", "a.xex"]).unwrap();
 		assert_eq!(check_format(&xml).unwrap_err().kind(), clap::error::ErrorKind::ArgumentConflict);
+
+		for (operation, supported) in
+			[(None, true), (Some("info"), true), (Some("imports"), true), (Some("xml"), false)]
+		{
+			let mut command = vec!["xex2ool", "-f", "markdown", "flash", "fs.zip"];
+			command.extend(operation);
+			let flash = Args::try_parse_from(command).unwrap();
+			assert_eq!(check_format(&flash).is_ok(), supported, "{operation:?}");
+		}
+	}
+
+	#[test]
+	fn flash_takes_filters_then_an_operation() {
+		let args = Args::try_parse_from([
+			"xex2ool",
+			"flash",
+			"fs_1888.zip",
+			"-u",
+			"update.zip",
+			"--filter",
+			"image-flags=IMAGE_SLOT_8",
+			"--filter",
+			"name=dash.xex",
+			"info",
+			"--extended",
+		])
+		.unwrap();
+		let Commands::Flash { base, update, filters, operation } = args.command else {
+			panic!("expected flash command");
+		};
+		assert_eq!(base, PathBuf::from("fs_1888.zip"));
+		assert_eq!(update, [PathBuf::from("update.zip")]);
+		assert_eq!(filters.len(), 2);
+		assert!(matches!(operation, Some(FlashOperation::Info { extended: true })));
+
+		let args = Args::try_parse_from(["xex2ool", "flash", "fs_1888.zip", "basefile", "-o", "dash.pe"]).unwrap();
+		let Commands::Flash { filters, operation, .. } = args.command else {
+			panic!("expected flash command");
+		};
+		assert!(filters.is_empty());
+		assert!(matches!(operation, Some(FlashOperation::Basefile { output: Some(_), headers_output: None })));
+
+		let invalid = Args::try_parse_from(["xex2ool", "flash", "fs_1888.zip", "--filter", "image-flags=SLOT"]);
+		assert_eq!(invalid.err().unwrap().kind(), clap::error::ErrorKind::ValueValidation);
+		for removed in ["--image-slot-8", "--module"] {
+			let result = Args::try_parse_from(["xex2ool", "flash", "fs_1888.zip", removed]);
+			assert_eq!(result.err().unwrap().kind(), clap::error::ErrorKind::UnknownArgument, "{removed}");
+		}
 	}
 
 	#[test]

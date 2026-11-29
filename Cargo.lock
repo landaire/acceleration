@@ -4630,6 +4630,7 @@ dependencies = [
  "stfs",
  "thiserror 2.0.21",
  "xcontent",
+ "xecrypt",
  "xex2",
 ]
 
@@ -6020,10 +6021,14 @@ dependencies = [
  "rootcause",
  "serde_json",
  "suture",
+ "system_update",
  "tabled",
  "tempfile",
+ "thiserror 2.0.21",
+ "xecrypt",
  "xenon_types",
  "xex2",
+ "zip",
 ]
 
 [[package]]

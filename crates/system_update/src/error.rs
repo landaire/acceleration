@@ -18,10 +18,10 @@ pub enum SystemUpdateError {
 	PackageFile { name: String, source: stfs::StfsError },
 	#[error("delta patch {patch} could not be applied to {base}")]
 	DeltaPatch { patch: String, base: String },
-	#[error("{name} is a patched module, not a XEX file")]
-	PatchedBase { name: String },
 	#[error("{name} is not in the flash file set")]
 	MissingFile { name: String },
+	#[error("the loaded image of patched module {name} was dropped after it was verified")]
+	ImageDropped { name: String },
 	#[error("module {name} could not be loaded")]
 	Module { name: String },
 	#[error("resource \"{resource}\" of module {module} at {address:#010x} with size {size:#x} is outside the image")]

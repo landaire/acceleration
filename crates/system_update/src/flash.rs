@@ -8,14 +8,12 @@ use xex2::Xex2;
 use xex2::delta::FILE_HEADER_LIMIT;
 use xex2::delta::PatchedModule;
 use xex2::opt::ResourceName;
+use xex2::writer::TargetMachine;
 
 use crate::error::SystemUpdateError;
+use crate::headers::SignedHeaders;
 use crate::package::UpdatePackage;
 
-/// Prefix of the package files that the update installs on the system flash
-/// volume. xam strips its seven characters from each name (6717 xam
-/// `0x81906f28`).
-const FLASH_PREFIX: &str = "$flash_";
 /// Suffix of a delta patch. The patch for `<name>.xex` is `<name>.xexp`:
 /// every patch of the 6717 update carries the signature digest of the 1888
 /// module of that name. The kernel checks the digest when it applies a patch.
@@ -67,8 +65,25 @@ pub enum FlashFile<'a> {
 	/// A file copied from the update package.
 	Update(Vec<u8>),
 	/// A module rebuilt from its base XEX and a delta patch. The console
-	/// builds it in memory when it loads the module; no XEX file exists.
-	Patched(PatchedModule),
+	/// builds it in memory when it loads the module; no XEX file of it
+	/// exists. The base XEX file stays on the volume, and a later update's
+	/// patch applies to it again.
+	Patched {
+		/// The base XEX file: borrowed from the caller or moved from an
+		/// update, never copied.
+		base: Cow<'a, [u8]>,
+		module: PatchedModule,
+	},
+	/// A patched module of a file set made by [`FlashFiles::headers_only`]:
+	/// its loaded image was verified when it was built, then dropped. The
+	/// base XEX file and the rebuilt headers remain.
+	PatchedHeaders {
+		base: Cow<'a, [u8]>,
+		/// The rebuilt headers, the first `data_offset` bytes of the module.
+		headers: Vec<u8>,
+		/// The console type whose keys sign and decrypt the module.
+		machine: TargetMachine,
+	},
 }
 
 impl FlashFile<'_> {
@@ -77,28 +92,72 @@ impl FlashFile<'_> {
 		match self {
 			FlashFile::Supplied(bytes) => Some(bytes),
 			FlashFile::Update(bytes) => Some(bytes),
-			FlashFile::Patched(_) => None,
+			FlashFile::Patched { .. } | FlashFile::PatchedHeaders { .. } => None,
+		}
+	}
+
+	/// Whether the file is a XEX module: a patched module, or a file that
+	/// starts with the XEX2 magic. The name is not consulted.
+	pub fn is_xex(&self) -> bool {
+		const XEX2_MAGIC: &[u8] = b"XEX2";
+
+		match self {
+			FlashFile::Patched { .. } | FlashFile::PatchedHeaders { .. } => true,
+			FlashFile::Supplied(bytes) => bytes.starts_with(XEX2_MAGIC),
+			FlashFile::Update(bytes) => bytes.starts_with(XEX2_MAGIC),
+		}
+	}
+
+	/// The bytes stored on the volume under the file's name: for a patched
+	/// module, its base XEX file.
+	fn stored_bytes(&self) -> &[u8] {
+		match self {
+			FlashFile::Supplied(bytes) => bytes,
+			FlashFile::Update(bytes) => bytes,
+			FlashFile::Patched { base, .. } | FlashFile::PatchedHeaders { base, .. } => base,
 		}
 	}
 }
 
-/// The result of [`FlashFiles::apply_update`].
+/// The result of [`FlashFiles::apply_update`] and [`FlashFiles::install`].
 #[derive(Debug, Default)]
 pub struct AppliedUpdate {
+	/// Every file the update added or replaced: full files, then patched
+	/// modules, then patches without a base.
+	pub installed: Vec<FlashName>,
 	/// Delta patches whose base module is not in the file set. Each stays in
 	/// the set under its own name.
 	pub patches_without_base: Vec<FlashName>,
+	/// Files the update removed: delta patches an earlier update stored
+	/// without a base, replaced by a patch of the same name that this update
+	/// applied.
+	pub removed: Vec<FlashName>,
 }
 
 /// The files of a system flash volume, by name.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct FlashFiles<'a> {
 	files: BTreeMap<FlashName, FlashFile<'a>>,
+	/// Whether patched modules keep their loaded images.
+	keep_images: bool,
+}
+
+impl Default for FlashFiles<'_> {
+	fn default() -> Self {
+		Self::new()
+	}
 }
 
 impl<'a> FlashFiles<'a> {
 	pub fn new() -> Self {
-		Self { files: BTreeMap::new() }
+		Self { files: BTreeMap::new(), keep_images: true }
+	}
+
+	/// A file set whose patched modules keep only their headers: each loaded
+	/// image is dropped as soon as it is built and verified, so
+	/// [`Self::module`] cannot load them.
+	pub fn headers_only() -> Self {
+		Self { files: BTreeMap::new(), keep_images: false }
 	}
 
 	/// Add or replace a file.
@@ -116,50 +175,139 @@ impl<'a> FlashFiles<'a> {
 		self.files.iter()
 	}
 
-	/// Install a system update: each `$flash_` file of the package replaces
-	/// or adds the file named without the prefix, and each delta patch
-	/// (`.xexp`) is applied to its base module, which becomes a patched
-	/// module. Patches apply after the full files.
+	/// Install a system update: each `$flash_` file of the package is
+	/// installed under its name without the prefix, as [`Self::install`]
+	/// installs it.
 	pub fn apply_update(&mut self, package: &UpdatePackage<'_>) -> Result<AppliedUpdate, Report<SystemUpdateError>> {
-		let mut patches = Vec::new();
+		let mut files = Vec::new();
 		for file in package.files() {
-			let Some(name) = file.name().strip_prefix(FLASH_PREFIX) else {
+			let Some(name) = file.flash_name() else {
 				continue;
 			};
 
-			let contents = package.read(&file)?;
-			if has_patch_suffix(name) {
-				patches.push((name.to_string(), contents));
+			files.push((name.to_string(), package.read(&file)?));
+		}
+
+		self.install(files)
+	}
+
+	/// Install flash files: each full file replaces or adds the file of its
+	/// name, and each delta patch (`.xexp`) is applied to the base XEX file
+	/// of its module, which becomes a patched module. A module patched by an
+	/// earlier update is patched again from its base file, and a patch an
+	/// earlier update stored without a base is removed once a patch of its
+	/// name applies. Patches apply after the full files. Nothing changes
+	/// when a patch fails to apply.
+	pub fn install(
+		&mut self,
+		files: impl IntoIterator<Item = (String, Vec<u8>)>,
+	) -> Result<AppliedUpdate, Report<SystemUpdateError>> {
+		let mut full_files = Vec::new();
+		let mut patches = Vec::new();
+		for (name, contents) in files {
+			if has_patch_suffix(&name) {
+				patches.push((name, contents));
 			} else {
-				self.insert(name, FlashFile::Update(contents));
+				full_files.push((FlashName::new(name), contents));
 			}
 		}
 
-		let mut applied = AppliedUpdate::default();
+		// Rebuild every module before changing the set. A base installed by
+		// this update wins over the one in the set; the last file of a name
+		// wins, as it does when the files are inserted.
+		let mut rebuilt = Vec::new();
+		let mut patches_without_base = Vec::new();
 		for (patch_name, patch) in patches {
-			let base_name = &patch_name[..patch_name.len() - 1];
-			let Some(base) = self.get(base_name) else {
-				applied.patches_without_base.push(FlashName::new(patch_name.as_str()));
-				self.insert(patch_name, FlashFile::Update(patch));
+			let base_name = FlashName::new(&patch_name[..patch_name.len() - 1]);
+			let base = match full_files.iter().rev().find(|(name, _)| *name == base_name) {
+				Some((_, contents)) => Some(contents.as_slice()),
+				None => self.files.get(&base_name).map(FlashFile::stored_bytes),
+			};
+			let Some(base) = base else {
+				patches_without_base.push((patch_name, patch));
 				continue;
 			};
 
-			let Some(base) = base.bytes() else {
-				return Err(SystemUpdateError::PatchedBase { name: base_name.to_string() }.into_report());
-			};
-
 			let module = xex2::delta::apply_delta_patch(base, &patch, FILE_HEADER_LIMIT).map_err(|report| {
-				report.context(SystemUpdateError::DeltaPatch { patch: patch_name.clone(), base: base_name.to_string() })
+				report.context(SystemUpdateError::DeltaPatch {
+					patch: patch_name.clone(),
+					base: base_name.as_str().to_string(),
+				})
 			})?;
-			self.insert(base_name, FlashFile::Patched(module));
+			let module = if self.keep_images {
+				Rebuilt::Module(module)
+			} else {
+				Rebuilt::Headers { headers: module.headers, machine: module.machine }
+			};
+			rebuilt.push((base_name, FlashName::new(patch_name), module));
+		}
+
+		let mut applied = AppliedUpdate::default();
+		for (name, contents) in full_files {
+			applied.installed.push(name.clone());
+			self.files.remove(&name);
+			self.files.insert(name, FlashFile::Update(contents));
+		}
+
+		for (name, patch_name, module) in rebuilt {
+			let base = match self.files.remove(&name) {
+				Some(FlashFile::Supplied(bytes)) => Cow::Borrowed(bytes),
+				Some(FlashFile::Update(bytes)) => Cow::Owned(bytes),
+				Some(FlashFile::Patched { base, .. } | FlashFile::PatchedHeaders { base, .. }) => base,
+				None => unreachable!("the base of a rebuilt module was found in the set or the update"),
+			};
+			let file = match module {
+				Rebuilt::Module(module) => FlashFile::Patched { base, module },
+				Rebuilt::Headers { headers, machine } => FlashFile::PatchedHeaders { base, headers, machine },
+			};
+			applied.installed.push(name.clone());
+			self.files.insert(name, file);
+
+			if self.files.remove(&patch_name).is_some() {
+				applied.removed.push(patch_name);
+			}
+		}
+
+		for (name, patch) in patches_without_base {
+			let name = FlashName::new(name);
+			applied.patches_without_base.push(name.clone());
+			applied.installed.push(name.clone());
+			self.files.remove(&name);
+			self.files.insert(name, FlashFile::Update(patch));
 		}
 
 		Ok(applied)
 	}
 
+	/// The verified headers of a module, without loading its image: a XEX
+	/// file's headers are verified as the console verifies them before it
+	/// loads the module, a patched module's were verified when it was built.
+	pub fn signed_headers(&self, name: &str) -> Result<SignedHeaders<'_>, Report<SystemUpdateError>> {
+		let module_error = |report: Report<xex2::error::Xex2Error>| {
+			report.context(SystemUpdateError::Module { name: name.to_string() })
+		};
+		let Some(file) = self.get(name) else {
+			return Err(SystemUpdateError::MissingFile { name: name.to_string() }.into_report());
+		};
+
+		match file {
+			FlashFile::Patched { module, .. } => {
+				let xex = module.xex().map_err(module_error)?;
+				Ok(SignedHeaders::new(xex, module.machine, &module.headers))
+			}
+			FlashFile::PatchedHeaders { headers, machine, .. } => {
+				let xex = Xex2::parse(headers).map_err(module_error)?;
+				Ok(SignedHeaders::new(xex, *machine, headers))
+			}
+			FlashFile::Supplied(bytes) => SignedHeaders::from_xex_file(bytes).map_err(module_error),
+			FlashFile::Update(bytes) => SignedHeaders::from_xex_file(bytes).map_err(module_error),
+		}
+	}
+
 	/// The headers and loaded image of a module, with the console's checks:
 	/// a XEX file is verified and loaded, a patched module was verified when
-	/// it was built.
+	/// it was built. Fails for a patched module of a [`Self::headers_only`]
+	/// file set, which has no image.
 	pub fn module(&self, name: &str) -> Result<Module<'_>, Report<SystemUpdateError>> {
 		let module_error = |report: Report<xex2::error::Xex2Error>| {
 			report.context(SystemUpdateError::Module { name: name.to_string() })
@@ -169,9 +317,12 @@ impl<'a> FlashFiles<'a> {
 		};
 
 		let bytes = match file {
-			FlashFile::Patched(module) => {
+			FlashFile::Patched { module, .. } => {
 				let xex = module.xex().map_err(module_error)?;
 				return Ok(Module { name: name.to_string(), xex, image: Cow::Borrowed(&module.image) });
+			}
+			FlashFile::PatchedHeaders { .. } => {
+				return Err(SystemUpdateError::ImageDropped { name: name.to_string() }.into_report());
 			}
 			FlashFile::Supplied(bytes) => *bytes,
 			FlashFile::Update(bytes) => bytes.as_slice(),
@@ -186,6 +337,12 @@ impl<'a> FlashFiles<'a> {
 
 fn has_patch_suffix(name: &str) -> bool {
 	name.len() > PATCH_SUFFIX.len() && name[name.len() - PATCH_SUFFIX.len()..].eq_ignore_ascii_case(PATCH_SUFFIX)
+}
+
+/// A module rebuilt by [`FlashFiles::install`], before it joins the set.
+enum Rebuilt {
+	Module(PatchedModule),
+	Headers { headers: Vec<u8>, machine: TargetMachine },
 }
 
 /// A module's parsed headers and loaded image.
@@ -309,5 +466,81 @@ mod tests {
 		assert!(has_patch_suffix("xam.XEXP"));
 		assert!(!has_patch_suffix(".xexp"));
 		assert!(!has_patch_suffix("XenonCLatin.xttp"));
+	}
+
+	fn module_with_image_flags(image_flags: xex2::opt::ImageFlags) -> Vec<u8> {
+		let mut image = vec![0u8; 0x1_0000];
+		image[..2].copy_from_slice(b"MZ");
+		Xex2Builder::new(image)
+			.entry_point(VirtualAddress(LOAD_ADDRESS + 0x1000))
+			.load_address(VirtualAddress(LOAD_ADDRESS))
+			.image_flags(image_flags)
+			.encrypt(xex2::builder::EncryptionTarget::Devkit)
+			.compress()
+			.build()
+			.unwrap()
+	}
+
+	#[test]
+	fn installed_patch_headers_are_read_without_the_image() {
+		use xex2::opt::ImageFlags;
+		use xex2::writer::TargetMachine;
+
+		let base = module_with_image_flags(ImageFlags::empty());
+		let target = module_with_image_flags(ImageFlags::IMAGE_SLOT_8);
+		let patch = xex2::delta::create_delta_patch(&base, &target).unwrap();
+		let mut files = FlashFiles::new();
+		files.insert("dash.xex", FlashFile::Supplied(&base));
+		files.insert("xenonclatin.xtt", FlashFile::Supplied(b"font"));
+
+		let applied = files.install([("DASH.xexp".to_string(), patch)]).unwrap();
+
+		assert_eq!(applied.installed, [FlashName::new("dash.xex")]);
+		assert!(applied.patches_without_base.is_empty());
+		assert!(matches!(files.get("dash.xex"), Some(FlashFile::Patched { .. })));
+		assert!(files.get("dash.xex").unwrap().is_xex());
+		assert!(!files.get("xenonclatin.xtt").unwrap().is_xex());
+		let headers = files.signed_headers("dash.xex").unwrap();
+		assert_eq!(headers.machine(), TargetMachine::Devkit);
+		assert_eq!(headers.xex().security_info.image_info.image_flags, ImageFlags::IMAGE_SLOT_8);
+	}
+
+	/// Cumulative updates each carry a patch from the same base module: the
+	/// second patch applies to the preserved base, not to the first result.
+	#[test]
+	fn a_later_patch_replaces_an_earlier_one_from_the_same_base() {
+		use xex2::opt::ImageFlags;
+
+		let base = module_with_image_flags(ImageFlags::empty());
+		let first = module_with_image_flags(ImageFlags::IMAGE_SLOT_8);
+		let second = module_with_image_flags(ImageFlags::IMAGE_SLOT_9);
+		let first_patch = xex2::delta::create_delta_patch(&base, &first).unwrap();
+		let second_patch = xex2::delta::create_delta_patch(&base, &second).unwrap();
+		let mut files = FlashFiles::new();
+		files.insert("dash.xex", FlashFile::Supplied(&base));
+		files.insert("xenonclatin.xtt", FlashFile::Supplied(b"font"));
+		let image_flags = |files: &FlashFiles<'_>| {
+			files.signed_headers("dash.xex").unwrap().xex().security_info.image_info.image_flags
+		};
+
+		files.install([("dash.xexp".to_string(), first_patch)]).unwrap();
+		assert_eq!(image_flags(&files), ImageFlags::IMAGE_SLOT_8);
+		files.install([("dash.xexp".to_string(), second_patch)]).unwrap();
+
+		assert_eq!(image_flags(&files), ImageFlags::IMAGE_SLOT_9);
+		let Some(FlashFile::Patched { base: Cow::Borrowed(kept), module }) = files.get("dash.xex") else {
+			panic!("dash.xex is not a patched module over the borrowed base");
+		};
+		assert_eq!(kept.as_ptr(), base.as_ptr());
+		let second_xex = Xex2::parse(&second).unwrap();
+		assert_eq!(module.headers, second[..second_xex.header.data_offset as usize]);
+
+		// A patch that fails to apply leaves every file as it was.
+		let error = files
+			.install([("xenonclatin.xtt".to_string(), b"new font".to_vec()), ("dash.xexp".to_string(), vec![0; 16])])
+			.unwrap_err();
+		assert!(matches!(error.current_context(), SystemUpdateError::DeltaPatch { .. }));
+		assert_eq!(files.get("xenonclatin.xtt").and_then(FlashFile::bytes), Some(&b"font"[..]));
+		assert_eq!(image_flags(&files), ImageFlags::IMAGE_SLOT_9);
 	}
 }

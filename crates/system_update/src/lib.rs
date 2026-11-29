@@ -5,7 +5,9 @@
 //! system's files or of files already updated, and optionally a system update
 //! package. [`FlashFiles::apply_update`] installs the package's `$flash_`
 //! files and applies its delta patches through [`xex2::delta`];
-//! [`FlashFiles::module`] loads a module and gives access to its resources.
+//! [`FlashFiles::module`] loads a module and gives access to its resources;
+//! [`FlashFiles::signed_headers`] verifies a module's headers without loading
+//! its image. Nothing is written: patched modules exist only in memory.
 //!
 //! ```no_run
 //! use rootcause::Report;
@@ -30,6 +32,7 @@
 
 mod error;
 mod flash;
+mod headers;
 mod package;
 
 pub use error::SystemUpdateError;
@@ -38,5 +41,6 @@ pub use flash::FlashFile;
 pub use flash::FlashFiles;
 pub use flash::FlashName;
 pub use flash::Module;
+pub use headers::SignedHeaders;
 pub use package::PackageFile;
 pub use package::UpdatePackage;

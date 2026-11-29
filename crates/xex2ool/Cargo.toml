@@ -28,3 +28,9 @@ tabled = "0.20"
 tempfile = "3"
 rootcause = { version = "0.12", features = ["compat-anyhow1"] }
 suture = { workspace = true }
+system_update = { version = "0.4", path = "../system_update" }
+thiserror = { workspace = true }
+zip = { version = "1.1", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+xecrypt = { version = "0.4", path = "../xecrypt" }

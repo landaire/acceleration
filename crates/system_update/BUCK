@@ -53,6 +53,7 @@ rust_test(
     deps = [
         "//crates/stfs:stfs",
         "//crates/xcontent:xcontent",
+        "//crates/xecrypt:xecrypt",
         "//crates/xex2:xex2",
         "//third-party/rust:memmap2",
         "//third-party/rust:rootcause",
@@ -74,6 +75,7 @@ rust_test(
     deps = [
         "//crates/stfs:stfs",
         "//crates/xcontent:xcontent",
+        "//crates/xecrypt:xecrypt",
         "//crates/xex2:xex2",
         "//third-party/rust:memmap2",
         "//third-party/rust:rootcause",

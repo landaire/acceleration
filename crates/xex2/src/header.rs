@@ -287,6 +287,30 @@ impl Xex2Header {
 		Self::parse_inner(data.as_ref())
 	}
 
+	/// The size of the headers, the `data_offset` field of the fixed header,
+	/// read without parsing anything else or allocating. Fails when `data`
+	/// is shorter than the fixed fields, the magic is wrong, or the headers
+	/// end past `data`.
+	pub fn header_size(data: &[u8]) -> Result<u32> {
+		const DATA_OFFSET_FIELD: usize = 8;
+
+		let Some(fixed) = data.get(..DATA_OFFSET_FIELD + 4) else {
+			return Err(Xex2Error::FixedHeaderTruncated { len: data.len() }.into_report());
+		};
+
+		let magic: [u8; 4] = fixed[..4].try_into().unwrap();
+		if magic != XEX2_MAGIC {
+			return Err(Xex2Error::InvalidMagic { found: magic }.into_report());
+		}
+
+		let data_offset = u32::from_be_bytes(fixed[DATA_OFFSET_FIELD..].try_into().unwrap());
+		if data_offset as usize > data.len() {
+			return Err(Xex2Error::InvalidHeaderOffset { offset: data_offset, file_size: data.len() }.into_report());
+		}
+
+		Ok(data_offset)
+	}
+
 	fn parse_inner(data: &[u8]) -> Result<Self> {
 		let mut cursor = Cursor::new(data);
 
@@ -328,7 +352,15 @@ impl Xex2Header {
 				SIZE_CLASS_SCALAR | SIZE_CLASS_INLINE_PTR => OptionalHeaderValue::Inline(value),
 				SIZE_CLASS_VARIABLE => {
 					let offset = value as usize;
-					let struct_size = cursor_read_u32_at(data, offset)? as usize;
+					let Some(size_word) = data.get(offset..).and_then(|rest| rest.get(..4)) else {
+						return Err(Xex2Error::OptionalHeaderDataOutOfBounds {
+							key,
+							offset: value,
+							buffer_size: data.len(),
+						}
+						.into_report());
+					};
+					let struct_size = u32::from_be_bytes(size_word.try_into().unwrap()) as usize;
 					if offset + struct_size > data.len() {
 						return Err(Xex2Error::InvalidOptionalHeaderSize { key, size: struct_size }.into_report());
 					}
@@ -567,7 +599,24 @@ impl SecurityInfo {
 	}
 }
 
-fn cursor_read_u32_at(data: &[u8], offset: usize) -> Result<u32> {
-	let mut c = Cursor::new(&data[offset..]);
-	c.read_u32::<BigEndian>().io()
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn header_size_reads_only_the_fixed_header() {
+		let mut data = b"XEX2\0\0\0\0\0\0\0\x10\0\0\0\0".to_vec();
+		assert_eq!(Xex2Header::header_size(&data).unwrap(), 0x10);
+
+		let truncated = Xex2Header::header_size(&data[..11]).unwrap_err();
+		assert!(matches!(truncated.current_context(), Xex2Error::FixedHeaderTruncated { len: 11 }));
+
+		data[11] = 0x11;
+		let past_end = Xex2Header::header_size(&data).unwrap_err();
+		assert!(matches!(past_end.current_context(), Xex2Error::InvalidHeaderOffset { offset: 0x11, file_size: 0x10 }));
+
+		data[0] = b'Y';
+		let magic = Xex2Header::header_size(&data).unwrap_err();
+		assert!(matches!(magic.current_context(), Xex2Error::InvalidMagic { .. }));
+	}
 }
