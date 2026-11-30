@@ -9,6 +9,7 @@ Parser for Xbox 360 XContent packages. Handles the outer container format and th
 - STFS filesystem access via [stfs](https://crates.io/crates/stfs)
 - SVOD filesystem access via [svod](../svod)
 - Content metadata: title ID, media ID, content type, version, display names, publisher/title names, thumbnails
+- Rebuild a CON, LIVE or PIRS package, optionally with files replaced by contents of the same size, as a PIRS package signed with the devkit key (`DevkitPirsRebuild`, or `acceleration <package> rebuild-devkit-pirs [--replace default.xex=new.xex] --output out.pirs`). The source package's hash tree and allocated data must verify, and replacement contents are streamed. The output must be a new file.
 
 ## Usage
 

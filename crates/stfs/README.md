@@ -7,6 +7,7 @@ Parser for Xbox 360 STFS (Secure Transacted File System) packages. Handles CON, 
 - Parse XContent headers, volume descriptors, and file tables
 - Extract files from STFS packages (sans-io via `ReadAt` trait)
 - Hash table verification (SHA-1 chain validation)
+- Rewrite file contents of the same size and rebuild the hash tree above them (`rebuild::StfsRebuilder`)
 - Optional VFS integration via [fskit](https://crates.io/crates/fskit) (`vfs` feature)
 - Serde serialization with optional base64 encoding for byte fields (`base64-serde` feature)
 

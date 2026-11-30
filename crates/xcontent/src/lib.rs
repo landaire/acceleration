@@ -33,7 +33,11 @@
 
 mod error;
 mod parse;
+mod rebuild;
 
 pub use crate::error::XContentError;
 pub use crate::parse::*;
+pub use crate::rebuild::DevkitPirsRebuild;
+pub use crate::rebuild::FileReplacement;
+pub use crate::rebuild::RebuiltPackage;
 pub use xecrypt;

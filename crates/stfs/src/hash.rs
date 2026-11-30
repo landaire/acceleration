@@ -10,6 +10,13 @@ use crate::header::XContentHeader;
 use crate::io::ReadAt;
 use crate::types::*;
 
+pub(crate) const HASH_ENTRY_SIZE: usize = 0x18;
+const HASH_ENTRY_STATUS_OFFSET: usize = 0x14;
+/// Set in a hash entry's status when the second copy of the table the entry covers is active.
+const SECOND_TABLE_ACTIVE: u8 = 0x40;
+pub(crate) const HASH_TABLE_LEVELS: [HashTableLevel; 3] =
+	[HashTableLevel::First, HashTableLevel::Second, HashTableLevel::Third];
+
 #[derive(Default, Debug, Serialize, Clone)]
 pub struct HashEntry {
 	pub block_hash: Sha1Digest,
@@ -76,7 +83,8 @@ impl HashTableMeta {
 		meta.top_table.true_block_number = meta.compute_backing_hash_block_number_for_level(0, top_level, sex);
 
 		let base_address = (meta.top_table.true_block_number * BLOCK_SIZE) + first_table_address;
-		meta.top_table.address_in_file = base_address + (((stfs_vol.block_separation as usize) & 2) << 0xB);
+		let second_copy_active = matches!(sex, StfsPackageSex::Male) && stfs_vol.block_separation & 2 != 0;
+		meta.top_table.address_in_file = base_address + if second_copy_active { BLOCK_SIZE } else { 0 };
 
 		meta.top_table.entry_count = allocated_block_count / DATA_BLOCKS_PER_HASH_TREE_LEVEL[top_level as usize];
 
@@ -159,16 +167,22 @@ impl HashTableMeta {
 		Ok((self.compute_data_block_num(block, sex) * BLOCK_SIZE) + self.first_table_address)
 	}
 
+	/// The block's position counted in blocks from the first hash table. Each group of
+	/// [`HASHES_PER_HASH_TABLE`] data blocks follows its level-0 table. The first level-1 table
+	/// follows the first group of data blocks, each later level-1 table precedes the level-0 table of
+	/// its first group, and the level-2 table precedes the second level-1 table. Male packages store
+	/// two copies of each table.
 	fn compute_data_block_num(&self, block: usize, sex: StfsPackageSex) -> usize {
-		let addr = (((block + HASHES_PER_HASH_TABLE) / HASHES_PER_HASH_TABLE) << (sex as usize)) + block;
+		let sex = sex as usize;
+		let level0_tables = ((block + HASHES_PER_HASH_TABLE) / HASHES_PER_HASH_TABLE) << sex;
+		let level1_tables = ((block + DATA_BLOCKS_PER_HASH_TREE_LEVEL[2]) / DATA_BLOCKS_PER_HASH_TREE_LEVEL[2]) << sex;
 		if block < HASHES_PER_HASH_TABLE {
-			addr
+			block + level0_tables
 		} else if block < DATA_BLOCKS_PER_HASH_TREE_LEVEL[2] {
-			(addr + ((addr + DATA_BLOCKS_PER_HASH_TREE_LEVEL[2]) / DATA_BLOCKS_PER_HASH_TREE_LEVEL[2])) << sex as usize
+			block + level0_tables + level1_tables
 		} else {
-			(1 << sex as usize)
-				+ ((addr + ((block + DATA_BLOCKS_PER_HASH_TREE_LEVEL[2]) / DATA_BLOCKS_PER_HASH_TREE_LEVEL[2]))
-					<< sex as usize)
+			// The level-2 table.
+			(1 << sex) + block + level0_tables + level1_tables
 		}
 	}
 
@@ -207,31 +221,51 @@ impl HashTableMeta {
 			return Err(StfsError::InvalidBlock { block, allocated: stfs_vol.allocated_block_count as usize });
 		}
 
-		let mut hash_addr =
-			(self.compute_first_level_backing_hash_block_number(block, sex) * BLOCK_SIZE) + self.first_table_address;
-		hash_addr += (block % HASHES_PER_HASH_TABLE) * 0x18;
+		Ok(self.table_address(source, HashTableLevel::First, block, sex, stfs_vol)?
+			+ (block % HASHES_PER_HASH_TABLE) * HASH_ENTRY_SIZE)
+	}
 
-		match self.top_table.level {
-			HashTableLevel::First => Ok(hash_addr + (((stfs_vol.block_separation as usize) & 2) << 0xB)),
-			HashTableLevel::Second => {
-				let entry = &self.top_table.entries[block / DATA_BLOCKS_PER_HASH_TREE_LEVEL[1]];
-				Ok(hash_addr + (((entry.status as usize) & 0x40) << 6))
+	/// File offset of the active copy of the `level` hash table that covers data block `block`.
+	///
+	/// Read-only (female) packages store one copy of each table. Male packages store two, and the
+	/// entry covering a table in the table above it marks the second copy active; the volume
+	/// descriptor's block separation marks the top table's.
+	pub fn table_address<R: ReadAt>(
+		&self,
+		source: &R,
+		level: HashTableLevel,
+		block: usize,
+		sex: StfsPackageSex,
+		stfs_vol: &StfsVolumeDescriptor,
+	) -> Result<usize, StfsError> {
+		let base =
+			self.compute_backing_hash_block_number_for_level(block, level, sex) * BLOCK_SIZE + self.first_table_address;
+
+		let second_copy_active = match sex {
+			StfsPackageSex::Female => false,
+			StfsPackageSex::Male if level == self.top_table.level => stfs_vol.block_separation & 2 != 0,
+			StfsPackageSex::Male => {
+				debug_assert!((level as u8) < (self.top_table.level as u8), "{level:?} is above the top table");
+				let parent = HASH_TABLE_LEVELS[level as usize + 1];
+				// The entry of the table in its parent, counted across the parent's level.
+				let entry = block / DATA_BLOCKS_PER_HASH_TREE_LEVEL[parent as usize];
+				let status = if parent == self.top_table.level {
+					self.top_table
+						.entries
+						.get(entry)
+						.ok_or(StfsError::InvalidBlock { block, allocated: self.allocated_block_count })?
+						.status
+				} else {
+					let address = self.table_address(source, parent, block, sex, stfs_vol)?
+						+ (entry % HASHES_PER_HASH_TABLE) * HASH_ENTRY_SIZE
+						+ HASH_ENTRY_STATUS_OFFSET;
+					source.read_at(address..address + 1)?.as_ref()[0]
+				};
+				status & SECOND_TABLE_ACTIVE != 0
 			}
-			HashTableLevel::Third => {
-				let first_level_offset =
-					((self.top_table.entries[block / DATA_BLOCKS_PER_HASH_TREE_LEVEL[2]].status as usize) & 0x40) << 6;
+		};
 
-				let position = (self.compute_second_level_backing_hash_block_number(block, sex) * BLOCK_SIZE)
-					+ self.first_table_address
-					+ first_level_offset
-					+ ((block % DATA_BLOCKS_PER_HASH_TREE_LEVEL[1]) * 0x18);
-
-				let data = source.read_at(position + 0x14..position + 0x15)?;
-				let status_byte = data.as_ref()[0];
-
-				Ok(hash_addr + (((status_byte as usize) & 0x40) << 0x6))
-			}
-		}
+		Ok(if second_copy_active { base + BLOCK_SIZE } else { base })
 	}
 }
 
@@ -252,5 +286,45 @@ mod tests {
 			meta.block_to_addr(BlockNumber(2), StfsPackageSex::Female),
 			Err(StfsError::InvalidBlock { block: 2, allocated: 2 })
 		));
+	}
+
+	/// Lays out every data block and hash table of a package with three levels of tables and checks
+	/// that they fill the file without overlapping.
+	#[test]
+	fn data_blocks_and_hash_tables_tile_the_file() {
+		let allocated = 2 * DATA_BLOCKS_PER_HASH_TREE_LEVEL[2] + 2 * HASHES_PER_HASH_TABLE + 7;
+		for sex in [StfsPackageSex::Female, StfsPackageSex::Male] {
+			let meta = HashTableMeta {
+				block_step: sex.block_step(),
+				allocated_block_count: allocated,
+				..HashTableMeta::default()
+			};
+			let copies = 1 << (sex as usize);
+
+			let mut owners = Vec::new();
+			for block in 0..allocated {
+				owners
+					.push((meta.block_to_addr(BlockNumber(block), sex).unwrap() / BLOCK_SIZE, format!("data {block}")));
+			}
+			let levels = [HashTableLevel::First, HashTableLevel::Second, HashTableLevel::Third];
+			for (level, blocks_per_table) in levels.into_iter().zip([
+				HASHES_PER_HASH_TABLE,
+				DATA_BLOCKS_PER_HASH_TREE_LEVEL[2],
+				HASHES_PER_HASH_TABLE_LEVEL[2],
+			]) {
+				for table in 0..allocated.div_ceil(blocks_per_table) {
+					let position =
+						meta.compute_backing_hash_block_number_for_level(table * blocks_per_table, level, sex);
+					for copy in 0..copies {
+						owners.push((position + copy, format!("{level:?} table {table} copy {copy}")));
+					}
+				}
+			}
+
+			owners.sort();
+			for (expected, (position, owner)) in owners.iter().enumerate() {
+				assert_eq!(*position, expected, "{sex:?}: {owner} is misplaced");
+			}
+		}
 	}
 }

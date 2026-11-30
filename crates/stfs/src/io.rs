@@ -32,10 +32,7 @@ where
 
 fn slice_range(data: &[u8], range: Range<usize>) -> Result<&[u8], StfsError> {
 	if range.end > data.len() {
-		return Err(StfsError::ReadError {
-			offset: range.start,
-			message: format!("read range {}..{} exceeds data length {}", range.start, range.end, data.len()),
-		});
+		return Err(StfsError::Truncated { start: range.start, end: range.end, len: data.len() });
 	}
 
 	Ok(&data[range])

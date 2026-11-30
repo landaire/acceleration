@@ -10,6 +10,9 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::io::Cursor;
 
+/// The path indicator of an entry in the root directory.
+const ROOT_PATH_INDICATOR: u16 = 0xFFFF;
+
 #[derive(Default, Clone, Debug, Serialize)]
 pub struct StfsFileEntry {
 	pub index: usize,
@@ -119,6 +122,22 @@ impl StfsFileTable {
 		Ok(StfsFileTable { entries })
 	}
 
+	/// The entry at `path`, whose components are separated by `/`. Names compare ignoring ASCII
+	/// case.
+	pub fn find(&self, path: &str) -> Option<&StfsFileEntry> {
+		let mut parent = ROOT_PATH_INDICATOR;
+		let mut found = None;
+		for component in path.split('/').filter(|component| !component.is_empty()) {
+			let entry = self
+				.entries
+				.iter()
+				.find(|entry| entry.path_indicator == parent && entry.name.eq_ignore_ascii_case(component))?;
+			parent = entry.index as u16;
+			found = Some(entry);
+		}
+		found
+	}
+
 	pub fn build_tree(&self) -> StfsTreeNode {
 		let root = StfsFileEntry { name: String::new(), ..Default::default() };
 
@@ -152,7 +171,7 @@ impl StfsFileTable {
 				.collect()
 		}
 
-		let children = build_children(&self.entries, &folder_children, 0xFFFF);
+		let children = build_children(&self.entries, &folder_children, ROOT_PATH_INDICATOR);
 
 		StfsTreeNode { entry: root, children }
 	}

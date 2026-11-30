@@ -158,8 +158,7 @@ impl StfsHasher {
 			return Ok(cached.clone());
 		}
 
-		let active_index = self.active_index_for_level(level, data_block, ctx);
-		let base_addr = (hash_block_num * BLOCK_SIZE) + ctx.hash_meta.first_table_address + (active_index << 12);
+		let base_addr = ctx.hash_meta.table_address(source, level, data_block, ctx.sex, ctx.stfs_vol)?;
 
 		let block_data = source.read_at(base_addr..base_addr + BLOCK_SIZE)?;
 		let calculated = Self::hash_block(block_data.as_ref());
@@ -176,21 +175,6 @@ impl StfsHasher {
 		Ok(report)
 	}
 
-	fn active_index_for_level(&self, level: HashTableLevel, data_block: usize, ctx: &HashVerifyContext) -> usize {
-		match (ctx.hash_meta.top_table.level, level) {
-			(l, target) if l as u8 == target as u8 => ((ctx.stfs_vol.block_separation as usize) & 2) >> 1,
-			(HashTableLevel::Second, HashTableLevel::First) => {
-				let entry = &ctx.hash_meta.top_table.entries[data_block / DATA_BLOCKS_PER_HASH_TREE_LEVEL[1]];
-				((entry.status as usize) & 0x40) >> 6
-			}
-			(HashTableLevel::Third, HashTableLevel::Second) => {
-				let entry = &ctx.hash_meta.top_table.entries[data_block / DATA_BLOCKS_PER_HASH_TREE_LEVEL[2]];
-				((entry.status as usize) & 0x40) >> 6
-			}
-			_ => 0,
-		}
-	}
-
 	fn read_hash_entry_at_level<R: ReadAt>(
 		&self,
 		source: &R,
@@ -198,10 +182,7 @@ impl StfsHasher {
 		level: HashTableLevel,
 		ctx: &HashVerifyContext,
 	) -> Result<Sha1Digest, StfsError> {
-		let hash_block_num = ctx.hash_meta.compute_backing_hash_block_number_for_level(data_block, level, ctx.sex);
-
-		let active_index = self.active_index_for_level(level, data_block, ctx);
-		let base_addr = (hash_block_num * BLOCK_SIZE) + ctx.hash_meta.first_table_address + (active_index << 12);
+		let base_addr = ctx.hash_meta.table_address(source, level, data_block, ctx.sex, ctx.stfs_vol)?;
 
 		let entry_index = match level {
 			HashTableLevel::First => data_block % HASHES_PER_HASH_TABLE,

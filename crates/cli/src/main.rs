@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use anyhow::Context;
 use clap::Parser;
 use clap::Subcommand;
 use humansize::DECIMAL;
@@ -19,6 +20,8 @@ use system_update::FlashFile;
 use system_update::FlashFiles;
 use system_update::UpdatePackage;
 use vfs::VfsPath;
+use xcontent::DevkitPirsRebuild;
+use xcontent::FileReplacement;
 use xcontent::XboxFilesystem;
 use xcontent::xecrypt::XContentKeyMaterial;
 use xcontent::xecrypt::XContentVerification;
@@ -62,6 +65,17 @@ enum Commands {
 		base: PathBuf,
 		/// Directory to write the updated flash files to. A module rebuilt by a
 		/// delta patch is written as `<name>.headers` and `<name>.basefile`.
+		#[arg(long)]
+		output: PathBuf,
+	},
+	/// Writes a copy of a CON, LIVE or PIRS package with files replaced, rehashed and signed as a
+	/// PIRS package with the devkit PIRS key. Without --replace, the package is re-signed unchanged.
+	RebuildDevkitPirs {
+		/// A file to replace, as PACKAGE_PATH=FILE. The new file must be exactly as long as the file
+		/// it replaces.
+		#[arg(long = "replace", value_name = "PACKAGE_PATH=FILE", value_parser = parse_replacement)]
+		replacements: Vec<(String, PathBuf)>,
+		/// Where to write the new package. The file must not exist.
 		#[arg(long)]
 		output: PathBuf,
 	},
@@ -131,6 +145,33 @@ fn apply_update(package: &[u8], base: &Path, output: &Path) -> anyhow::Result<()
 	Ok(())
 }
 
+fn parse_replacement(argument: &str) -> Result<(String, PathBuf), String> {
+	let (package_path, file) =
+		argument.split_once('=').ok_or_else(|| format!("expected PACKAGE_PATH=FILE, not `{argument}`"))?;
+	Ok((package_path.to_owned(), PathBuf::from(file)))
+}
+
+fn rebuild_devkit_pirs(package: &[u8], replacements: &[(String, PathBuf)], output: &Path) -> anyhow::Result<()> {
+	let mut streamed = Vec::with_capacity(replacements.len());
+	for (package_path, path) in replacements {
+		let file = File::open(path).with_context(|| format!("opening replacement {}", path.display()))?;
+		let len = file.metadata().with_context(|| format!("reading the size of {}", path.display()))?.len();
+		streamed.push(FileReplacement { path: package_path, len, contents: Box::new(file) });
+	}
+
+	let rebuilt = DevkitPirsRebuild::new(package, streamed)?.create(output)?;
+	println!("{: <padding$} {}", "Output:", output.display(), padding = GENERAL_PADDING);
+	println!("{: <padding$} {}", "Content ID:", rebuilt.content_id, padding = GENERAL_PADDING);
+	println!(
+		"{: <padding$} {}",
+		"Top Hash Table Hash:",
+		hex::encode(rebuilt.top_hash_table_hash),
+		padding = GENERAL_PADDING
+	);
+
+	Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
 	let args = Args::parse();
 	let file = File::open(&args.file_name)?;
@@ -138,6 +179,9 @@ fn main() -> anyhow::Result<()> {
 
 	if let Some(Commands::ApplyUpdate { base, output }) = &args.command {
 		return apply_update(&mmap, base, output);
+	}
+	if let Some(Commands::RebuildDevkitPirs { replacements, output }) = &args.command {
+		return rebuild_devkit_pirs(&mmap, replacements, output);
 	}
 
 	let package = xcontent::XContentPackage::parse(&mmap[..])?;
@@ -333,7 +377,9 @@ fn main() -> anyhow::Result<()> {
 	};
 
 	match args.command.expect("default command should have been handled") {
-		Commands::Info { long: _, json: _, json_pretty: _ } | Commands::ApplyUpdate { .. } => {
+		Commands::Info { long: _, json: _, json_pretty: _ }
+		| Commands::ApplyUpdate { .. }
+		| Commands::RebuildDevkitPirs { .. } => {
 			unreachable!("Handled above")
 		}
 		Commands::List { tree: true, long: _, recursive: _, path: start_path } => {
@@ -452,4 +498,47 @@ fn main() -> anyhow::Result<()> {
 	// }
 	// panic!("{:#X?}", xcontent_package);
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn rebuild_devkit_pirs_takes_optional_replacements() {
+		let args =
+			Args::try_parse_from(["acceleration", "in.live", "rebuild-devkit-pirs", "--output", "out.pirs"]).unwrap();
+		let Some(Commands::RebuildDevkitPirs { replacements, output }) = args.command else {
+			panic!("expected rebuild-devkit-pirs");
+		};
+		assert!(replacements.is_empty());
+		assert_eq!(output, PathBuf::from("out.pirs"));
+
+		let args = Args::try_parse_from([
+			"acceleration",
+			"in.live",
+			"rebuild-devkit-pirs",
+			"--replace",
+			"default.xex=new.xex",
+			"--replace",
+			"media/a=b=c",
+			"--output",
+			"out.pirs",
+		])
+		.unwrap();
+		let Some(Commands::RebuildDevkitPirs { replacements, .. }) = args.command else {
+			panic!("expected rebuild-devkit-pirs");
+		};
+		assert_eq!(
+			replacements,
+			[("default.xex".to_owned(), PathBuf::from("new.xex")), ("media/a".to_owned(), PathBuf::from("b=c"))]
+		);
+
+		let invalid =
+			Args::try_parse_from(["acceleration", "in.live", "rebuild-devkit-pirs", "--replace", "x", "--output", "o"]);
+		assert_eq!(invalid.err().unwrap().kind(), clap::error::ErrorKind::ValueValidation);
+
+		let missing_output = Args::try_parse_from(["acceleration", "in.live", "rebuild-devkit-pirs"]);
+		assert_eq!(missing_output.err().unwrap().kind(), clap::error::ErrorKind::MissingRequiredArgument);
+	}
 }

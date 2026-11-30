@@ -82,13 +82,18 @@ To find the hash entry for data block N:
 
 ## Data Block Address Computation
 
-Logical data block numbers don't map 1:1 to file offsets because hash tables are interleaved. `compute_data_block_num` converts a logical block number to a "true" block number that accounts for the hash table blocks occupying space in the file:
+Logical data block numbers don't map 1:1 to file offsets because hash tables are interleaved. `compute_data_block_num` converts a logical block number to a "true" block number that counts the hash table blocks before it, each `1 << sex` blocks long:
 
 ```
-true_block = (((N + 0xAA) / 0xAA) << sex) + N
+level0 = ((N + 0xAA) / 0xAA) << sex
+level1 = ((N + 0x70E4) / 0x70E4) << sex
+
+N < 0xAA:    true_block = N + level0
+N < 0x70E4:  true_block = N + level0 + level1
+otherwise:   true_block = N + level0 + level1 + (1 << sex)   (the level-2 table)
 ```
 
-With additional corrections for blocks past the first and second hash tree level boundaries. The file offset is then:
+The first level-1 table follows the first 0xAA data blocks; each later level-1 table precedes the level-0 table of its first data block, and the level-2 table precedes the second level-1 table. The file offset is then:
 
 ```
 offset = true_block * BLOCK_SIZE + first_table_address
@@ -105,6 +110,14 @@ Each 0x18-byte hash entry:
 | 0x00 | 0x14 | SHA-1 hash of the block this entry covers |
 | 0x14 | 0x01 | Status byte (bit 6 = active index for child table) |
 | 0x15 | 0x03 | Next block number (24-bit big-endian, used for block chain traversal in file tables) |
+
+## Rebuilding
+
+`stfs::rebuild::StfsRebuilder` writes new contents over files of the same size, streaming them one block at a time. It follows each file's block chain through the active copy of every table, hashes each rewritten 0x1000-byte block, including the bytes after the end of the file, writes the hash into the active level-0 table, then rehashes every table above it up to the `top_hash_table_hash` in the volume descriptor. Entries' status and next-block fields and the block counts at offset 0xFF0 of tables above level 0 keep their values.
+
+In a male package, the active copy of a level-0 table is chosen by bit 6 of the status of its entry in the level-1 table, entry `(N / 0xAA) % 0xAA` for data block N; that of a level-1 table by its entry in the level-2 table; and that of the top table by bit 1 of the volume descriptor's block separation. Female packages store one copy of each table.
+
+Before signing, `xcontent::DevkitPirsRebuild` checks the source package with `StfsPackage::verify_hash_tree`: the active copy of every hash table against the hash above it, from the volume descriptor's `top_hash_table_hash` down, and every allocated data block against its level-0 entry. A mismatch or a package that ends early is refused, with or without replacements, since the signed package would still fail those checks on a console. It then writes the content ID, the SHA-1 of the header from 0x344 to the first hash table, and signs 0x22C..0x344 with the devkit PIRS key, changing the magic to `PIRS`. A CON package's console certificate and signature, which fill 0x4..0x22C, become the strong signature followed by zeroed reserved bytes, as in LIVE and PIRS packages.
 
 ## Hash Verification
 

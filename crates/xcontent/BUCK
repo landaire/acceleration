@@ -72,6 +72,33 @@ rust_test(
 )
 
 rust_test(
+    name = "devkit_pirs-test",
+    srcs = glob(["Cargo.toml", "src/**", "tests/**"]),
+    crate = "devkit_pirs",
+    crate_root = "tests/devkit_pirs.rs",
+    edition = "2024",
+    env = ENV | {"INSTA_WORKSPACE_ROOT": "."},
+    features = [],
+    run_env = {
+        "CARGO_MANIFEST_DIR": "crates/xcontent",
+    },
+    deps = [
+        "//crates/stfs:stfs",
+        "//crates/xecrypt:xecrypt",
+        "//crates/xenon_types:xenon_types",
+        "//third-party/rust:byteorder",
+        "//third-party/rust:insta",
+        "//third-party/rust:num_enum",
+        "//third-party/rust:serde",
+        "//third-party/rust:serde_json",
+        "//third-party/rust:sha-1",
+        "//third-party/rust:thiserror",
+        "//third-party/rust:vfs",
+        ":xcontent",
+    ],
+)
+
+rust_test(
     name = "parse_xcontent-test",
     srcs = glob(["Cargo.toml", "src/**", "tests/**"]),
     crate = "parse_xcontent",

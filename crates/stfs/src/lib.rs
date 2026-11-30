@@ -54,6 +54,7 @@ pub mod hashing;
 pub mod header;
 pub mod io;
 pub mod package;
+pub mod rebuild;
 pub(crate) mod serde_bytes;
 pub(crate) mod serde_hex;
 #[cfg(feature = "vfs")]
@@ -61,6 +62,7 @@ pub mod stfs_vfs;
 pub mod types;
 pub mod wrappers;
 
+pub use error::HashedBlock;
 pub use error::StfsError;
 pub use file_table::StfsFileEntry;
 pub use file_table::StfsFileTable;
