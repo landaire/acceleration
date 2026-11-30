@@ -1,8 +1,8 @@
-use std::path::PathBuf;
-
 use stfs::StfsError;
+use svod::SvodError;
 use thiserror::Error;
 
+use crate::header::HeaderField;
 use crate::parse::FileSystemKind;
 
 #[derive(Error, Debug)]
@@ -15,32 +15,26 @@ pub enum XContentError {
 	InvalidPackageType,
 	#[error("Invalid STFS")]
 	InvalidStfs(#[from] StfsError),
+	#[error("the SVOD volume is invalid")]
+	Svod(#[from] SvodError),
 	#[error("{kind:?} file systems in XContent packages are not supported")]
 	UnsupportedFilesystem { kind: FileSystemKind },
+	#[error("the package stores a {found:?} volume, not a {expected:?} volume")]
+	WrongVolume { expected: FileSystemKind, found: FileSystemKind },
 	#[error("the SVOD file system is stored in the package data files, not in the header file")]
 	SvodDataFilesRequired,
 	#[error("I/O error")]
 	Io(#[from] std::io::Error),
-	#[error("the package has no file {path}")]
-	FileNotFound { path: String },
-	#[error("{path} is a directory in the package, not a file")]
-	NotAFile { path: String },
-	#[error("{path} is replaced more than once")]
-	DuplicateReplacement { path: String },
-	#[error("the replacement for {path} is {actual:#X} bytes, but the file in the package is {expected:#X} bytes")]
-	ReplacementSize { path: String, expected: u64, actual: u64 },
-	#[error("the package's STFS hash tree or data is corrupt or truncated")]
-	CorruptPackage(#[source] StfsError),
-	#[error("rebuilding the STFS volume failed")]
-	Rebuild(#[source] StfsError),
+	#[error(transparent)]
+	Read(#[from] xenon_io::ReadError),
+	#[error(transparent)]
+	Write(#[from] xenon_io::WriteError),
+	#[error("{field:?} holds {len:#X} units, more than its {limit:#X}")]
+	FieldTooLong { field: HeaderField, len: usize, limit: usize },
+	#[error("{field:?} needs metadata version 2, but the header has version {metadata_version}")]
+	FieldUnavailable { field: HeaderField, metadata_version: u32 },
+	#[error("only a read-only volume can be compacted")]
+	CompactReadWrite,
 	#[error("signing the package failed")]
 	Signing(#[from] xecrypt::Error),
-	#[error("the output {} already exists", path.display())]
-	OutputExists { path: PathBuf },
-	#[error("creating the output {} failed", path.display())]
-	CreateOutput {
-		path: PathBuf,
-		#[source]
-		source: std::io::Error,
-	},
 }

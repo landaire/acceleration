@@ -13,18 +13,21 @@ categories = ["parser-implementations"]
 include = ["src/**", "README.md"]
 
 [dependencies]
+xenon_io = { version = "0.4", path = "../xenon_io" }
 sha-1 = { workspace = true }
-vfs = { workspace = true }
 thiserror = { workspace = true }
 byteorder = { workspace = true }
 num_enum = { workspace = true }
 serde = { workspace = true }
 stfs = { version = "0.4", path = "../stfs", features = ["vfs"] }
-svod = { version = "0.4", path = "../svod" }
+svod = { version = "0.4", path = "../svod", features = ["vfs"] }
 xecrypt = { version = "0.4", path = "../xecrypt", features = ["serde"] }
 xenon_types = { version = "0.4", path = "../xenon_types" }
 
 [dev-dependencies]
+rsa = "0.9.10"
+vfs = { workspace = true }
+xenon_io = { version = "0.4", path = "../xenon_io" }
 insta = { workspace = true, features = ["json"] }
 serde_json = "1.0"
 xenon_types = { version = "0.4", path = "../xenon_types" }

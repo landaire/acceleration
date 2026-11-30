@@ -1,27 +1,63 @@
 # xcontent
 
-Parser for Xbox 360 XContent packages. Handles the outer container format and the STFS filesystem inside it. An SVOD package's filesystem lives in its separate data files, so `XContentPackage::parse` returns its volume description and the [svod](../svod) crate reads the files.
+tl;dr
 
-## Features
-
-- Parse XContent headers (CON, LIVE, PIRS signature types)
-- RSA signature verification of LIVE and PIRS packages via [xecrypt](https://crates.io/crates/xecrypt) (CON verification is not implemented)
-- STFS filesystem access via [stfs](https://crates.io/crates/stfs)
-- SVOD filesystem access via [svod](../svod)
-- Content metadata: title ID, media ID, content type, version, display names, publisher/title names, thumbnails
-- Rebuild a CON, LIVE or PIRS package, optionally with files replaced by contents of the same size, as a PIRS package signed with the devkit key (`DevkitPirsRebuild`, or `acceleration <package> rebuild-devkit-pirs [--replace default.xex=new.xex] --output out.pirs`). The source package's hash tree and allocated data must verify, and replacement contents are streamed. The output must be a new file.
+- Read Xbox 360 XContent packages (CON, LIVE, PIRS): the header, the metadata, and the STFS or SVOD file system.
+- Edit an existing package in place. Every field and file you do not change is kept.
+- Create new STFS packages from a few required fields.
+- Rehash and sign on commit, as a CON package with a console's key vault, or as a LIVE or PIRS package with the devkit key, the retail key, or your own key.
 
 ## Usage
 
 ```rust
-use xcontent::XContentPackage;
+use xcontent::Package;
+use xcontent::PackageSigner;
+use xcontent::xecrypt::ConsoleKind;
+use xcontent::xecrypt::StrongSigningKey;
+use xenon_io::FileSource;
+use xenon_io::SharedBytes;
 
-let data = std::fs::read("package.stfs")?;
-let package = XContentPackage::parse(&data)?;
+let file = std::fs::OpenOptions::new().read(true).write(true).open("content.live")?;
+let source = FileSource::new(file);
 
-println!("Title ID: {:08X}", package.header.metadata.title_id);
-println!("Signature: {}", package.header.signature_type);
+let mut package = Package::open_stfs(&source)?.into_writable();
+package.header_mut().set_title_name("Patched")?;
+package.filesystem_mut().write_file("default.xex", SharedBytes::from(std::fs::read("new.xex")?))?;
+
+let signer = PackageSigner::Pirs(StrongSigningKey::builtin(ConsoleKind::Devkit));
+let committed = package.commit(&source, &signer)?;
 ```
+
+A commit writes in place and only writes what changed. To keep the original, copy the file first and commit to the copy. `Package::vfs` gives a `vfs::FileSystem` over the same staged state, so files written through the VFS are committed the same way.
+
+A new package starts from the fields every package needs:
+
+```rust
+use xcontent::ContentType;
+use xcontent::RequiredMetadata;
+use xenon_types::TitleId;
+
+let required = RequiredMetadata {
+    content_type: ContentType::SavedGame,
+    title_id: TitleId(0x4D5307E6),
+    display_name: "My save".to_owned(),
+};
+let mut package = Package::new(&required)?;
+```
+
+The volume format follows the signer. A CON package gets a read-write volume that the console can change. LIVE and PIRS packages get a read-only volume, which takes fewer blocks. `Package::set_format` picks a format yourself. Committing an existing package with a signer of the other kind lays its volume out again in the new format, which rewrites the whole file. `Package::set_compact` drops the free blocks a read-only package collects as files are removed or shrunk.
+
+For SVOD packages, `Package::open_svod` takes the header file and the data file, and the commit writes both.
+
+The command line tool does the same:
+
+```sh
+acceleration content.live edit --put default.xex=new.xex --sign pirs --output patched.pirs
+acceleration patched.pirs edit --remove media/old.bin --compact --sign pirs
+acceleration save.con create --title-id 4D5307E6 --content-type 1 --name "My save" --put save.dat=save.dat --sign con --keyvault kv.bin
+```
+
+`edit` checks the STFS volume against its hash tree before it signs, so a package a console would reject is never signed.
 
 ## License
 

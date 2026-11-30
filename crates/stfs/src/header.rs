@@ -106,17 +106,83 @@ impl FileSystem {
 	}
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct StfsVolumeDescriptor {
 	pub size: u8,
 	pub reserved: u8,
+	/// [`Self::READ_ONLY_FORMAT`] and [`Self::ROOT_ACTIVE_INDEX`], among others.
 	pub block_separation: u8,
 	pub file_table_block_count: u16,
 	/// Encoded as a 24-bit integer
 	pub file_table_block_num: BlockNumber,
 	pub top_hash_table_hash: Sha1Digest,
 	pub allocated_block_count: u32,
+	/// Free blocks, including those freed by the last transaction of a writeable volume.
 	pub unallocated_block_count: u32,
+}
+
+impl StfsVolumeDescriptor {
+	pub const SIZE: usize = 0x24;
+	/// The volume stores one copy of each hash table and is mounted read-only.
+	pub const READ_ONLY_FORMAT: u8 = 0x01;
+	/// The second copy of the top hash table is the active one.
+	pub const ROOT_ACTIVE_INDEX: u8 = 0x02;
+	/// The last block of the file table is reserved, and holds no records the console reads.
+	pub const DIRECTORY_OVERALLOCATED: u8 = 0x04;
+	/// The directory records of a read-only volume record the range of indexes of each
+	/// directory's entries, and the console searches only that range.
+	pub const DIRECTORY_INDEX_BOUNDS_VALID: u8 = 0x08;
+
+	/// The descriptor of an empty volume.
+	pub fn empty(format: StfsFormat) -> Self {
+		let block_separation = match format {
+			StfsFormat::ReadOnly => Self::READ_ONLY_FORMAT,
+			StfsFormat::ReadWrite => 0,
+		};
+
+		Self {
+			size: Self::SIZE as u8,
+			reserved: 0,
+			block_separation,
+			file_table_block_count: 0,
+			file_table_block_num: BlockNumber(0),
+			top_hash_table_hash: Sha1Digest::default(),
+			allocated_block_count: 0,
+			unallocated_block_count: 0,
+		}
+	}
+
+	pub fn parse(bytes: &[u8; Self::SIZE]) -> Self {
+		let le24 = |bytes: &[u8]| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], 0]);
+		let be32 = |bytes: &[u8]| u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+		let mut top_hash_table_hash = Sha1Digest::default();
+		top_hash_table_hash.0.copy_from_slice(&bytes[8..0x1C]);
+
+		Self {
+			size: bytes[0],
+			reserved: bytes[1],
+			block_separation: bytes[2],
+			file_table_block_count: u16::from_le_bytes([bytes[3], bytes[4]]),
+			file_table_block_num: BlockNumber(le24(&bytes[5..8]) as usize),
+			top_hash_table_hash,
+			allocated_block_count: be32(&bytes[0x1C..0x20]),
+			unallocated_block_count: be32(&bytes[0x20..0x24]),
+		}
+	}
+
+	pub fn to_bytes(&self) -> [u8; Self::SIZE] {
+		let mut bytes = [0u8; Self::SIZE];
+		bytes[0] = self.size;
+		bytes[1] = self.reserved;
+		bytes[2] = self.block_separation;
+		bytes[3..5].copy_from_slice(&self.file_table_block_count.to_le_bytes());
+		bytes[5..8].copy_from_slice(&(self.file_table_block_num.0 as u32).to_le_bytes()[..3]);
+		bytes[8..0x1C].copy_from_slice(self.top_hash_table_hash.as_bytes());
+		bytes[0x1C..0x20].copy_from_slice(&self.allocated_block_count.to_be_bytes());
+		bytes[0x20..0x24].copy_from_slice(&self.unallocated_block_count.to_be_bytes());
+
+		bytes
+	}
 }
 
 #[derive(Debug, Serialize)]

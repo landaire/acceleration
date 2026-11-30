@@ -1,6 +1,6 @@
 use rootcause::IntoReport;
 use rootcause::Report;
-use stfs::SliceReader;
+use stfs::SliceSource;
 use stfs::StfsFileEntry;
 use stfs::StfsPackage;
 use xcontent::ContentType;
@@ -101,7 +101,7 @@ impl<'a> UpdatePackage<'a> {
 	pub fn read(&self, file: &PackageFile) -> Result<Vec<u8>, Report<SystemUpdateError>> {
 		let mut contents = Vec::with_capacity(file.size());
 		self.filesystem
-			.extract_file(&SliceReader(self.data), &mut contents, &file.entry)
+			.extract_file(&SliceSource(self.data), &mut contents, &file.entry)
 			.map_err(|source| SystemUpdateError::PackageFile { name: file.name().to_string(), source }.into_report())?;
 
 		Ok(contents)

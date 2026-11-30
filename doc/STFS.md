@@ -22,31 +22,31 @@ Each level-0 hash table contains 0xAA entries, one per data block it covers. Eac
 
 For a small package (<=170 blocks), there is a single level-0 hash table. For a medium package (<=28,900 blocks), there is one level-1 table pointing to multiple level-0 tables. The top-level table is always the one whose hash is stored in the volume descriptor's `top_hash_table_hash` field.
 
-## Block Layout and the "Sex" Flag
+## Block Layout and the Volume Format
 
-STFS packages have a property called "sex" (Female=0, Male=1), determined by bit 0 of the volume descriptor's `block_separation` byte:
+Bit 0 of the volume descriptor's `block_separation` byte selects the volume format (`stfs::StfsFormat`). The kernel calls it `ReadOnlyFormat`:
 
 ```
-female: (!block_separation) & 1 == 0
-male:   (!block_separation) & 1 == 1
+read-only:  block_separation & 1 == 1
+read-write: block_separation & 1 == 0
 ```
 
-The sex determines how hash table blocks are interleaved with data blocks. Female packages allocate 1 block per hash table; male packages allocate 2 blocks per hash table (one active, one for write-back during transactions).
+The format determines how hash table blocks are interleaved with data blocks. A read-only volume allocates 1 block per hash table. A read-write volume allocates 2 blocks per hash table, and the console alternates between them as it writes.
 
-This maps directly to the read-only vs read-write distinction:
-
-| Sex | Block step [0] | Block step [1] | Usage |
+| Format | Block step [0] | Block step [1] | Usage |
 |-----|---------------|---------------|-------|
-| Female (0) | 0xAB | 0x718F | Read-only packages (LIVE, PIRS). Hash tables occupy 1 block each. |
-| Male (1) | 0xAC | 0x723A | Read-write packages (CON, save games). Hash tables occupy 2 blocks each (active + backup). |
+| Read-only | 0xAB | 0x718F | LIVE and PIRS packages. Hash tables occupy 1 block each. |
+| Read-write | 0xAC | 0x723A | CON packages (save games). Hash tables occupy 2 blocks each (active + backup). |
 
 The block step values encode the spacing between hash tables at each level. Step [0] is the distance between consecutive level-0 hash tables. Step [1] is the distance between level-1 hash tables.
 
-For female packages, level-0 tables appear every 0xAB blocks (0xAA data + 1 hash). For male, every 0xAC blocks (0xAA data + 2 hash).
+In a read-only volume, level-0 tables appear every 0xAB blocks (0xAA data + 1 hash). In a read-write volume, they appear every 0xAC blocks (0xAA data + 2 hash).
+
+The format is a convention that follows the signature. The console only changes CON packages, since it can only sign with its own key. XAM refuses to write the header of any other package. So LIVE and PIRS packages are never written, and the read-only format stores them in fewer blocks: one table copy per 0xAA data blocks instead of two, and no free blocks kept for later allocation.
 
 ## Active Index
 
-Male packages have two copies of each hash table block. The "active index" selects which copy is current. This enables atomic updates: write new hashes to the inactive copy, then flip the active index.
+Read-write volumes have two copies of each hash table block. The "active index" selects which copy is current. This enables atomic updates: write new hashes to the inactive copy, then flip the active index.
 
 The active index is stored in different places depending on the level:
 
@@ -55,7 +55,7 @@ The active index is stored in different places depending on the level:
 
 The active index shifts the hash table's address by `active_index << 12` (one block width) from its base position.
 
-For female packages, the active index is always effectively 0 since there's only one copy.
+For read-only volumes, the active index is always effectively 0 since there's only one copy.
 
 ## Computing a Hash Table Block Address
 
@@ -111,13 +111,33 @@ Each 0x18-byte hash entry:
 | 0x14 | 0x01 | Status byte (bit 6 = active index for child table) |
 | 0x15 | 0x03 | Next block number (24-bit big-endian, used for block chain traversal in file tables) |
 
-## Rebuilding
+## Writing
 
-`stfs::rebuild::StfsRebuilder` writes new contents over files of the same size, streaming them one block at a time. It follows each file's block chain through the active copy of every table, hashes each rewritten 0x1000-byte block, including the bytes after the end of the file, writes the hash into the active level-0 table, then rehashes every table above it up to the `top_hash_table_hash` in the volume descriptor. Entries' status and next-block fields and the block counts at offset 0xFF0 of tables above level 0 keep their values.
+`stfs::StfsFileSystem` opens a volume read-only. With `ReadWrite` access it stages changes in memory: files of any length are written, created, moved, renamed and removed, and directories created and removed. A commit is a sans-io `xenon_io::WriteMachine` that writes them in place and returns the new volume descriptor, which the caller stores in the package header.
 
-In a male package, the active copy of a level-0 table is chosen by bit 6 of the status of its entry in the level-1 table, entry `(N / 0xAA) % 0xAA` for data block N; that of a level-1 table by its entry in the level-2 table; and that of the top table by bit 1 of the volume descriptor's block separation. Female packages store one copy of each table.
+- A move or rename rewrites the entry's 0x40-byte directory record only. Entries keep their index, so the parent indexes of their children stay valid.
+- A replaced file keeps the blocks of its chain that its new contents fill. A file that shrinks frees the rest of its chain. A file that grows, and a new file, takes blocks in this order: blocks freed by the same commit, free and free-pending blocks of the volume (found by scanning level-0 tables only while the descriptor counts free blocks), then blocks appended to the volume. The file table grows the same way. A new block number never moves an existing block or table, so a volume grows by appending.
+- Data blocks are written whole; the bytes after the end of a file in its last block are zero. Physically consecutive blocks are written in one write.
+- Level-0 entries of allocated blocks get state ALLOCATED (0x80 in the status byte) and the next block of the chain or 0xFFFFFF; freed blocks get state FREE and keep their hash. Entries above level 0 record the free and free-pending counts below them (bits 0..15 and 15..30 of the information word) and the active copy (bit 30); tables above level 0 record at 0xFF0 how many data blocks below them are in use. The descriptor's free count includes free-pending blocks, as `StfsBuildVolumeDescriptor` writes it.
+- Changed tables are rewritten in their active copy, from level 0 up to the top. A table whose bytes come out unchanged is not written. A new table goes in its first copy; in a read-write volume its second copy is written as zeros, so that the file covers it.
+- Every table the commit reads is checked against the hash above it before it is used, and every file table block it patches against its level-0 entry. `StfsFileSystem::verify` checks the whole committed volume.
 
-Before signing, `xcontent::DevkitPirsRebuild` checks the source package with `StfsPackage::verify_hash_tree`: the active copy of every hash table against the hash above it, from the volume descriptor's `top_hash_table_hash` down, and every allocated data block against its level-0 entry. A mismatch or a package that ends early is refused, with or without replacements, since the signed package would still fail those checks on a console. It then writes the content ID, the SHA-1 of the header from 0x344 to the first hash table, and signs 0x22C..0x344 with the devkit PIRS key, changing the magic to `PIRS`. A CON package's console certificate and signature, which fill 0x4..0x22C, become the strong signature followed by zeroed reserved bytes, as in LIVE and PIRS packages.
+In a read-write volume, the active copy of a level-0 table is chosen by bit 6 of the status of its entry in the level-1 table, entry `(N / 0xAA) % 0xAA` for data block N; that of a level-1 table by its entry in the level-2 table; and that of the top table by bit 1 of the volume descriptor's block separation. Read-only volumes store one copy of each table.
+
+### Relayout
+
+Every block position depends on the format, so changing the format moves every block. `StfsFileSystem::relayouter` is a write machine that lays the committed volume out again in place, and keeps staged changes for the commit that follows:
+
+- Before its first write, it reads and checks every hash table and every file table block, and keeps them in memory. Data blocks keep their contents and their hashes.
+- A volume laid out read-only is compacted. Allocated blocks are renumbered in their existing order and free blocks are dropped. A volume laid out read-write keeps its block numbers and its free blocks.
+- Blocks move toward the start of the volume when it becomes read-only or is compacted, so they are moved in ascending order. Blocks move toward the end when the volume becomes read-write, so they are moved in descending order. Either way, no block is overwritten before it has moved.
+- The file table blocks get the new first block of each renumbered file. Chains get the new block numbers. New tables are written after the blocks, with their first copy active. Then the file is truncated or extended to the new end of the volume.
+
+A relayout cannot be undone part way, so relay out a copy when the original must survive a failure.
+
+`xcontent::Package` chooses the format at commit: read-write for a CON signer, read-only for LIVE and PIRS, unless `Package::set_format` sets one. A change of format runs a relayout after the staged changes are committed, and before the header is written. Before the commit writes anything, `StfsFileSystem::relayout_checker` does the relayout's reads and checks, so the relayout cannot fail a check after the commit has written. `Package::set_compact` compacts a read-only volume that has free blocks after the commit.
+
+`xcontent::Package` commits the volume first, then the header: it stores the descriptor at 0x379 and the volume length as the content size at 0x34C, writes the content ID (the SHA-1 of the header from 0x344 to the first hash table) and signs 0x22C..0x344, then writes only the header bytes that changed. A LIVE or PIRS signature is followed by zeroed reserved bytes up to 0x22C; a CON signature is the console certificate and its 0x80-byte signature.
 
 ## Hash Verification
 

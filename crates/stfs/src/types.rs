@@ -86,19 +86,33 @@ impl TryFrom<[u8; 4]> for PackageType {
 	}
 }
 
-#[derive(Debug, Serialize, Copy, Clone)]
-pub enum StfsPackageSex {
-	Female = 0,
-	Male,
+/// The layout of an STFS volume, which the volume descriptor's read-only format bit selects.
+///
+/// The console never changes a read-only volume: it stores one copy of each hash table, so it
+/// packs data more densely, and the console's STFS driver refuses writes to it. LIVE and PIRS
+/// packages are read-only, since only a console-signed (CON) package can be re-signed after a
+/// change. A read-write volume stores two copies of each hash table and alternates them per
+/// transaction, as console-created content does.
+#[derive(Debug, Serialize, Copy, Clone, PartialEq, Eq)]
+pub enum StfsFormat {
+	ReadOnly,
+	ReadWrite,
 }
 
-impl StfsPackageSex {
-	/// The "block step" depends on the package's "sex". This determines
-	/// which hash tables are used.
+impl StfsFormat {
+	/// Copies of each hash table the volume stores.
+	pub const fn table_copies(self) -> usize {
+		match self {
+			StfsFormat::ReadOnly => 1,
+			StfsFormat::ReadWrite => 2,
+		}
+	}
+
+	/// Blocks from one level-0 table to the next, and from one level-1 table to the next.
 	pub const fn block_step(&self) -> [usize; 2] {
 		match self {
-			StfsPackageSex::Female => [0xAB, 0x718F],
-			StfsPackageSex::Male => [0xAC, 0x723A],
+			StfsFormat::ReadOnly => [0xAB, 0x718F],
+			StfsFormat::ReadWrite => [0xAC, 0x723A],
 		}
 	}
 }
@@ -158,7 +172,7 @@ pub enum FileSystemType {
 	FATX,
 }
 
-#[derive(Debug, Serialize, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Serialize, Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum HashTableLevel {
 	First,
 	Second,

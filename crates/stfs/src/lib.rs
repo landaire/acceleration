@@ -1,80 +1,96 @@
-//! Xbox 360 STFS (Secure Transacted File System) parser and extractor.
+//! Xbox 360 STFS (Secure Transacted File System) reader and writer.
 //!
 //! STFS is the filesystem format used inside Xbox 360 XContent packages
 //! (CON, LIVE, PIRS). It's a hash-tree filesystem where every data block has
 //! a SHA-1 hash stored in a separate hash table, making tampering detectable.
 //!
-//! This crate is sans-IO: parsing is driven through the [`ReadAt`] trait,
-//! which can be implemented for any random-access data source. A
-//! [`SliceReader`] impl is provided for in-memory use, and
-//! [`BytesStfsReader`] wraps any `AsRef<[u8]>` (including `Vec<u8>` and
-//! memory-mapped files) for convenience.
+//! This crate is sans-IO. Reads go through [`xenon_io::ReadAt`], so any random-access source
+//! works: [`xenon_io::SliceSource`] over a byte slice or memory map, or [`xenon_io::FileSource`].
+//! Changes are written by a [`xenon_io::WriteMachine`] that names each read and write.
+//!
+//! [`StfsFileSystem`] is the volume as a file system. It opens [`ReadOnly`]; with
+//! [`ReadWrite`] access, files can be written at any size, created, moved, renamed and removed.
+//! The changes are staged in memory until [`StfsFileSystem::commit`] writes them in place,
+//! touching only the blocks, directory records and hash tables that change. The new volume
+//! descriptor belongs in the XContent header, which the `xcontent` crate writes and signs.
 //!
 //! # Example
 //!
 //! ```no_run
-//! use stfs::{BytesStfsReader, StfsPackageReader};
+//! use stfs::StfsFileSystem;
+//! use xenon_io::FileSource;
+//! use xenon_io::SharedBytes;
 //!
-//! let data = std::fs::read("savegame.bin")?;
-//! // Pass the whole package: the XContent header is parsed from offset 0.
-//! let reader = BytesStfsReader::open(data.as_slice())?;
+//! let file = std::fs::OpenOptions::new().read(true).write(true).open("savegame.bin")?;
+//! let source = FileSource::new(file);
 //!
-//! for entry in reader.package().file_table.entries.iter() {
-//!     println!("{} ({} bytes)", entry.name, entry.file_size);
+//! let mut volume = StfsFileSystem::open(&source)?.into_writable();
+//! for path in volume.files() {
+//!     println!("{path}");
 //! }
 //!
-//! // Extract a specific file
-//! let file = reader.package().file_table.entries.iter()
-//!     .find(|e| e.name == "savegame.dat")
-//!     .ok_or("not found")?;
-//! let mut out = Vec::new();
-//! reader.extract_file(&mut out, file)?;
+//! volume.rename("savegame.dat", "backup/savegame.dat").ok();
+//! volume.write_file("savegame.dat", SharedBytes::from(vec![0u8; 0x2345]))?;
+//! let committed = volume.commit(&source)?;
+//! println!("new top hash: {:?}", committed.descriptor.top_hash_table_hash);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
 //! # VFS integration
 //!
-//! With the `vfs` feature enabled, [`stfs_vfs::StfsVfs`] implements the
-//! [`vfs::FileSystem`] trait, letting STFS packages be mounted as a
-//! virtual filesystem.
+//! With the `vfs` feature enabled, [`stfs_vfs::StfsVfs`] implements [`vfs::FileSystem`] over a
+//! [`StfsFileSystem`] of either access.
 //!
 //! # Features
 //!
-//! - `vfs` -- enables [`stfs_vfs`] (builds a `VfsTree` from the file table
-//!   and implements `vfs::FileSystem`).
+//! - `vfs` -- enables [`stfs_vfs`].
 //! - `async-vfs`: also implements `vfs::async_vfs::AsyncFileSystem` for
 //!   `StfsVfs`. Implies `vfs`.
 //! - `base64-serde`: serializes byte-array fields as base64 strings instead
 //!   of raw serde bytes.
 
+pub mod commit;
 pub mod error;
 pub mod file_table;
+pub mod fs;
+mod geometry;
 pub mod hash;
 pub mod hashing;
 pub mod header;
 pub mod io;
 pub mod package;
-pub mod rebuild;
+mod record;
+pub mod relayout;
 pub(crate) mod serde_bytes;
 pub(crate) mod serde_hex;
 #[cfg(feature = "vfs")]
 pub mod stfs_vfs;
+mod table;
 pub mod types;
-pub mod wrappers;
 
+pub use commit::StfsCommit;
+pub use commit::StfsCommitted;
 pub use error::HashedBlock;
 pub use error::StfsError;
 pub use file_table::StfsFileEntry;
 pub use file_table::StfsFileTable;
 pub use file_table::StfsTreeNode;
 pub use file_table::WalkEntry;
+pub use fs::EntryKind;
+pub use fs::EntryMetadata;
+pub use fs::MAX_FILE_SIZE;
+pub use fs::StfsFileSystem;
+pub use geometry::TableId;
 pub use hash::HashTableMeta;
 pub use header::StfsVolumeDescriptor;
 pub use header::SvodVolumeDescriptor;
 pub use header::XContentHeader;
 pub use io::ReadAt;
-pub use io::SliceReader;
+pub use io::SliceSource;
 pub use package::StfsPackage;
+pub use record::EntryIndex;
+pub use record::StfsTimestamp;
+pub use relayout::StfsRelayout;
 pub use types::*;
-pub use wrappers::StfsPackageReader;
-pub use wrappers::bytes::BytesStfsReader;
+pub use xenon_io::access::ReadOnly;
+pub use xenon_io::access::ReadWrite;

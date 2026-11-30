@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
-use stfs::BytesStfsReader;
-use stfs::StfsPackageReader;
+use stfs::SliceSource;
+use stfs::StfsPackage;
 
 /// Cargo and Buck2 set CARGO_MANIFEST_DIR when they run a test. Buck2 sets it
 /// relative to the project root, where its tests run, so the compile-time
@@ -12,10 +12,17 @@ fn fixture_path(name: &str) -> PathBuf {
 	PathBuf::from(manifest_dir).join("tests/fixtures").join(name)
 }
 
-fn open_fixture(name: &str) -> BytesStfsReader<Vec<u8>> {
+struct Fixture {
+	data: Vec<u8>,
+	package: StfsPackage,
+}
+
+fn open_fixture(name: &str) -> Fixture {
 	let path = fixture_path(name);
 	let data = std::fs::read(&path).unwrap_or_else(|e| panic!("failed to read {}: {}", path.display(), e));
-	BytesStfsReader::open(data).unwrap_or_else(|e| panic!("failed to parse {}: {}", name, e))
+	let package =
+		StfsPackage::open(&SliceSource(data.as_slice())).unwrap_or_else(|e| panic!("failed to parse {}: {}", name, e));
+	Fixture { data, package }
 }
 
 #[derive(Serialize)]
@@ -29,9 +36,9 @@ struct WalkSnapshot {
 	files: Vec<WalkSnapshotEntry>,
 }
 
-fn walk_snapshot(wrapper: &BytesStfsReader<Vec<u8>>) -> WalkSnapshot {
-	let files = wrapper
-		.package()
+fn walk_snapshot(fixture: &Fixture) -> WalkSnapshot {
+	let files = fixture
+		.package
 		.file_table
 		.walk_files()
 		.into_iter()
@@ -47,29 +54,30 @@ macro_rules! fixture_tests {
 
 			#[test]
 			fn header() {
-				let wrapper = open_fixture($file);
-				insta::assert_toml_snapshot!(wrapper.package().header);
+				let fixture = open_fixture($file);
+				insta::assert_toml_snapshot!(fixture.package.header);
 			}
 
 			#[test]
 			fn file_table() {
-				let wrapper = open_fixture($file);
-				insta::assert_toml_snapshot!(wrapper.package().file_table);
+				let fixture = open_fixture($file);
+				insta::assert_toml_snapshot!(fixture.package.file_table);
 			}
 
 			#[test]
 			fn walk_files() {
-				let wrapper = open_fixture($file);
-				insta::assert_toml_snapshot!(walk_snapshot(&wrapper));
+				let fixture = open_fixture($file);
+				insta::assert_toml_snapshot!(walk_snapshot(&fixture));
 			}
 
 			#[test]
 			fn extract_all() {
-				let wrapper = open_fixture($file);
-				for w in wrapper.package().file_table.walk_files() {
+				let fixture = open_fixture($file);
+				for w in fixture.package.file_table.walk_files() {
 					let mut buf = Vec::new();
-					wrapper
-						.extract_file(&mut buf, &w.entry)
+					fixture
+						.package
+						.extract_file(&SliceSource(fixture.data.as_slice()), &mut buf, &w.entry)
 						.unwrap_or_else(|e| panic!("failed to extract {}: {}", w.path, e));
 					assert_eq!(buf.len(), w.entry.file_size, "extracted size mismatch for {}", w.path);
 				}
@@ -84,25 +92,25 @@ fixture_tests!(live_120k_a, "live_120k_a.stfs");
 fixture_tests!(live_120k_b, "live_120k_b.stfs");
 
 mod hash_validation {
+	use stfs::SliceSource;
 	use stfs::StfsPackage;
 	use stfs::hashing::HashVerifyContext;
 	use stfs::hashing::StfsHasher;
-	use stfs::io::SliceReader;
 	use stfs::types::HashTableLevel;
 	use stfs::types::Sha1Digest;
 
 	fn open_package(name: &str) -> (Vec<u8>, StfsPackage) {
 		let data = std::fs::read(super::fixture_path(name)).unwrap();
-		let reader = SliceReader(&data);
+		let reader = SliceSource(data.as_slice());
 		let package = StfsPackage::open(&reader).unwrap();
 		(data, package)
 	}
 
 	fn verify_all_hash_chains(name: &str) {
 		let (data, package) = open_package(name);
-		let reader = SliceReader(&data);
+		let reader = SliceSource(data.as_slice());
 		let ctx = HashVerifyContext {
-			sex: package.sex,
+			format: package.format,
 			hash_meta: &package.hash_table_meta,
 			stfs_vol: package.header.volume_descriptor.stfs_ref(),
 		};
@@ -123,9 +131,9 @@ mod hash_validation {
 
 	fn verify_all_data_blocks(name: &str) {
 		let (data, package) = open_package(name);
-		let reader = SliceReader(&data);
+		let reader = SliceSource(data.as_slice());
 		let ctx = HashVerifyContext {
-			sex: package.sex,
+			format: package.format,
 			hash_meta: &package.hash_table_meta,
 			stfs_vol: package.header.volume_descriptor.stfs_ref(),
 		};
@@ -137,7 +145,7 @@ mod hash_validation {
 				let report = hasher.verify_data_block_content(&reader, block, &ctx).unwrap();
 				assert!(report.is_valid, "{}: data block {:?} hash mismatch", name, block);
 
-				let hash_entry = ctx.hash_meta.read_block_hash_entry(&reader, block, ctx.sex, ctx.stfs_vol).unwrap();
+				let hash_entry = ctx.hash_meta.read_block_hash_entry(&reader, block, ctx.format, ctx.stfs_vol).unwrap();
 				block = hash_entry.next_block;
 			}
 		}
@@ -186,9 +194,9 @@ mod hash_validation {
 	#[test]
 	fn cache_deduplicates_hash_table_lookups() {
 		let (data, package) = open_package("live_532k.stfs");
-		let reader = SliceReader(&data);
+		let reader = SliceSource(data.as_slice());
 		let ctx = HashVerifyContext {
-			sex: package.sex,
+			format: package.format,
 			hash_meta: &package.hash_table_meta,
 			stfs_vol: package.header.volume_descriptor.stfs_ref(),
 		};
@@ -233,19 +241,16 @@ mod hash_validation {
 
 #[cfg(feature = "vfs")]
 mod vfs_tests {
-	use stfs::StfsPackage;
-	use stfs::io::SliceReader;
+	use stfs::SliceSource;
+	use stfs::StfsFileSystem;
 	use stfs::stfs_vfs::StfsVfs;
 	use vfs::FileSystem;
 
 	fn open_vfs_fixture(name: &str) -> impl FileSystem {
-		let path = super::fixture_path(name);
-		let data = std::fs::read(&path).unwrap();
-		let reader = SliceReader(&data);
-		let package = StfsPackage::open(&reader).unwrap();
-		// We need owned data for the VFS, re-open with owned slice
-		let data = std::fs::read(&path).unwrap();
-		StfsVfs::new(data, package)
+		let data = std::fs::read(super::fixture_path(name)).unwrap();
+		let source = SliceSource(data);
+		let filesystem = StfsFileSystem::open(&source).unwrap();
+		StfsVfs::new(source, filesystem)
 	}
 
 	#[test]

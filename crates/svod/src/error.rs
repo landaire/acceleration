@@ -2,6 +2,8 @@ use std::io;
 use std::ops::Range;
 
 use thiserror::Error;
+use xenon_io::ReadError;
+use xenon_io::WriteError;
 
 use crate::gdf::Sector;
 use crate::hash::HashedBlock;
@@ -61,4 +63,36 @@ pub enum SvodError {
 	NotAFile { path: String },
 	#[error("writing extracted data failed")]
 	Write(#[source] io::Error),
+	#[error("{path} does not exist")]
+	NotFound { path: String },
+	#[error("{path} already exists")]
+	AlreadyExists { path: String },
+	#[error("{path} is not a directory")]
+	NotADirectory { path: String },
+	#[error("the directory {path} is not empty")]
+	DirectoryNotEmpty { path: String },
+	#[error("{path:?} names the root directory, which cannot be removed, renamed or replaced")]
+	RootPath { path: String },
+	#[error("{name:?} in {path} is not a valid entry name")]
+	InvalidEntryName { path: String, name: String },
+	#[error("{name:?} in {path} holds {len} bytes, past the {limit} bytes an entry name holds")]
+	NameTooLong { path: String, name: String, len: usize, limit: usize },
+	#[error("{to} lies inside {from}, which cannot move into itself")]
+	MoveIntoItself { from: String, to: String },
+	#[error("{path} holds {size:#x} bytes, past the {limit:#x} bytes a GDF entry describes")]
+	FileTooLarge { path: String, size: u64, limit: u64 },
+	#[error("the directory table of {path} needs {size:#x} bytes, past the {limit:#x} bytes its entries can link")]
+	DirectoryTooLarge { path: String, size: u64, limit: u64 },
+	#[error("the image needs {data_blocks:#x} data blocks, past the {capacity:#x} one data file holds")]
+	CapacityExceeded { data_blocks: u64, capacity: u64 },
+	#[error("data block {data_block:#x} maps to an image sector past the 32-bit sector numbers of GDF")]
+	SectorOutOfRange { data_block: u64 },
+	#[error(
+		"the commit was planned from revision {planned_revision} of image {planned_root_hash}, not {revision} of {root_hash}"
+	)]
+	StaleCommit { planned_root_hash: Sha1Digest, root_hash: Sha1Digest, planned_revision: u64, revision: u64 },
+	#[error("the data file of a commit failed a read")]
+	DataFileRead(#[from] ReadError),
+	#[error("the data file of a commit failed a write")]
+	DataFileWrite(#[from] WriteError),
 }

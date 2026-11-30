@@ -16,6 +16,7 @@ default = []
 vfs = ["fskit/vfs", "dep:vfs"]
 
 [dependencies]
+xenon_io = { version = "0.4", path = "../xenon_io" }
 fskit = { workspace = true }
 serde = { workspace = true }
 sha-1 = { workspace = true }

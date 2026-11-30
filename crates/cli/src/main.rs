@@ -1,3 +1,4 @@
+mod package_edit;
 mod svod_data;
 
 use std::collections::HashMap;
@@ -9,7 +10,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use anyhow::Context;
 use clap::Parser;
 use clap::Subcommand;
 use humansize::DECIMAL;
@@ -20,11 +20,11 @@ use system_update::FlashFile;
 use system_update::FlashFiles;
 use system_update::UpdatePackage;
 use vfs::VfsPath;
-use xcontent::DevkitPirsRebuild;
-use xcontent::FileReplacement;
+use xcontent::Package;
 use xcontent::XboxFilesystem;
 use xcontent::xecrypt::XContentKeyMaterial;
 use xcontent::xecrypt::XContentVerification;
+use xenon_io::SliceSource;
 
 #[derive(Debug, Subcommand)]
 enum Commands {
@@ -68,16 +68,33 @@ enum Commands {
 		#[arg(long)]
 		output: PathBuf,
 	},
-	/// Writes a copy of a CON, LIVE or PIRS package with files replaced, rehashed and signed as a
-	/// PIRS package with the devkit PIRS key. Without --replace, the package is re-signed unchanged.
-	RebuildDevkitPirs {
-		/// A file to replace, as PACKAGE_PATH=FILE. The new file must be exactly as long as the file
-		/// it replaces.
-		#[arg(long = "replace", value_name = "PACKAGE_PATH=FILE", value_parser = parse_replacement)]
-		replacements: Vec<(String, PathBuf)>,
-		/// Where to write the new package. The file must not exist.
+	/// Changes the files and header of a package in place, or of a copy of it with --output, and
+	/// commits them rehashed and signed. Without changes, the package is re-signed. Only the
+	/// bytes that change are written.
+	Edit {
+		#[command(flatten)]
+		changes: package_edit::ChangeArgs,
+		#[command(flatten)]
+		signing: package_edit::SigningArgs,
+		/// Write the changed package to this new file and leave FILE as it is
 		#[arg(long)]
-		output: PathBuf,
+		output: Option<PathBuf>,
+	},
+	/// Creates a new STFS package at FILE, which must not exist
+	Create {
+		/// The title ID, in hexadecimal
+		#[arg(long, value_parser = package_edit::parse_hex_u32)]
+		title_id: u32,
+		/// The content type, in hexadecimal; 1 is a saved game, 0xB0000 an installer
+		#[arg(long, value_parser = package_edit::parse_hex_u32)]
+		content_type: u32,
+		/// The English display name, the name the dashboard shows
+		#[arg(long = "name")]
+		name: String,
+		#[command(flatten)]
+		changes: package_edit::ChangeArgs,
+		#[command(flatten)]
+		signing: package_edit::SigningArgs,
 	},
 }
 
@@ -145,43 +162,25 @@ fn apply_update(package: &[u8], base: &Path, output: &Path) -> anyhow::Result<()
 	Ok(())
 }
 
-fn parse_replacement(argument: &str) -> Result<(String, PathBuf), String> {
-	let (package_path, file) =
-		argument.split_once('=').ok_or_else(|| format!("expected PACKAGE_PATH=FILE, not `{argument}`"))?;
-	Ok((package_path.to_owned(), PathBuf::from(file)))
-}
-
-fn rebuild_devkit_pirs(package: &[u8], replacements: &[(String, PathBuf)], output: &Path) -> anyhow::Result<()> {
-	let mut streamed = Vec::with_capacity(replacements.len());
-	for (package_path, path) in replacements {
-		let file = File::open(path).with_context(|| format!("opening replacement {}", path.display()))?;
-		let len = file.metadata().with_context(|| format!("reading the size of {}", path.display()))?.len();
-		streamed.push(FileReplacement { path: package_path, len, contents: Box::new(file) });
-	}
-
-	let rebuilt = DevkitPirsRebuild::new(package, streamed)?.create(output)?;
-	println!("{: <padding$} {}", "Output:", output.display(), padding = GENERAL_PADDING);
-	println!("{: <padding$} {}", "Content ID:", rebuilt.content_id, padding = GENERAL_PADDING);
-	println!(
-		"{: <padding$} {}",
-		"Top Hash Table Hash:",
-		hex::encode(rebuilt.top_hash_table_hash),
-		padding = GENERAL_PADDING
-	);
-
-	Ok(())
-}
-
 fn main() -> anyhow::Result<()> {
 	let args = Args::parse();
+	match &args.command {
+		Some(Commands::Edit { changes, signing, output }) => {
+			return package_edit::edit(&args.file_name, output.as_deref(), changes, signing);
+		}
+		Some(Commands::Create { title_id, content_type, name, changes, signing }) => {
+			let required = package_edit::required_metadata(*title_id, *content_type, name)?;
+			return package_edit::create(&args.file_name, &required, changes, signing);
+		}
+		_ => {}
+	}
+
 	let file = File::open(&args.file_name)?;
+	// SAFETY: the mapping is read-only; the tool does not modify the file while it is mapped.
 	let mmap = unsafe { MmapOptions::new().map(&file)? };
 
 	if let Some(Commands::ApplyUpdate { base, output }) = &args.command {
 		return apply_update(&mmap, base, output);
-	}
-	if let Some(Commands::RebuildDevkitPirs { replacements, output }) = &args.command {
-		return rebuild_devkit_pirs(&mmap, replacements, output);
 	}
 
 	let package = xcontent::XContentPackage::parse(&mmap[..])?;
@@ -373,13 +372,17 @@ fn main() -> anyhow::Result<()> {
 
 	let mut path: VfsPath = match package.inner_file_system {
 		XboxFilesystem::Svod(volume) => svod_data::open_vfs_path(&args.file_name, volume)?,
-		filesystem => filesystem.into_vfs_path(Arc::new(mmap))?,
+		XboxFilesystem::Stfs(_) => {
+			let source = Arc::new(SliceSource(mmap));
+			VfsPath::new(Package::open_stfs(&*source)?.vfs(source))
+		}
 	};
 
 	match args.command.expect("default command should have been handled") {
 		Commands::Info { long: _, json: _, json_pretty: _ }
 		| Commands::ApplyUpdate { .. }
-		| Commands::RebuildDevkitPirs { .. } => {
+		| Commands::Edit { .. }
+		| Commands::Create { .. } => {
 			unreachable!("Handled above")
 		}
 		Commands::List { tree: true, long: _, recursive: _, path: start_path } => {
@@ -505,40 +508,37 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn rebuild_devkit_pirs_takes_optional_replacements() {
-		let args =
-			Args::try_parse_from(["acceleration", "in.live", "rebuild-devkit-pirs", "--output", "out.pirs"]).unwrap();
-		let Some(Commands::RebuildDevkitPirs { replacements, output }) = args.command else {
-			panic!("expected rebuild-devkit-pirs");
-		};
-		assert!(replacements.is_empty());
-		assert_eq!(output, PathBuf::from("out.pirs"));
-
+	fn edit_takes_changes_and_a_signature() {
 		let args = Args::try_parse_from([
 			"acceleration",
 			"in.live",
-			"rebuild-devkit-pirs",
-			"--replace",
+			"edit",
+			"--put",
 			"default.xex=new.xex",
-			"--replace",
+			"--put",
 			"media/a=b=c",
-			"--output",
-			"out.pirs",
+			"--move",
+			"old.bin=new/old.bin",
+			"--sign",
+			"pirs",
 		])
 		.unwrap();
-		let Some(Commands::RebuildDevkitPirs { replacements, .. }) = args.command else {
-			panic!("expected rebuild-devkit-pirs");
+		let Some(Commands::Edit { changes, signing, output }) = args.command else {
+			panic!("expected edit");
 		};
 		assert_eq!(
-			replacements,
+			changes.puts,
 			[("default.xex".to_owned(), PathBuf::from("new.xex")), ("media/a".to_owned(), PathBuf::from("b=c"))]
 		);
+		assert_eq!(changes.moves, [("old.bin".to_owned(), "new/old.bin".to_owned())]);
+		assert_eq!(signing.kind, package_edit::SignatureKind::Pirs);
+		assert_eq!(signing.key, package_edit::StrongKey::Devkit);
+		assert_eq!(output, None);
 
-		let invalid =
-			Args::try_parse_from(["acceleration", "in.live", "rebuild-devkit-pirs", "--replace", "x", "--output", "o"]);
+		let invalid = Args::try_parse_from(["acceleration", "in.live", "edit", "--put", "x", "--sign", "pirs"]);
 		assert_eq!(invalid.err().unwrap().kind(), clap::error::ErrorKind::ValueValidation);
 
-		let missing_output = Args::try_parse_from(["acceleration", "in.live", "rebuild-devkit-pirs"]);
-		assert_eq!(missing_output.err().unwrap().kind(), clap::error::ErrorKind::MissingRequiredArgument);
+		let unsigned = Args::try_parse_from(["acceleration", "in.live", "edit"]);
+		assert_eq!(unsigned.err().unwrap().kind(), clap::error::ErrorKind::MissingRequiredArgument);
 	}
 }

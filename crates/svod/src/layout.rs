@@ -14,7 +14,10 @@ pub const BLOCK_SIZE: u64 = 0x1000;
 pub(crate) const HASHES_PER_BLOCK: u64 = BLOCK_SIZE / 20;
 
 /// Group digests in the top hash block, which ends with a 36-byte trailer.
-const TOP_HASHES: u64 = (BLOCK_SIZE - 36) / 20;
+pub(crate) const TOP_HASHES: u64 = (BLOCK_SIZE - 36) / 20;
+
+/// Data blocks one data file holds: as many groups as the top hash block covers.
+pub(crate) const DATA_BLOCK_CAPACITY: u64 = TOP_HASHES * HASHES_PER_BLOCK;
 
 /// Index of a data file in the `<header>.data` directory of an installed package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -91,9 +94,11 @@ impl SvodLayout {
 		}
 
 		let data_block_total = u64::from(volume.data_block_count) + 1;
-		let capacity = TOP_HASHES * HASHES_PER_BLOCK;
-		if data_block_total > capacity {
-			return Err(SvodError::DataBlockCountTooLarge { count: volume.data_block_count, capacity });
+		if data_block_total > DATA_BLOCK_CAPACITY {
+			return Err(SvodError::DataBlockCountTooLarge {
+				count: volume.data_block_count,
+				capacity: DATA_BLOCK_CAPACITY,
+			});
 		}
 
 		let layout = Self {
@@ -133,9 +138,21 @@ impl SvodLayout {
 	pub fn data_file_len(&self, file: DataFileIndex) -> u64 {
 		debug_assert_eq!(file, DataFileIndex(0));
 
-		let groups = self.data_block_total.div_ceil(HASHES_PER_BLOCK);
+		data_file_len(self.data_block_total)
+	}
 
-		(1 + groups + self.data_block_total) * BLOCK_SIZE
+	/// Data blocks, the descriptor block included.
+	pub(crate) fn data_block_total(&self) -> u64 {
+		self.data_block_total
+	}
+
+	/// Image block stored in data block 1.
+	pub(crate) fn data_block_offset(&self) -> u64 {
+		self.data_block_offset
+	}
+
+	pub(crate) fn group_count(&self) -> u64 {
+		self.data_block_total.div_ceil(HASHES_PER_BLOCK)
 	}
 
 	/// Bytes of the data blocks, hash blocks excluded.
@@ -166,9 +183,7 @@ impl SvodLayout {
 		let group_end = (group + 1) * HASHES_PER_BLOCK * BLOCK_SIZE;
 		let run_len = len.min(group_end - start);
 
-		// One top hash block, then one hash block per group before this one's data.
-		let physical_block = data_block + 2 + group;
-		let physical_start = physical_block * BLOCK_SIZE + start % BLOCK_SIZE;
+		let physical_start = data_block_position(data_block) + start % BLOCK_SIZE;
 
 		Ok(DataRun { file: DataFileIndex(0), range: physical_start..physical_start + run_len })
 	}
@@ -179,10 +194,30 @@ impl SvodLayout {
 
 	/// The hash block of `group`, which precedes the group's data blocks.
 	pub fn group_hash_block(&self, group: u64) -> DataRun {
-		let start = (1 + group * (HASHES_PER_BLOCK + 1)) * BLOCK_SIZE;
+		let start = group_hash_block_position(group);
 
 		DataRun { file: DataFileIndex(0), range: start..start + BLOCK_SIZE }
 	}
+}
+
+/// Bytes of a data file holding `data_block_total` data blocks: the top hash block, one hash
+/// block per group, and the data blocks.
+pub(crate) fn data_file_len(data_block_total: u64) -> u64 {
+	let groups = data_block_total.div_ceil(HASHES_PER_BLOCK);
+
+	(1 + groups + data_block_total) * BLOCK_SIZE
+}
+
+/// Data file offset of `data_block`. The layout before a block does not depend on the blocks
+/// after it, so a data file grows by appending.
+pub(crate) fn data_block_position(data_block: u64) -> u64 {
+	// One top hash block, then one hash block per group before this one's data.
+	(data_block + 2 + data_block / HASHES_PER_BLOCK) * BLOCK_SIZE
+}
+
+/// Data file offset of the hash block of `group`.
+pub(crate) fn group_hash_block_position(group: u64) -> u64 {
+	(1 + group * (HASHES_PER_BLOCK + 1)) * BLOCK_SIZE
 }
 
 #[cfg(test)]

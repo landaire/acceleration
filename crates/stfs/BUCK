@@ -31,9 +31,9 @@ rust_library(
     ],
     deps = [
         "//crates/xecrypt:xecrypt",
+        "//crates/xenon_io:xenon_io",
         "//crates/xenon_types:xenon_types",
         "//third-party/rust:byteorder",
-        "//third-party/rust:fskit",
         "//third-party/rust:num_enum",
         "//third-party/rust:serde",
         "//third-party/rust:sha-1",
@@ -62,15 +62,44 @@ rust_test(
     },
     deps = [
         "//crates/xecrypt:xecrypt",
+        "//crates/xenon_io:xenon_io",
         "//crates/xenon_types:xenon_types",
         "//third-party/rust:byteorder",
-        "//third-party/rust:fskit",
         "//third-party/rust:insta",
         "//third-party/rust:num_enum",
         "//third-party/rust:serde",
         "//third-party/rust:sha-1",
         "//third-party/rust:thiserror",
         "//third-party/rust:vfs",
+    ],
+)
+
+rust_test(
+    name = "commit-test",
+    srcs = glob(["Cargo.toml", "src/**", "tests/**"]),
+    crate = "commit",
+    crate_root = "tests/commit.rs",
+    edition = "2024",
+    env = ENV | {"INSTA_WORKSPACE_ROOT": "."},
+    features = [
+        "default",
+        "vfs",
+    ],
+    run_env = {
+        "CARGO_MANIFEST_DIR": "crates/stfs",
+    },
+    deps = [
+        "//crates/xecrypt:xecrypt",
+        "//crates/xenon_io:xenon_io",
+        "//crates/xenon_types:xenon_types",
+        "//third-party/rust:byteorder",
+        "//third-party/rust:insta",
+        "//third-party/rust:num_enum",
+        "//third-party/rust:serde",
+        "//third-party/rust:sha-1",
+        "//third-party/rust:thiserror",
+        "//third-party/rust:vfs",
+        ":stfs",
     ],
 )
 
@@ -90,9 +119,9 @@ rust_test(
     },
     deps = [
         "//crates/xecrypt:xecrypt",
+        "//crates/xenon_io:xenon_io",
         "//crates/xenon_types:xenon_types",
         "//third-party/rust:byteorder",
-        "//third-party/rust:fskit",
         "//third-party/rust:insta",
         "//third-party/rust:num_enum",
         "//third-party/rust:serde",
@@ -118,11 +147,11 @@ rust_library(
     ],
     deps = [
         "//crates/xecrypt:xecrypt",
+        "//crates/xenon_io:xenon_io",
         "//crates/xenon_types:xenon_types",
         "//third-party/rust:async-trait",
         "//third-party/rust:base64",
         "//third-party/rust:byteorder",
-        "//third-party/rust:fskit",
         "//third-party/rust:futures",
         "//third-party/rust:num_enum",
         "//third-party/rust:serde",

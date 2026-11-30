@@ -1,0 +1,126 @@
+---
+source: crates/svod/src/file_system/tests.rs
+expression: file_system.entries()
+---
+[
+    FileSystemEntry {
+        path: "empty",
+        attributes: GdfAttributes(
+            16,
+        ),
+        len: 0,
+        extent: Some(
+            Extent {
+                sector: Sector(
+                    0,
+                ),
+                size: 0,
+            },
+        ),
+    },
+    FileSystemEntry {
+        path: "new",
+        attributes: GdfAttributes(
+            16,
+        ),
+        len: 0,
+        extent: Some(
+            Extent {
+                sector: Sector(
+                    682,
+                ),
+                size: 2048,
+            },
+        ),
+    },
+    FileSystemEntry {
+        path: "new/file.bin",
+        attributes: GdfAttributes(
+            32,
+        ),
+        len: 2304,
+        extent: Some(
+            Extent {
+                sector: Sector(
+                    678,
+                ),
+                size: 2304,
+            },
+        ),
+    },
+    FileSystemEntry {
+        path: "new/nested",
+        attributes: GdfAttributes(
+            16,
+        ),
+        len: 0,
+        extent: Some(
+            Extent {
+                sector: Sector(
+                    680,
+                ),
+                size: 2048,
+            },
+        ),
+    },
+    FileSystemEntry {
+        path: "new/nested/empty.bin",
+        attributes: GdfAttributes(
+            32,
+        ),
+        len: 0,
+        extent: Some(
+            Extent {
+                sector: Sector(
+                    0,
+                ),
+                size: 0,
+            },
+        ),
+    },
+    FileSystemEntry {
+        path: "small.txt",
+        attributes: GdfAttributes(
+            32,
+        ),
+        len: 5,
+        extent: Some(
+            Extent {
+                sector: Sector(
+                    268,
+                ),
+                size: 5,
+            },
+        ),
+    },
+    FileSystemEntry {
+        path: "sub",
+        attributes: GdfAttributes(
+            16,
+        ),
+        len: 0,
+        extent: Some(
+            Extent {
+                sector: Sector(
+                    266,
+                ),
+                size: 2048,
+            },
+        ),
+    },
+    FileSystemEntry {
+        path: "sub/big.xex",
+        attributes: GdfAttributes(
+            32,
+        ),
+        len: 9029,
+        extent: Some(
+            Extent {
+                sector: Sector(
+                    667,
+                ),
+                size: 9029,
+            },
+        ),
+    },
+]

@@ -1,3 +1,5 @@
+use std::io;
+
 use thiserror::Error;
 
 use crate::types::HashTableLevel;
@@ -23,8 +25,15 @@ pub enum StfsError {
 	InvalidPackageType,
 	#[error("Read error at offset {offset:#X}: {message}")]
 	ReadError { offset: usize, message: String },
-	#[error("the package is truncated: bytes {start:#X}..{end:#X} lie past its end at {len:#X}")]
-	Truncated { start: usize, end: usize, len: usize },
+	#[error("reading bytes {start:#X}..{end:#X} of the package failed")]
+	Read {
+		start: usize,
+		end: usize,
+		#[source]
+		source: io::Error,
+	},
+	#[error("the source returned {actual:#X} bytes for {start:#X}..{end:#X}")]
+	ShortRead { start: usize, end: usize, actual: usize },
 	#[error("Invalid block reference: block {block:#X} (allocated: {allocated:#X})")]
 	InvalidBlock { block: usize, allocated: usize },
 	#[error("Corrupt file table: {0}")]
@@ -33,10 +42,38 @@ pub enum StfsError {
 	SourceError(Box<dyn std::error::Error + Send + Sync>),
 	#[error("{hashed:?} at {address:#X} hashes to {actual:?}, but the hash tree records {expected:?}")]
 	HashMismatch { hashed: HashedBlock, address: usize, expected: Sha1Digest, actual: Sha1Digest },
-	#[error("the new contents of {name} end after {actual:#X} bytes, but the file is {expected:#X} bytes")]
-	ContentsTooShort { name: String, expected: usize, actual: usize },
-	#[error("the new contents of {name} are longer than the file's {expected:#X} bytes")]
-	ContentsTooLong { name: String, expected: usize },
-	#[error("data block {block:#X} is rewritten more than once")]
-	BlockRewrittenTwice { block: usize },
+	#[error("the block chain starting at block {first:#X} runs past {expected} blocks or loops")]
+	CorruptChain { first: usize, expected: usize },
+	#[error("block {block:#X} links to block {next:#X}, which is not allocated")]
+	BrokenLink { block: usize, next: usize },
+	#[error("block {block:#X} is in use but marked free")]
+	FreeBlockInUse { block: usize },
+	#[error("{path} does not exist")]
+	NotFound { path: String },
+	#[error("{path} already exists")]
+	AlreadyExists { path: String },
+	#[error("{path} is not a directory")]
+	NotADirectory { path: String },
+	#[error("{path} is a directory")]
+	IsADirectory { path: String },
+	#[error("the directory {path} is not empty")]
+	DirectoryNotEmpty { path: String },
+	#[error("{path} names the root directory, which cannot be changed")]
+	RootDirectory { path: String },
+	#[error("{to} is inside {from}, which cannot move into itself")]
+	MoveIntoDescendant { from: String, to: String },
+	#[error("{name:?} is not a valid STFS file name")]
+	InvalidName { name: String },
+	#[error("{path} holds {len:#X} bytes, more than the {limit:#X} an STFS file can hold")]
+	FileTooLarge { path: String, len: u64, limit: u64 },
+	#[error("the volume would need more than the {limit:#X} directory entries an STFS volume can hold")]
+	TooManyEntries { limit: usize },
+	#[error("the volume would need {required:#X} blocks, more than the {limit:#X} an STFS volume can hold")]
+	VolumeFull { required: usize, limit: usize },
+	#[error("the volume holds {blocks:#X} blocks, so only a relayout changes its format")]
+	VolumeNotEmpty { blocks: usize },
+	#[error(transparent)]
+	SourceRead(#[from] xenon_io::ReadError),
+	#[error(transparent)]
+	SourceWrite(#[from] xenon_io::WriteError),
 }

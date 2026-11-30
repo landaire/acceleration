@@ -17,9 +17,10 @@ use log::info;
 use rfd::AsyncFileDialog;
 #[cfg(not(target_arch = "wasm32"))]
 use rfd::FileDialog;
+use stfs::SliceSource;
 use vfs::VfsPath;
+use xcontent::Package;
 use xcontent::XContentHeader;
-use xcontent::XContentPackage;
 
 #[cfg(target_arch = "wasm32")]
 use eframe::wasm_bindgen;
@@ -122,10 +123,10 @@ async fn open_stfs_package(sender: Sender<BackgroundTaskMessage>) -> anyhow::Res
 		#[cfg(target_arch = "wasm32")]
 		let file_path = PathBuf::from(file.file_name());
 
-		let data = Arc::new(file.read().await);
-		let parsed_package = XContentPackage::parse(data.as_slice())?;
-		let fs = parsed_package.inner_file_system.into_vfs_path(data)?;
-		let package_ref = XContentPackageReference { header: parsed_package.header, fs };
+		let source = Arc::new(SliceSource(file.read().await));
+		let package = Package::open_stfs(&*source)?;
+		let package_ref =
+			XContentPackageReference { header: package.parsed_header()?, fs: VfsPath::new(package.vfs(source)) };
 
 		sender
 			.send(BackgroundTaskMessage::StfsPackageRead(file_path, Arc::new(package_ref)))

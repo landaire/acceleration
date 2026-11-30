@@ -1,39 +1,26 @@
 use std::ops::Range;
-use std::sync::Arc;
+
+pub use xenon_io::ReadAt;
+pub use xenon_io::SliceSource;
 
 use crate::error::StfsError;
 
-pub trait ReadAt {
-	fn read_at(&self, range: Range<usize>) -> Result<impl AsRef<[u8]>, StfsError>;
-}
-
-pub struct SliceReader<'a>(pub &'a [u8]);
-
-impl<'a> ReadAt for SliceReader<'a> {
-	fn read_at(&self, range: Range<usize>) -> Result<impl AsRef<[u8]>, StfsError> {
-		slice_range(self.0, range)
-	}
-}
-
-impl ReadAt for Vec<u8> {
-	fn read_at(&self, range: Range<usize>) -> Result<impl AsRef<[u8]>, StfsError> {
-		slice_range(self, range)
-	}
-}
-
-impl<T> ReadAt for Arc<T>
+/// Reads `range` of the package and checks that the source returned all of it.
+pub(crate) fn read_range<R>(source: &R, range: Range<usize>) -> Result<impl AsRef<[u8]>, StfsError>
 where
-	T: AsRef<[u8]>,
+	R: ReadAt,
 {
-	fn read_at(&self, range: Range<usize>) -> Result<impl AsRef<[u8]>, StfsError> {
-		slice_range(self.as_ref().as_ref(), range)
-	}
-}
+	let requested = range.start as u64..range.end as u64;
+	let bytes = ReadAt::read_at(source, &(), requested).map_err(|source| StfsError::Read {
+		start: range.start,
+		end: range.end,
+		source,
+	})?;
 
-fn slice_range(data: &[u8], range: Range<usize>) -> Result<&[u8], StfsError> {
-	if range.end > data.len() {
-		return Err(StfsError::Truncated { start: range.start, end: range.end, len: data.len() });
+	let actual = bytes.as_ref().len();
+	if actual != range.len() {
+		return Err(StfsError::ShortRead { start: range.start, end: range.end, actual });
 	}
 
-	Ok(&data[range])
+	Ok(bytes)
 }

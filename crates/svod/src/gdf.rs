@@ -1,5 +1,7 @@
+use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt;
+use std::ops::Range;
 
 use serde::Serialize;
 
@@ -12,6 +14,12 @@ pub const SECTOR_SIZE: u64 = 0x800;
 pub const VOLUME_DESCRIPTOR_SIZE: usize = 0x800;
 
 const MAGIC: &[u8; 20] = b"MICROSOFT*XBOX*MEDIA";
+
+/// Offset in the volume descriptor of the root directory extent: its sector, then its size.
+pub(crate) const ROOT_DIRECTORY_OFFSET: usize = 0x14;
+
+/// Longest entry name, as its length is one byte.
+pub(crate) const MAX_NAME_LEN: usize = 0xFF;
 
 const ENTRY_HEADER_SIZE: usize = 14;
 
@@ -65,7 +73,10 @@ impl GdfVolumeDescriptor {
 			return Err(SvodError::InvalidVolumeDescriptor);
 		}
 
-		let root_directory = Extent { sector: Sector(le_u32(bytes, 0x14)), size: le_u32(bytes, 0x18) };
+		let root_directory = Extent {
+			sector: Sector(le_u32(bytes, ROOT_DIRECTORY_OFFSET)),
+			size: le_u32(bytes, ROOT_DIRECTORY_OFFSET + 4),
+		};
 		let creation_time = FileTime(u64::from(le_u32(bytes, 0x1C)) | (u64::from(le_u32(bytes, 0x20)) << 32));
 
 		Ok(Self { root_directory, creation_time })
@@ -78,6 +89,8 @@ pub struct GdfAttributes(pub u8);
 
 impl GdfAttributes {
 	pub const DIRECTORY: Self = Self(0x10);
+	/// Set on the files the XDVDFS tools write.
+	pub const ARCHIVE: Self = Self(0x20);
 
 	pub fn is_directory(self) -> bool {
 		self.0 & Self::DIRECTORY.0 != 0
@@ -89,6 +102,13 @@ pub struct DirectoryEntry {
 	pub name: String,
 	pub attributes: GdfAttributes,
 	pub extent: Extent,
+}
+
+/// An entry of a directory table being serialized, with the entries rooting its subtrees.
+struct TreeNode {
+	entry: usize,
+	left: Option<usize>,
+	right: Option<usize>,
 }
 
 /// Parses the directory table of the directory at `directory`, returning its entries in tree
@@ -150,6 +170,118 @@ pub fn parse_directory(directory: Sector, table: &[u8]) -> Result<Vec<DirectoryE
 	}
 
 	Ok(entries)
+}
+
+/// Serializes the entries of the directory `path`, sorted by [`compare_names`], as a directory
+/// table: a balanced binary search tree whose root is the first entry, written in preorder.
+///
+/// An entry never crosses a sector boundary; one that does not fit in the rest of a sector
+/// starts the next one. The gaps and the rest of the last sector are `0xFF` padding. A
+/// directory without entries is one sector of padding, as the XDVDFS tools write it.
+pub(crate) fn serialize_directory(path: &str, entries: &[DirectoryEntry]) -> Result<Vec<u8>, SvodError> {
+	const SECTOR: usize = SECTOR_SIZE as usize;
+
+	if entries.is_empty() {
+		return Ok(vec![0xFF; SECTOR]);
+	}
+
+	let mut order = Vec::with_capacity(entries.len());
+	let mut pending = Vec::new();
+	pending.push(0..entries.len());
+	while let Some(range) = pending.pop() {
+		let middle = subtree_root(&range).expect("pending ranges are not empty");
+		let left = range.start..middle;
+		let right = middle + 1..range.end;
+		order.push(TreeNode { entry: middle, left: subtree_root(&left), right: subtree_root(&right) });
+
+		// The left subtree is popped first, so the table is in preorder.
+		if !right.is_empty() {
+			pending.push(right);
+		}
+		if !left.is_empty() {
+			pending.push(left);
+		}
+	}
+
+	let mut offsets = vec![0usize; entries.len()];
+	let mut end = 0usize;
+	for node in &order {
+		let len = entry_len(&entries[node.entry]);
+		if end % SECTOR + len > SECTOR {
+			end = end.next_multiple_of(SECTOR);
+		}
+		offsets[node.entry] = end;
+		end += len;
+	}
+
+	let size = end.next_multiple_of(SECTOR);
+	let last_entry = offsets.iter().copied().max().unwrap_or(0);
+	if last_entry / 4 > usize::from(u16::MAX) {
+		return Err(SvodError::DirectoryTooLarge {
+			path: path.to_owned(),
+			size: size as u64,
+			limit: u64::from(MAX_DIRECTORY_TABLE_SIZE),
+		});
+	}
+
+	let link = |entry: Option<usize>| entry.map_or(0, |entry| (offsets[entry] / 4) as u16);
+	let mut table = vec![0xFF; size];
+	for node in &order {
+		let entry = &entries[node.entry];
+		let name_len = u8::try_from(entry.name.len()).expect("entry names are checked to fit a length byte");
+		let start = offsets[node.entry];
+
+		let header = &mut table[start..start + ENTRY_HEADER_SIZE];
+		header[0..2].copy_from_slice(&link(node.left).to_le_bytes());
+		header[2..4].copy_from_slice(&link(node.right).to_le_bytes());
+		header[4..8].copy_from_slice(&entry.extent.sector.0.to_le_bytes());
+		header[8..12].copy_from_slice(&entry.extent.size.to_le_bytes());
+		header[12] = entry.attributes.0;
+		header[13] = name_len;
+
+		let name_start = start + ENTRY_HEADER_SIZE;
+		table[name_start..name_start + entry.name.len()].copy_from_slice(entry.name.as_bytes());
+	}
+
+	Ok(table)
+}
+
+/// Orders entry names as directory tables do: bytewise, with ASCII letters uppercased.
+pub(crate) fn compare_names(a: &str, b: &str) -> Ordering {
+	a.bytes().map(|byte| byte.to_ascii_uppercase()).cmp(b.bytes().map(|byte| byte.to_ascii_uppercase()))
+}
+
+/// Checks a name for a new entry: valid as [`parse_directory`] requires, and short enough for
+/// the length byte of an entry.
+pub(crate) fn check_new_name(path: &str, name: &str) -> Result<(), SvodError> {
+	if name.len() > MAX_NAME_LEN {
+		return Err(SvodError::NameTooLong {
+			path: path.to_owned(),
+			name: name.to_owned(),
+			len: name.len(),
+			limit: MAX_NAME_LEN,
+		});
+	}
+
+	if valid_name(name.as_bytes()).is_none() {
+		return Err(SvodError::InvalidEntryName { path: path.to_owned(), name: name.to_owned() });
+	}
+
+	Ok(())
+}
+
+/// The entry at the root of the balanced subtree over `range`.
+fn subtree_root(range: &Range<usize>) -> Option<usize> {
+	if range.is_empty() {
+		return None;
+	}
+
+	Some(range.start + (range.end - range.start) / 2)
+}
+
+/// Bytes of a serialized entry: its header and name, padded to 4 bytes.
+fn entry_len(entry: &DirectoryEntry) -> usize {
+	(ENTRY_HEADER_SIZE + entry.name.len()).next_multiple_of(4)
 }
 
 fn subtree(link: u16) -> Option<usize> {
@@ -348,5 +480,64 @@ pub(crate) mod tests {
 		bytes[0x7EC..].copy_from_slice(MAGIC);
 		let descriptor = GdfVolumeDescriptor::parse(&bytes).unwrap();
 		assert_eq!(descriptor.root_directory, Extent { sector: Sector(0x108), size: 0x1370 });
+	}
+
+	#[test]
+	fn serialized_tables_round_trip_without_crossing_sectors() {
+		let mut entries: Vec<DirectoryEntry> = (0..40u32)
+			.map(|index| DirectoryEntry {
+				name: format!("{index:02}-{}", "x".repeat(37)),
+				attributes: GdfAttributes::ARCHIVE,
+				extent: Extent { sector: Sector(0x100 + index), size: index },
+			})
+			.collect();
+		entries.sort_by(|a, b| compare_names(&a.name, &b.name));
+
+		let table = serialize_directory("dir", &entries).unwrap();
+
+		// 40-byte names make 56-byte entries: 36 fill the first sector up to 32 bytes of
+		// padding, and the rest start the second.
+		assert_eq!(table.len(), 0x1000);
+		assert!(table[36 * 56..0x800].iter().all(|byte| *byte == 0xFF));
+		assert!(table[0x800 + 4 * 56..].iter().all(|byte| *byte == 0xFF));
+		assert_eq!(parse_directory(Sector(1), &table).unwrap(), entries);
+	}
+
+	#[test]
+	fn serialized_tree_is_balanced_in_preorder() {
+		let entries: Vec<DirectoryEntry> = ["a", "b", "c", "d"]
+			.into_iter()
+			.map(|name| DirectoryEntry {
+				name: name.to_owned(),
+				attributes: GdfAttributes::DIRECTORY,
+				extent: Extent { sector: Sector(0), size: 0 },
+			})
+			.collect();
+
+		let table = serialize_directory("dir", &entries).unwrap();
+
+		// "c" roots the tree with "b" (and its left child "a") on the left and "d" on the right,
+		// each entry 16 bytes: c, b, a, d.
+		let mut expected = Vec::new();
+		push_entry(&mut expected, [4, 12], 0, 0, 0x10, "c");
+		push_entry(&mut expected, [8, 0], 0, 0, 0x10, "b");
+		push_entry(&mut expected, [0, 0], 0, 0, 0x10, "a");
+		push_entry(&mut expected, [0, 0], 0, 0, 0x10, "d");
+		expected.resize(0x800, 0xFF);
+		assert_eq!(table, expected);
+	}
+
+	#[test]
+	fn empty_table_is_one_padding_sector() {
+		assert_eq!(serialize_directory("dir", &[]).unwrap(), [0xFF; 0x800]);
+	}
+
+	#[test]
+	fn names_order_by_ascii_uppercase() {
+		assert_eq!(compare_names("abc", "ABD"), Ordering::Less);
+		assert_eq!(compare_names("Readme", "README"), Ordering::Equal);
+		// '_' sorts after the uppercase letters.
+		assert_eq!(compare_names("_x", "a"), Ordering::Greater);
+		assert_eq!(compare_names("ab", "abc"), Ordering::Less);
 	}
 }

@@ -2,6 +2,7 @@ use crate::error::StfsError;
 use crate::hash::HashTableMeta;
 use crate::header::StfsVolumeDescriptor;
 use crate::io::ReadAt;
+use crate::io::read_range;
 use crate::types::*;
 use byteorder::BigEndian;
 use byteorder::LittleEndian;
@@ -55,14 +56,14 @@ impl StfsFileTable {
 		source: &R,
 		hash_meta: &HashTableMeta,
 		stfs_vol: &StfsVolumeDescriptor,
-		sex: StfsPackageSex,
+		format: StfsFormat,
 	) -> Result<Self, StfsError> {
 		let mut entries = Vec::new();
 		let mut block = stfs_vol.file_table_block_num;
 
 		for block_idx in 0..(stfs_vol.file_table_block_count as usize) {
-			let current_addr = hash_meta.block_to_addr(block, sex)?;
-			let block_data = source.read_at(current_addr..current_addr + BLOCK_SIZE)?;
+			let current_addr = hash_meta.block_to_addr(block, format)?;
+			let block_data = read_range(source, current_addr..current_addr + BLOCK_SIZE)?;
 			let block_data = block_data.as_ref();
 			let mut cursor = Cursor::new(block_data);
 
@@ -115,7 +116,7 @@ impl StfsFileTable {
 			}
 
 			// Follow block chain to next file table block
-			let hash_entry = hash_meta.read_block_hash_entry(source, block, sex, stfs_vol)?;
+			let hash_entry = hash_meta.read_block_hash_entry(source, block, format, stfs_vol)?;
 			block = hash_entry.next_block;
 		}
 

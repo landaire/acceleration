@@ -3,16 +3,12 @@ use byteorder::LittleEndian;
 use byteorder::ReadBytesExt;
 use sha1::Digest;
 use sha1::Sha1;
-use std::fmt::Debug;
 use std::io::Cursor;
 use std::io::Read;
-use std::sync::Arc;
 use stfs::StfsPackage;
-use stfs::stfs_vfs::StfsVfs;
 use svod::Sha1Digest;
 use svod::SvodFlags;
 use svod::SvodVolume;
-use vfs::VfsPath;
 
 use serde::Serialize;
 
@@ -20,12 +16,13 @@ use xecrypt::XContentKeyMaterial;
 use xecrypt::XContentSignatureType;
 
 use crate::error::XContentError;
+use crate::header::LOCALIZED_STRING_SIZE;
+use crate::header::Locale;
+use crate::header::offsets;
 
 const LICENSE_ENTRY_COUNT: usize = 0x10;
 const SHA1_DIGEST_SIZE: usize = 0x14;
 const DEVICE_ID_SIZE: usize = 0x14;
-const DISPLAY_STRING_COUNT: usize = 12;
-const WIDE_STRING_SIZE: usize = 128;
 const MAX_THUMBNAIL_SIZE: usize = 0x4000;
 const PAGE_ALIGNMENT: usize = 0x1000;
 const PAGE_ALIGNMENT_MASK: usize = PAGE_ALIGNMENT - 1;
@@ -35,26 +32,11 @@ mod metadata_offsets {
 	pub const VOLUME_DESCRIPTOR: u64 = 0x379;
 	pub const DATA_FILE_COUNT: u64 = 0x39D;
 	pub const DEVICE_ID: u64 = 0x3FD;
-	pub const DISPLAY_DESCRIPTION: u64 = 0xD11;
 	pub const PUBLISHER_NAME: u64 = 0x1611;
 	pub const TITLE_NAME: u64 = 0x1691;
 	pub const TRANSFER_FLAGS: u64 = 0x1711;
 	pub const INSTALLER_TYPE_THRESHOLD: usize = 0x971A;
 	pub const INSTALLER_METADATA_SIZE: usize = 0x15F4;
-}
-
-fn read_wide_string_fixed(cursor: &mut Cursor<&[u8]>, byte_len: usize) -> std::io::Result<String> {
-	let start = cursor.position();
-	let mut chars = Vec::new();
-	for _ in 0..byte_len / 2 {
-		let c = cursor.read_u16::<BigEndian>()?;
-		if c == 0 {
-			break;
-		}
-		chars.push(c);
-	}
-	cursor.set_position(start + byte_len as u64);
-	Ok(String::from_utf16_lossy(&chars))
 }
 
 fn read_null_wide_string(cursor: &mut Cursor<&[u8]>, input: &[u8]) -> String {
@@ -89,8 +71,17 @@ impl std::ops::Deref for FixedLengthNullWideString {
 }
 
 impl FixedLengthNullWideString {
-	fn parse(cursor: &mut Cursor<&[u8]>) -> std::io::Result<Self> {
-		Ok(Self(read_wide_string_fixed(cursor, WIDE_STRING_SIZE)?))
+	/// The string in `bytes`, which ends at its first NUL or at the end of the field.
+	fn read(bytes: &[u8]) -> Self {
+		let units: Vec<u16> = bytes
+			.as_chunks::<2>()
+			.0
+			.iter()
+			.map(|unit| u16::from_be_bytes(*unit))
+			.take_while(|unit| *unit != 0)
+			.collect();
+
+		Self(String::from_utf16_lossy(&units))
 	}
 }
 
@@ -183,7 +174,9 @@ pub struct XContentMetadata {
 	pub data_file_count: u32,
 	pub data_file_combined_size: u64,
 	pub device_id: xenon_types::DeviceId,
+	/// By [`Locale`].
 	pub display_name: [FixedLengthNullWideString; 12],
+	/// By [`Locale`].
 	pub display_description: [FixedLengthNullWideString; 12],
 	pub publisher_name: String,
 	pub title_name: String,
@@ -240,18 +233,19 @@ impl XContentMetadata {
 			buf
 		});
 
-		let mut display_name: [FixedLengthNullWideString; DISPLAY_STRING_COUNT] =
-			std::array::from_fn(|_| FixedLengthNullWideString(String::new()));
-		for name in &mut display_name {
-			*name = FixedLengthNullWideString::parse(cursor)?;
-		}
-
-		cursor.set_position(metadata_offsets::DISPLAY_DESCRIPTION);
-		let mut display_description: [FixedLengthNullWideString; DISPLAY_STRING_COUNT] =
-			std::array::from_fn(|_| FixedLengthNullWideString(String::new()));
-		for desc in &mut display_description {
-			*desc = FixedLengthNullWideString::parse(cursor)?;
-		}
+		let localized = |primary: usize, extended: usize| {
+			Locale::ALL.map(|locale| {
+				let offset = locale.offset(primary, extended);
+				// The languages after the first nine exist from metadata version 2 on.
+				let present = locale < Locale::SimplifiedChinese || metadata_version >= 2;
+				match input.get(offset..offset + LOCALIZED_STRING_SIZE) {
+					Some(bytes) if present => FixedLengthNullWideString::read(bytes),
+					_ => FixedLengthNullWideString(String::new()),
+				}
+			})
+		};
+		let display_name = localized(offsets::DISPLAY_NAMES, offsets::DISPLAY_NAMES_EX);
+		let display_description = localized(offsets::DESCRIPTIONS, offsets::DESCRIPTIONS_EX);
 
 		cursor.set_position(metadata_offsets::PUBLISHER_NAME);
 		let publisher_name = read_null_wide_string(cursor, input);
@@ -322,30 +316,6 @@ pub enum XboxFilesystem {
 	Svod(SvodVolume),
 }
 
-impl XboxFilesystem {
-	/// Filesystem over `data`, the complete package this filesystem was parsed from.
-	pub fn into_vfs<T>(self, data: Arc<T>) -> Result<Box<dyn vfs::FileSystem>, XContentError>
-	where
-		T: AsRef<[u8]> + Debug + Send + Sync + 'static,
-	{
-		match self {
-			XboxFilesystem::Stfs(package) => Ok(Box::new(StfsVfs::new(data, *package))),
-			XboxFilesystem::Svod(_) => Err(XContentError::SvodDataFilesRequired),
-		}
-	}
-
-	/// Root path of [`into_vfs`][Self::into_vfs].
-	pub fn into_vfs_path<T>(self, data: Arc<T>) -> Result<VfsPath, XContentError>
-	where
-		T: AsRef<[u8]> + Debug + Send + Sync + 'static,
-	{
-		match self {
-			XboxFilesystem::Stfs(package) => Ok(VfsPath::new(StfsVfs::new(data, *package))),
-			XboxFilesystem::Svod(_) => Err(XContentError::SvodDataFilesRequired),
-		}
-	}
-}
-
 #[derive(Debug, Serialize)]
 pub struct XContentPackage {
 	pub header: XContentHeader,
@@ -382,7 +352,7 @@ impl XContentPackage {
 
 		let inner_fs = match &header.metadata.volume_descriptor {
 			FileSystem::Stfs(_) => {
-				let reader = stfs::SliceReader(input);
+				let reader = xenon_io::SliceSource(input);
 				let package = StfsPackage::open(&reader)?;
 				XboxFilesystem::Stfs(Box::new(package))
 			}

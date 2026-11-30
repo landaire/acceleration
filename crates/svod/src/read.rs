@@ -123,7 +123,7 @@ where
 	Ok(())
 }
 
-fn verify(block: HashedBlock, expected: Sha1Digest, bytes: &[u8]) -> Result<(), SvodError> {
+pub(crate) fn verify(block: HashedBlock, expected: Sha1Digest, bytes: &[u8]) -> Result<(), SvodError> {
 	let calculated = Sha1Digest::of(bytes);
 	if calculated != expected {
 		return Err(SvodError::HashMismatch { block, expected, calculated });

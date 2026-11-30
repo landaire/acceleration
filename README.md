@@ -7,7 +7,7 @@ Libraries and tools for Xbox 360 file formats.
 - Parse, rebuild, convert and sign XEX2 executables with the `xex2` crate or the `xex2ool` CLI.
 - Compress with LZX (`lzxc`)
 - Reimplement the kernel's AES, RSA and RotSumSha primitives (`xecrypt`).
-- Read STFS packages (CON/LIVE/PIRS) and browse them as a filesystem, and rebuild them with replaced files as devkit-signed PIRS packages (`xcontent`, `stfs`).
+- Read, edit and create XContent packages (CON/LIVE/PIRS over STFS or SVOD): browse and change their files through one read/write filesystem, edit their metadata, and commit the changes in place, rehashed and signed (`xcontent`, `stfs`, `svod`).
 - Inspect devkit flash captures and their internal memory unit, and compile shadowboot images (`xflash`, `shadowboot`).
 - List, extract and recover files of FATX volumes, including deleted ones, and format and change volumes in image files (`fatx`, `fatxtool`).
 - Identify hard disk, memory unit and USB storage images, list their partitions, and write devkit partition tables (`xenon_disk`, `fatxtool`).
@@ -28,8 +28,8 @@ Libraries and tools for Xbox 360 file formats.
 | [`fatxtool`](crates/fatxtool/) | Command-line inspector, recovery tool and editor for FATX volumes |
 | [`shadowboot`](crates/shadowboot/) | Layer compiler for deanxbox shadowboot images |
 | [`expansion`](crates/expansion/) | Builder, devkit signer and verifier for hypervisor expansion packages (HXPC) |
-| [`xcontent`](crates/xcontent/) | "STFS" package (CON/LIVE/PIRS) parser and devkit PIRS rebuilder |
-| [`stfs`](crates/stfs/) | STFS filesystem/VFS handler |
+| [`xcontent`](crates/xcontent/) | XContent package (CON/LIVE/PIRS) reader, editor, builder and signer |
+| [`stfs`](crates/stfs/) | STFS read/write filesystem and VFS |
 | [`system_update`](crates/system_update/) | Installs a system update package over a set of system flash files |
 | [`xenon_types`](crates/xenon_types/) | Shared newtypes (`TitleId`, `Sha1Hash`, `AesKey`, etc.) |
 | [`xenon_io`](crates/xenon_io/) | Sans-io machine, read driver and integrity-check types shared by the storage readers |

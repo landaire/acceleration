@@ -159,7 +159,7 @@ where
 /// uppercase mapping when that is one character of the Basic Multilingual Plane, as the
 /// per-UTF-16-unit uppercase table of an ordinal case-insensitive comparison does. It does not
 /// depend on the locale. Paths with equal keys would overwrite each other on extraction.
-fn host_path_key(path: &str) -> String {
+pub(crate) fn host_path_key(path: &str) -> String {
 	path.chars()
 		.map(|character| {
 			let mut upper = character.to_uppercase();
@@ -188,14 +188,14 @@ pub(crate) mod tests {
 	const BLOCK: usize = BLOCK_SIZE as usize;
 
 	/// Image block `DATA_BLOCK_OFFSET` is stored in data block 1, two GDF sectors per block.
-	fn sector_of_data_block(data_block: u32) -> u32 {
+	pub(crate) fn sector_of_data_block(data_block: u32) -> u32 {
 		(DATA_BLOCK_OFFSET + data_block - 1) * 2
 	}
 
 	/// Data blocks of an image whose root holds `small.txt`, a `sub` directory holding
 	/// `big.xex`, and an empty `empty` directory. `big.xex` spans the first group boundary.
 	/// Returns the data blocks and the contents of `big.xex`.
-	fn synthetic_data() -> (Vec<u8>, Vec<u8>) {
+	pub(crate) fn synthetic_data() -> (Vec<u8>, Vec<u8>) {
 		let data_blocks = 0xD0usize;
 		let big_start_block = 0xCA;
 		let big: Vec<u8> = (0..0x2345u32).map(|i| (i % 251) as u8).collect();
@@ -230,7 +230,7 @@ pub(crate) mod tests {
 	}
 
 	/// A data file storing `data` with its hash tree, and the layout that reads it.
-	fn build_package(data: &[u8]) -> (SvodLayout, SliceDataFiles<Vec<u8>>) {
+	pub(crate) fn build_package(data: &[u8]) -> (SvodLayout, SliceDataFiles<Vec<u8>>) {
 		let groups: Vec<&[u8]> = data.chunks(204 * BLOCK).collect();
 
 		let mut top = vec![0u8; BLOCK];

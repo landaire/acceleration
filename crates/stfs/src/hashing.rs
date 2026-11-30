@@ -7,12 +7,13 @@ use crate::error::StfsError;
 use crate::hash::HashTableMeta;
 use crate::header::StfsVolumeDescriptor;
 use crate::io::ReadAt;
+use crate::io::read_range;
 use crate::types::*;
 
 pub use crate::types::Sha1Digest;
 
 pub struct HashVerifyContext<'a> {
-	pub sex: StfsPackageSex,
+	pub format: StfsFormat,
 	pub hash_meta: &'a HashTableMeta,
 	pub stfs_vol: &'a StfsVolumeDescriptor,
 }
@@ -129,9 +130,9 @@ impl StfsHasher {
 		data_block: BlockNumber,
 		ctx: &HashVerifyContext,
 	) -> Result<BlockHashReport, StfsError> {
-		let entry = ctx.hash_meta.read_block_hash_entry(source, data_block, ctx.sex, ctx.stfs_vol)?;
-		let addr = ctx.hash_meta.block_to_addr(data_block, ctx.sex)?;
-		let block_data = source.read_at(addr..addr + BLOCK_SIZE)?;
+		let entry = ctx.hash_meta.read_block_hash_entry(source, data_block, ctx.format, ctx.stfs_vol)?;
+		let addr = ctx.hash_meta.block_to_addr(data_block, ctx.format)?;
+		let block_data = read_range(source, addr..addr + BLOCK_SIZE)?;
 		let calculated = Self::hash_block(block_data.as_ref());
 
 		Ok(BlockHashReport {
@@ -151,16 +152,16 @@ impl StfsHasher {
 		expected_hash: &Sha1Digest,
 		ctx: &HashVerifyContext,
 	) -> Result<BlockHashReport, StfsError> {
-		let hash_block_num = ctx.hash_meta.compute_backing_hash_block_number_for_level(data_block, level, ctx.sex);
+		let hash_block_num = ctx.hash_meta.compute_backing_hash_block_number_for_level(data_block, level, ctx.format);
 
 		let key = HashCacheKey { block: hash_block_num, level };
 		if let Some(cached) = self.cache.get(&key) {
 			return Ok(cached.clone());
 		}
 
-		let base_addr = ctx.hash_meta.table_address(source, level, data_block, ctx.sex, ctx.stfs_vol)?;
+		let base_addr = ctx.hash_meta.table_address(source, level, data_block, ctx.format, ctx.stfs_vol)?;
 
-		let block_data = source.read_at(base_addr..base_addr + BLOCK_SIZE)?;
+		let block_data = read_range(source, base_addr..base_addr + BLOCK_SIZE)?;
 		let calculated = Self::hash_block(block_data.as_ref());
 
 		let report = BlockHashReport {
@@ -182,7 +183,7 @@ impl StfsHasher {
 		level: HashTableLevel,
 		ctx: &HashVerifyContext,
 	) -> Result<Sha1Digest, StfsError> {
-		let base_addr = ctx.hash_meta.table_address(source, level, data_block, ctx.sex, ctx.stfs_vol)?;
+		let base_addr = ctx.hash_meta.table_address(source, level, data_block, ctx.format, ctx.stfs_vol)?;
 
 		let entry_index = match level {
 			HashTableLevel::First => data_block % HASHES_PER_HASH_TABLE,
@@ -191,7 +192,7 @@ impl StfsHasher {
 		};
 
 		let entry_addr = base_addr + entry_index * 0x18;
-		let data = source.read_at(entry_addr..entry_addr + 0x14)?;
+		let data = read_range(source, entry_addr..entry_addr + 0x14)?;
 		let mut bytes = [0u8; 0x14];
 		bytes.copy_from_slice(data.as_ref());
 		Ok(Sha1Digest(bytes))

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use anyhow::Context;
 use memmap2::MmapOptions;
 use svod::SliceDataFiles;
+use svod::SvodFileSystem;
 use svod::SvodLayout;
 use svod::SvodPackage;
 use svod::SvodVolume;
@@ -32,5 +33,5 @@ pub fn open_vfs_path(header_path: &Path, volume: SvodVolume) -> anyhow::Result<V
 	let source = SliceDataFiles::new(&layout, maps)?;
 	let package = SvodPackage::open(&source, layout)?;
 
-	Ok(VfsPath::new(SvodVfs::new(source, package)))
+	Ok(VfsPath::new(SvodVfs::new(source, SvodFileSystem::from_package(&package))))
 }

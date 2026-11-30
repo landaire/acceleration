@@ -52,6 +52,8 @@ dependencies = [
  "system_update",
  "vfs",
  "xcontent",
+ "xenon_io",
+ "xenon_types",
 ]
 
 [[package]]
@@ -4517,7 +4519,6 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "byteorder",
- "fskit",
  "futures",
  "insta",
  "num_enum",
@@ -4526,6 +4527,7 @@ dependencies = [
  "thiserror 2.0.21",
  "vfs",
  "xecrypt",
+ "xenon_io",
  "xenon_types",
 ]
 
@@ -4575,6 +4577,7 @@ dependencies = [
  "sha-1",
  "thiserror 2.0.21",
  "vfs",
+ "xenon_io",
 ]
 
 [[package]]
@@ -5897,6 +5900,7 @@ dependencies = [
  "byteorder",
  "insta",
  "num_enum",
+ "rsa",
  "serde",
  "serde_json",
  "sha-1",
@@ -5905,6 +5909,7 @@ dependencies = [
  "thiserror 2.0.21",
  "vfs",
  "xecrypt",
+ "xenon_io",
  "xenon_types",
 ]
 
@@ -6422,59 +6427,3 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
-
-[[patch.unused]]
-name = "xbox360"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-atomic"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-draw"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-gpu"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-image"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-raster"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-status"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-sync"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-sys"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-system"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-thread"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-time"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-video"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "xbox360-xam"
-version = "0.2.0"

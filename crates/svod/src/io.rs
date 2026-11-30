@@ -2,6 +2,7 @@ use std::io;
 use std::ops::Range;
 
 use fskit::ReadAt;
+use xenon_io::WriteAt;
 
 use crate::error::SvodError;
 use crate::layout::DataFileIndex;
@@ -63,5 +64,56 @@ where
 		};
 
 		Ok(bytes)
+	}
+}
+
+/// A data file read and written without context, such as a [`xenon_io::FileSource`], serving
+/// as `Data0000`: reads with [`DataFileIndex`] `0` go to it, so one value serves both the reads
+/// of a [`crate::SvodFileSystem`] and its commits.
+#[derive(Debug, Clone)]
+pub struct SingleDataFile<S>(pub S);
+
+impl<S> SingleDataFile<S> {
+	pub fn into_inner(self) -> S {
+		self.0
+	}
+}
+
+impl<S> ReadAt<DataFileIndex> for SingleDataFile<S>
+where
+	S: ReadAt,
+{
+	fn read_at(&self, file: &DataFileIndex, range: Range<u64>) -> io::Result<impl AsRef<[u8]>> {
+		if *file != DataFileIndex(0) {
+			return Err(io::Error::new(io::ErrorKind::NotFound, format!("data file {file} is not present")));
+		}
+
+		self.0.read_at(&(), range)
+	}
+}
+
+impl<S> ReadAt for SingleDataFile<S>
+where
+	S: ReadAt,
+{
+	fn read_at(&self, context: &(), range: Range<u64>) -> io::Result<impl AsRef<[u8]>> {
+		self.0.read_at(context, range)
+	}
+}
+
+impl<S> WriteAt for SingleDataFile<S>
+where
+	S: WriteAt,
+{
+	fn write_at(&self, offset: u64, data: &[u8]) -> io::Result<()> {
+		self.0.write_at(offset, data)
+	}
+
+	fn flush(&self) -> io::Result<()> {
+		self.0.flush()
+	}
+
+	fn set_len(&self, len: u64) -> io::Result<()> {
+		self.0.set_len(len)
 	}
 }
