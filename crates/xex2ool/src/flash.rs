@@ -1632,8 +1632,8 @@ mod tests {
 
 		let survey = FlashSurvey::new(&base, std::slice::from_ref(&update), &filter).unwrap();
 		let rows: Vec<_> = survey.modules.iter().map(|module| (module.name.as_str(), module.source.as_str())).collect();
-		let helper_source = update.join("a/helper.bin").display().to_string();
-		let tool_source = update.join("b/nested/tool.xex").display().to_string();
+		let helper_source = update.join("a").join("helper.bin").display().to_string();
+		let tool_source = update.join("b").join("nested").join("tool.xex").display().to_string();
 		assert_eq!(rows, [("helper.bin", helper_source.as_str()), ("tool.xex", tool_source.as_str())]);
 		assert!(survey.failures.is_empty());
 
