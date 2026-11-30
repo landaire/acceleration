@@ -64,4 +64,8 @@ impl WriteAt for FileSource {
 	fn flush(&self) -> io::Result<()> {
 		self.file.sync_data()
 	}
+
+	fn set_len(&self, len: u64) -> io::Result<()> {
+		self.file.set_len(len)
+	}
 }

@@ -36,4 +36,11 @@ pub enum WriteError {
 	/// The earlier writes may not be durable.
 	#[error("making the writes durable failed")]
 	Flush(#[source] io::Error),
+	/// The source may have any length between its old length and `len`.
+	#[error("setting the length of the source to {len:#x} failed")]
+	SetLen {
+		len: u64,
+		#[source]
+		source: io::Error,
+	},
 }

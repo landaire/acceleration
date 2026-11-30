@@ -82,12 +82,16 @@
 //! # Ok::<(), Error>(())
 //! ```
 
+pub mod access;
+mod bytes;
 pub mod checked;
 pub mod error;
 pub mod file;
 pub mod io;
 pub mod machine;
 
+pub use access::Access;
+pub use bytes::SharedBytes;
 pub use checked::Checked;
 pub use checked::IntegrityError;
 pub use checked::IntegrityPolicy;

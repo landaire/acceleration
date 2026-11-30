@@ -193,6 +193,10 @@ impl WriteAt for Sparse {
 	fn flush(&self) -> io::Result<()> {
 		Ok(())
 	}
+
+	fn set_len(&self, len: u64) -> io::Result<()> {
+		Err(io::Error::new(io::ErrorKind::Unsupported, format!("the sparse image keeps its size, not {len:#x}")))
+	}
 }
 
 #[test]
@@ -496,6 +500,10 @@ impl WriteAt for Failing {
 
 	fn flush(&self) -> io::Result<()> {
 		Ok(())
+	}
+
+	fn set_len(&self, len: u64) -> io::Result<()> {
+		self.inner.set_len(len)
 	}
 }
 

@@ -30,6 +30,9 @@ pub trait WriteAt {
 
 	/// Makes every completed write durable: a power loss after this returns loses none of them.
 	fn flush(&self) -> io::Result<()>;
+
+	/// Truncates the source to `len` bytes or extends it with zero bytes.
+	fn set_len(&self, len: u64) -> io::Result<()>;
 }
 
 /// Async counterpart of [`WriteAt`], with the same sector-aligned failure model.
@@ -37,6 +40,8 @@ pub trait AsyncWriteAt: Send + Sync {
 	fn write_at(&self, offset: u64, data: &[u8]) -> impl Future<Output = io::Result<()>> + Send;
 
 	fn flush(&self) -> impl Future<Output = io::Result<()>> + Send;
+
+	fn set_len(&self, len: u64) -> impl Future<Output = io::Result<()>> + Send;
 }
 
 impl<T> AsyncWriteAt for T
@@ -49,6 +54,10 @@ where
 
 	async fn flush(&self) -> io::Result<()> {
 		WriteAt::flush(self)
+	}
+
+	async fn set_len(&self, len: u64) -> io::Result<()> {
+		WriteAt::set_len(self, len)
 	}
 }
 
@@ -66,16 +75,23 @@ where
 	}
 }
 
-/// A fixed-size in-memory image that can be read and written, such as a test image. Reads
-/// return copies of the bytes.
+/// An in-memory image that can be read and written, such as a test image. Reads return copies
+/// of the bytes. A fixed-size image refuses writes past its end; a growable one extends, zero
+/// filled, as a file does.
 #[derive(Debug, Default)]
 pub struct MemorySource {
 	bytes: Mutex<Vec<u8>>,
+	growable: bool,
 }
 
 impl MemorySource {
 	pub fn new(bytes: Vec<u8>) -> Self {
-		Self { bytes: Mutex::new(bytes) }
+		Self { bytes: Mutex::new(bytes), growable: false }
+	}
+
+	/// An image that starts as `bytes` and grows when written past its end.
+	pub fn growable(bytes: Vec<u8>) -> Self {
+		Self { bytes: Mutex::new(bytes), growable: true }
 	}
 
 	/// An image of `length` zero bytes.
@@ -109,7 +125,7 @@ impl MemorySource {
 
 impl Clone for MemorySource {
 	fn clone(&self) -> Self {
-		Self::new(self.to_vec())
+		Self { bytes: Mutex::new(self.to_vec()), growable: self.growable }
 	}
 }
 
@@ -128,6 +144,9 @@ impl WriteAt for MemorySource {
 		let end = offset.checked_add(data.len() as u64).ok_or_else(|| {
 			io::Error::new(io::ErrorKind::InvalidInput, format!("{:#x} bytes at {offset:#x} end past 2^64", data.len()))
 		})?;
+		if self.growable && bytes.len() < end as usize {
+			bytes.resize(end as usize, 0);
+		}
 		let range = slice_range(bytes.len(), &(offset..end))?;
 		bytes[range].copy_from_slice(data);
 
@@ -136,6 +155,22 @@ impl WriteAt for MemorySource {
 
 	fn flush(&self) -> io::Result<()> {
 		// The bytes have no storage behind them for a write to reach.
+		Ok(())
+	}
+
+	fn set_len(&self, len: u64) -> io::Result<()> {
+		let mut bytes = self.lock();
+		let len = usize::try_from(len).map_err(|_| {
+			io::Error::new(io::ErrorKind::OutOfMemory, format!("{len:#x} bytes cannot be held in memory"))
+		})?;
+		if !self.growable && len != bytes.len() {
+			return Err(io::Error::new(
+				io::ErrorKind::Unsupported,
+				format!("the {:#x}-byte image has a fixed size and cannot become {len:#x} bytes", bytes.len()),
+			));
+		}
+		bytes.resize(len, 0);
+
 		Ok(())
 	}
 }
@@ -165,6 +200,13 @@ impl<S> WriteAt for ReadOnly<S> {
 	fn flush(&self) -> io::Result<()> {
 		// No write ever succeeded, so none waits to become durable.
 		Ok(())
+	}
+
+	fn set_len(&self, len: u64) -> io::Result<()> {
+		Err(io::Error::new(
+			io::ErrorKind::ReadOnlyFilesystem,
+			format!("the source is read-only; its length was not set to {len:#x}"),
+		))
 	}
 }
 
@@ -218,6 +260,10 @@ where
 				WriteAt::flush(source).map_err(WriteError::Flush)?;
 				continue;
 			}
+			Effect::SetLen(len) => {
+				WriteAt::set_len(source, len).map_err(|source| WriteError::SetLen { len, source })?;
+				continue;
+			}
 			Effect::Read(range) => range,
 		};
 		let data = ReadAt::read_at(source, &(), range.clone()).map_err(|error| read_failed(range, error))?;
@@ -243,6 +289,10 @@ where
 			}
 			Effect::Flush => {
 				AsyncWriteAt::flush(source).await.map_err(WriteError::Flush)?;
+				continue;
+			}
+			Effect::SetLen(len) => {
+				AsyncWriteAt::set_len(source, len).await.map_err(|source| WriteError::SetLen { len, source })?;
 				continue;
 			}
 			Effect::Read(range) => range,
@@ -353,6 +403,21 @@ mod tests {
 
 		assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
 		assert_eq!(source.into_inner(), [0; 4]);
+	}
+
+	#[test]
+	fn growable_images_take_any_length() {
+		let growable = MemorySource::growable(vec![1, 2, 3]);
+		let fixed = MemorySource::new(vec![1, 2, 3]);
+
+		WriteAt::set_len(&growable, 5).unwrap();
+		WriteAt::write_at(&growable, 6, &[7]).unwrap();
+		assert_eq!(growable.to_vec(), [1, 2, 3, 0, 0, 0, 7]);
+		WriteAt::set_len(&growable, 2).unwrap();
+		assert_eq!(growable.into_inner(), [1, 2]);
+
+		assert_eq!(WriteAt::set_len(&fixed, 2).unwrap_err().kind(), io::ErrorKind::Unsupported);
+		assert_eq!(fixed.into_inner(), [1, 2, 3]);
 	}
 
 	#[test]

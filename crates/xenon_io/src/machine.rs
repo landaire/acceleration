@@ -50,6 +50,8 @@ pub enum Effect<'a, T> {
 	},
 	/// Make every write so far durable, then step again.
 	Flush,
+	/// Truncate the source to this many bytes or extend it with zero bytes, then step again.
+	SetLen(u64),
 	Done(T),
 }
 
