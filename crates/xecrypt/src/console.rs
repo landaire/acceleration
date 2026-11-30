@@ -15,6 +15,7 @@ use xenon_types::ConsoleId;
 use xenon_types::FixedText;
 
 use crate::error::ConsoleSignatureError;
+use crate::signing::qword_number;
 
 pub const CONSOLE_CERTIFICATE_SIZE: usize = 0x1a8;
 pub const CONSOLE_SIGNATURE_SIZE: usize = 0x228;
@@ -265,6 +266,15 @@ impl ConsoleCertificate {
 		}
 	}
 
+	/// The certificate as stored; the inverse of [`ConsoleCertificate::parse`].
+	pub fn to_bytes(&self) -> [u8; CONSOLE_CERTIFICATE_SIZE] {
+		let mut bytes = [0u8; CONSOLE_CERTIFICATE_SIZE];
+		bytes[..CERTIFICATE_SIGNED_LENGTH].copy_from_slice(&self.signed_bytes());
+		bytes[CERTIFICATE_SIGNED_LENGTH..].copy_from_slice(&self.signature);
+
+		bytes
+	}
+
 	/// The bytes the certificate's own signature covers, as stored.
 	pub fn signed_bytes(&self) -> [u8; CERTIFICATE_SIGNED_LENGTH] {
 		let mut bytes = [0u8; CERTIFICATE_SIGNED_LENGTH];
@@ -287,14 +297,7 @@ impl ConsoleCertificate {
 
 	/// The console's RSA-1024 public key.
 	pub fn public_key(&self) -> Result<RsaPublicKey, ConsoleSignatureError> {
-		// Reversing the order of the words gives the big-endian number.
-		let mut modulus = [0u8; 0x80];
-		let words = self.public_modulus.as_chunks::<8>().0.iter().rev();
-		for (target, source) in modulus.as_chunks_mut::<8>().0.iter_mut().zip(words) {
-			*target = *source;
-		}
-
-		RsaPublicKey::new(BigUint::from_bytes_be(&modulus), BigUint::from(self.public_exponent))
+		RsaPublicKey::new(qword_number(&self.public_modulus), BigUint::from(self.public_exponent))
 			.map_err(|_| ConsoleSignatureError::InvalidPublicKey { exponent: self.public_exponent })
 	}
 }
@@ -316,6 +319,15 @@ impl ConsoleSignature {
 			certificate: ConsoleCertificate::parse(&array(bytes, 0)),
 			signature: array(bytes, CONSOLE_CERTIFICATE_SIZE),
 		}
+	}
+
+	/// The signature as stored; the inverse of [`ConsoleSignature::parse`].
+	pub fn to_bytes(&self) -> [u8; CONSOLE_SIGNATURE_SIZE] {
+		let mut bytes = [0u8; CONSOLE_SIGNATURE_SIZE];
+		bytes[..CONSOLE_CERTIFICATE_SIZE].copy_from_slice(&self.certificate.to_bytes());
+		bytes[CONSOLE_CERTIFICATE_SIZE..].copy_from_slice(&self.signature);
+
+		bytes
 	}
 
 	/// Checks the certificate with its authority key and the signature over `digest` with the

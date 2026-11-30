@@ -9,6 +9,8 @@
 //! - [`console`]: the console certificate and console signature, with verification of the
 //!   signature against the certificate's key (CON packages, the hard disk Josh block)
 //! - [`xex_sig`]: XEX2 header signatures (`XeCryptBnQwBeSig`)
+//! - [`signing`]: private keys that sign XContent headers: [`StrongSigningKey`] for LIVE and
+//!   PIRS, [`ConsoleSigningKey`] for CON
 //! - [`RsaKeyKind`]: Xbox 360 RSA keys (retail + devkit) with verify/sign
 //!   helpers. Signing requires a devkit Executable, PIRS or LIVE key. Public
 //!   keys for devkit Console, Dvdx2 and XMacs and retail XMacs are not
@@ -59,6 +61,7 @@ pub mod console;
 mod error;
 mod keys;
 pub mod keyvault;
+pub mod signing;
 pub mod symmetric;
 pub mod xex_sig;
 
@@ -71,6 +74,9 @@ pub use console::ConsoleSignature;
 pub use console::ConsoleSignatureVerification;
 pub use error::ConsoleSignatureError;
 pub use error::Error;
+pub use signing::ConsoleSigningKey;
+pub use signing::StrongSignatureKind;
+pub use signing::StrongSigningKey;
 
 #[derive(Debug, PartialEq, Eq, Copy, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize))]

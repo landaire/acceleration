@@ -11,6 +11,18 @@ pub enum Error {
 	RsaError(#[from] rsa::Error),
 	#[error("a {length}-byte digest is not a SHA-1 digest")]
 	DigestLength { length: usize },
+	#[error("a strong signing key must be 2048 bits, not {bits}")]
+	StrongKeySize { bits: usize },
+	#[error("an XeCrypt private key of {length} bytes is not the expected {expected}")]
+	PrivateKeyLength { expected: usize, length: usize },
+	#[error("the XeCrypt private key has a {found}-word modulus, not {expected} words")]
+	PrivateKeyWordCount { expected: u32, found: u32 },
+	#[error("the XeCrypt private key's modulus is not the product of its primes")]
+	PrivateKeyModulusMismatch,
+	#[error("the console private key is not the key of the console certificate")]
+	ConsoleKeyMismatch,
+	#[error("the console certificate's key is unusable")]
+	ConsoleCertificateKey(#[from] ConsoleSignatureError),
 }
 
 /// A console signature that does not verify against its certificate's key.

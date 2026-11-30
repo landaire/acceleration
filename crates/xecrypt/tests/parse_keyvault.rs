@@ -1,6 +1,14 @@
 use std::path::PathBuf;
 
+use xecrypt::ConsoleCertificate;
+use xecrypt::ConsoleSignature;
+use xecrypt::ConsoleSigningKey;
+use xecrypt::Error;
+use xecrypt::console::CONSOLE_CERTIFICATE_SIZE;
 use xecrypt::keyvault::KeyVault;
+
+/// The console certificate's offset in a keyvault file: the data starts after a 0x18-byte header.
+const CONSOLE_CERTIFICATE_OFFSET: usize = 0x18 + 0x9b0;
 
 /// Cargo and Buck2 set CARGO_MANIFEST_DIR when they run a test. Buck2 sets it
 /// relative to the project root, where its tests run, so the compile-time
@@ -31,6 +39,26 @@ macro_rules! kv_tests {
 			fn snapshot() {
 				let kv = load_kv($file);
 				insta::assert_toml_snapshot!(kv);
+			}
+
+			#[test]
+			fn certificate_bytes_round_trip() {
+				let data = std::fs::read(fixture_path($file)).unwrap();
+				let stored = &data[CONSOLE_CERTIFICATE_OFFSET..CONSOLE_CERTIFICATE_OFFSET + CONSOLE_CERTIFICATE_SIZE];
+				let certificate = load_kv($file).console_certificate;
+
+				let bytes = certificate.to_bytes();
+				assert_eq!(bytes.as_slice(), stored);
+				assert_eq!(ConsoleCertificate::parse(&bytes), certificate);
+
+				let signature = ConsoleSignature { certificate, signature: [0x5a; 0x80] };
+				assert_eq!(ConsoleSignature::parse(&signature.to_bytes()), signature);
+			}
+
+			#[test]
+			fn scrambled_console_key_is_rejected() {
+				let result = ConsoleSigningKey::from_keyvault(&load_kv($file));
+				assert!(matches!(result, Err(Error::PrivateKeyWordCount { expected: 0x10, .. })), "{result:?}");
 			}
 		}
 	};
