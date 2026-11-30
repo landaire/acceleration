@@ -1,9 +1,14 @@
-//! Hash table blocks: reading their entries, finding the active copy of a table, and following
-//! block chains through the level-0 entries.
+//! Hash table blocks: decoding their entries, finding the active copy of a table, and following
+//! block chains through the level-0 entries. Nothing here reads a source; the machines of
+//! [`crate::read`] and the commit feed tables in.
 
 use std::collections::BTreeMap;
 use std::collections::HashSet;
 
+use sha1::Digest;
+use sha1::Sha1;
+
+use crate::error::HashMismatch;
 use crate::error::HashedBlock;
 use crate::error::StfsError;
 use crate::geometry::Geometry;
@@ -11,10 +16,7 @@ use crate::geometry::HASH_ENTRY_SIZE;
 use crate::geometry::TableCopy;
 use crate::geometry::TableId;
 use crate::geometry::top_level;
-use crate::hashing::StfsHasher;
 use crate::header::StfsVolumeDescriptor;
-use crate::io::ReadAt;
-use crate::io::read_range;
 use crate::types::BLOCK_SIZE;
 use crate::types::BlockNumber;
 use crate::types::DATA_BLOCKS_PER_HASH_TREE_LEVEL;
@@ -35,7 +37,7 @@ const PENDING_SHIFT: u32 = 15;
 
 /// Allocation state of a data block in its level-0 entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BlockState {
+pub enum BlockState {
 	Free,
 	/// Freed by the last transaction of a writeable volume, and free once the next one starts.
 	FreePending,
@@ -63,7 +65,7 @@ impl BlockState {
 		}
 	}
 
-	pub(crate) fn is_free(self) -> bool {
+	pub fn is_free(self) -> bool {
 		matches!(self, Self::Free | Self::FreePending)
 	}
 }
@@ -152,8 +154,9 @@ pub(crate) fn set_entry_info(table: &mut Block, slot: usize, info: u32) {
 	table[offset..offset + 4].copy_from_slice(&info.to_be_bytes());
 }
 
-pub(crate) fn hash_block(block: &[u8]) -> Sha1Digest {
-	StfsHasher::hash_block(block)
+/// The SHA-1 of `block`, as the hash tree records it.
+pub fn hash_block(block: &[u8]) -> Sha1Digest {
+	Sha1Digest(Sha1::digest(block).into())
 }
 
 /// The committed layout of a volume: where its blocks lie and what its descriptor records.
@@ -164,6 +167,16 @@ pub(crate) struct VolumeState {
 }
 
 impl VolumeState {
+	pub(crate) fn new(first_table_address: usize, descriptor: StfsVolumeDescriptor) -> Self {
+		let format = if descriptor.block_separation & StfsVolumeDescriptor::READ_ONLY_FORMAT != 0 {
+			StfsFormat::ReadOnly
+		} else {
+			StfsFormat::ReadWrite
+		};
+
+		Self { geometry: Geometry { format, first_table_address }, descriptor }
+	}
+
 	pub(crate) fn format(&self) -> StfsFormat {
 		self.geometry.format
 	}
@@ -206,6 +219,12 @@ pub(crate) struct TableRead {
 	pub(crate) address: usize,
 	pub(crate) copy: TableCopy,
 	pub(crate) expected: Sha1Digest,
+}
+
+impl TableRead {
+	pub(crate) fn block_range(&self) -> std::ops::Range<u64> {
+		self.address as u64..(self.address + BLOCK_SIZE) as u64
+	}
 }
 
 /// Verified tables of the committed volume, as read.
@@ -273,34 +292,25 @@ impl LoadedTables {
 		self.tables.insert(table, LoadedTable { bytes, copy });
 	}
 
+	pub(crate) fn remove(&mut self, table: TableId) {
+		self.tables.remove(&table);
+	}
+
 	/// Checks the bytes read for `read` against the hash above them and keeps them.
 	pub(crate) fn insert(&mut self, read: TableRead, bytes: &[u8]) -> Result<(), StfsError> {
 		let actual = hash_block(bytes);
 		if actual != read.expected {
-			return Err(StfsError::HashMismatch {
+			return Err(StfsError::HashMismatch(HashMismatch {
 				hashed: HashedBlock::Table { level: read.table.level, index: read.table.index },
 				address: read.address,
 				expected: read.expected,
 				actual,
-			});
+			}));
 		}
 
 		let mut table = Box::new([0u8; BLOCK_SIZE]);
 		table.copy_from_slice(bytes);
 		self.tables.insert(read.table, LoadedTable { bytes: table, copy: read.copy });
-
-		Ok(())
-	}
-
-	/// Reads and verifies `table` and the tables above it from `source`.
-	pub(crate) fn load<S>(&mut self, volume: &VolumeState, source: &S, table: TableId) -> Result<(), StfsError>
-	where
-		S: ReadAt,
-	{
-		while let Some(read) = self.next_read(volume, table) {
-			let bytes = read_range(source, read.address..read.address + BLOCK_SIZE)?;
-			self.insert(read, bytes.as_ref())?;
-		}
 
 		Ok(())
 	}
@@ -388,23 +398,5 @@ pub(crate) fn follow_chain(
 			return Ok(Chain::Needs(TableId::covering(HashTableLevel::First, block)));
 		};
 		block = BlockNumber(entry.next as usize);
-	}
-}
-
-/// Follows `allocation` through `source`, loading the tables it needs.
-pub(crate) fn read_chain<S>(
-	volume: &VolumeState,
-	tables: &mut LoadedTables,
-	source: &S,
-	allocation: Allocation,
-) -> Result<Vec<BlockNumber>, StfsError>
-where
-	S: ReadAt,
-{
-	loop {
-		match follow_chain(volume, tables, allocation)? {
-			Chain::Complete(blocks) => return Ok(blocks),
-			Chain::Needs(table) => tables.load(volume, source, table)?,
-		}
 	}
 }

@@ -28,16 +28,17 @@ pub struct TableId {
 
 impl TableId {
 	/// The table of `level` whose entries cover data block `block`.
-	pub(crate) fn covering(level: HashTableLevel, block: BlockNumber) -> Self {
+	pub fn covering(level: HashTableLevel, block: BlockNumber) -> Self {
 		Self { level, index: block.0 / blocks_per_table(level) }
 	}
 
-	pub(crate) fn first_block(self) -> BlockNumber {
+	/// The first data block the table covers.
+	pub fn first_block(self) -> BlockNumber {
 		BlockNumber(self.index * blocks_per_table(self.level))
 	}
 
 	/// The table one level up, and the slot of this table's entry in it.
-	pub(crate) fn parent(self) -> Option<(TableId, usize)> {
+	pub fn parent(self) -> Option<(TableId, usize)> {
 		let level = *HASH_TABLE_LEVELS.get(self.level as usize + 1)?;
 
 		Some((Self { level, index: self.index / HASHES_PER_HASH_TABLE }, self.index % HASHES_PER_HASH_TABLE))
@@ -46,7 +47,7 @@ impl TableId {
 
 /// One of the two stored copies of a hash table. Read-only volumes store only the first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TableCopy {
+pub enum TableCopy {
 	First,
 	Second,
 }
@@ -145,5 +146,40 @@ pub(crate) fn table_position(format: StfsFormat, level: HashTableLevel, block: u
 		HashTableLevel::Second if block < DATA_BLOCKS_PER_HASH_TREE_LEVEL[2] => step0,
 		HashTableLevel::Second => copies + (block / DATA_BLOCKS_PER_HASH_TREE_LEVEL[2]) * step1,
 		HashTableLevel::Third => step1,
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// Lays out every data block and hash table of a volume with three levels of tables and
+	/// checks that they fill the package without overlapping.
+	#[test]
+	fn data_blocks_and_hash_tables_tile_the_volume() {
+		let total = 2 * DATA_BLOCKS_PER_HASH_TREE_LEVEL[2] + 2 * HASHES_PER_HASH_TABLE + 7;
+		for format in [StfsFormat::ReadOnly, StfsFormat::ReadWrite] {
+			let geometry = Geometry { format, first_table_address: 0 };
+			let mut owners = Vec::new();
+			for block in 0..total {
+				owners.push((geometry.data_block_address(BlockNumber(block)) / BLOCK_SIZE, format!("data {block}")));
+			}
+			for level in HASH_TABLE_LEVELS {
+				for index in 0..table_count(level, total) {
+					let table = TableId { level, index };
+					owners.push((geometry.table_address(table, TableCopy::First) / BLOCK_SIZE, format!("{table:?}")));
+					if format == StfsFormat::ReadWrite {
+						let second = geometry.table_address(table, TableCopy::Second) / BLOCK_SIZE;
+						owners.push((second, format!("{table:?} second copy")));
+					}
+				}
+			}
+
+			owners.sort();
+			for (expected, (position, owner)) in owners.iter().enumerate() {
+				assert_eq!(*position, expected, "{format:?}: {owner} is misplaced");
+			}
+			assert_eq!(owners.len() * BLOCK_SIZE, geometry.volume_len(total), "{format:?}");
+		}
 	}
 }

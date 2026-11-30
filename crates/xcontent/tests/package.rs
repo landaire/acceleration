@@ -17,14 +17,17 @@ use rsa::RsaPrivateKey;
 use sha1::Digest;
 use sha1::Sha1;
 use stfs::BlockNumber;
+use stfs::EntryInfo;
+use stfs::HashEntry;
+use stfs::HashMismatch;
 use stfs::HashTableLevel;
 use stfs::HashedBlock;
+use stfs::ReadOnly;
 use stfs::SliceSource;
 use stfs::StfsError;
+use stfs::StfsFileSystem;
 use stfs::StfsFormat;
-use stfs::StfsPackage;
-use stfs::hashing::HashVerifyContext;
-use stfs::hashing::StfsHasher;
+use stfs::TableId;
 use svod::SingleDataFile;
 use xcontent::CommittedPackage;
 use xcontent::ContentType;
@@ -465,7 +468,7 @@ fn replace(package: &mut Package<Stfs, ReadWrite>, path: &str, contents: &[u8]) 
 }
 
 /// Checks the signature type and key, the content ID, every hash table and allocated data
-/// block, and the hash chains of `blocks` up to the top hash table hash.
+/// block, and the hash chains of `blocks` from the top hash table hash down to their data.
 fn assert_valid(data: &[u8], signature_type: XContentSignatureType, blocks: impl IntoIterator<Item = usize>) {
 	let package = XContentPackage::parse(data).unwrap();
 	assert_eq!(package.header.signature_type, signature_type);
@@ -477,21 +480,37 @@ fn assert_valid(data: &[u8], signature_type: XContentSignatureType, blocks: impl
 	assert_eq!(package.header.content_id.0, sha1(&data[METADATA_START..package.header.data_start_offset()]));
 
 	let source = SliceSource(data);
-	let stfs = StfsPackage::open(&source).unwrap();
-	stfs.verify_hash_tree(&source).unwrap();
+	let volume = StfsFileSystem::open(&source).unwrap();
+	let scan = volume.scan(&source).unwrap();
+	assert_eq!(scan.warnings(), []);
 	Package::open_stfs(&source).unwrap().verify(&source).unwrap();
-	let ctx = HashVerifyContext {
-		format: stfs.format,
-		hash_meta: &stfs.hash_table_meta,
-		stfs_vol: stfs.header.volume_descriptor.stfs_ref(),
-	};
-	let mut hasher = StfsHasher::new();
 	for block in blocks {
-		for report in hasher.verify_data_block(&source, BlockNumber(block), &ctx).unwrap() {
-			assert!(report.is_valid, "block {block}: {report:?}");
-		}
-		let report = hasher.verify_data_block_content(&source, BlockNumber(block), &ctx).unwrap();
-		assert!(report.is_valid, "block {block}: {report:?}");
+		let entry = level0_entry(&volume, &source, BlockNumber(block));
+		let address = volume.data_block_address(BlockNumber(block));
+		assert_eq!(entry.hash, stfs::hash_block(&data[address..address + BLOCK_SIZE]), "block {block}");
+	}
+}
+
+/// The level-0 entry of `block`, found from the top table down through the active copy of
+/// each table, checking each table against the hash above it.
+fn level0_entry(volume: &StfsFileSystem<ReadOnly>, source: &SliceSource<&[u8]>, block: BlockNumber) -> HashEntry {
+	let top = volume.top_table().unwrap();
+	let mut table = volume.read_table(source, top, volume.top_table_copy()).unwrap();
+	assert_eq!(table.hash(), volume.descriptor().top_hash_table_hash);
+	loop {
+		let level = table.table().level;
+		let child = match level {
+			HashTableLevel::First => return table.entry(block.0 % HASHES_PER_TABLE).unwrap(),
+			HashTableLevel::Second => HashTableLevel::First,
+			HashTableLevel::Third => HashTableLevel::Second,
+		};
+		let child = TableId::covering(child, block);
+		let entry = table.entry(child.index % HASHES_PER_TABLE).unwrap();
+		let EntryInfo::Table { active_copy, .. } = entry.info else {
+			panic!("{level:?} entries cover tables");
+		};
+		table = volume.read_table(source, child, active_copy).unwrap();
+		assert_eq!(table.hash(), entry.hash, "{child:?}");
 	}
 }
 
@@ -515,25 +534,14 @@ fn assert_matches(output: &[u8], expected: &Spec) {
 
 fn extract(data: &[u8], path: &str) -> Vec<u8> {
 	let source = SliceSource(data);
-	let stfs = StfsPackage::open(&source).unwrap();
-	let mut contents = Vec::new();
-	stfs.extract_file(&source, &mut contents, stfs.file_table.find(path).unwrap()).unwrap();
-	contents
+	StfsFileSystem::open(&source).unwrap().read_file(&source, path).unwrap()
 }
 
 /// Every file of the package, read with the STFS reader.
 fn all_files(data: &[u8]) -> BTreeMap<String, Vec<u8>> {
 	let source = SliceSource(data);
-	let stfs = StfsPackage::open(&source).unwrap();
-	stfs.file_table
-		.walk_files()
-		.into_iter()
-		.map(|file| {
-			let mut contents = Vec::new();
-			stfs.extract_file(&source, &mut contents, &file.entry).unwrap();
-			(file.path, contents)
-		})
-		.collect()
+	let volume = StfsFileSystem::open(&source).unwrap();
+	volume.files().into_iter().map(|path| (path.clone(), volume.read_file(&source, &path).unwrap())).collect()
 }
 
 #[test]
@@ -553,7 +561,7 @@ fn generated_packages_verify() {
 		assert_eq!(extract(&input, "media/song.bin"), spec.contents("song.bin"));
 
 		let source = SliceSource(input.as_slice());
-		StfsPackage::open(&source).unwrap().verify_hash_tree(&source).unwrap();
+		StfsFileSystem::open(&source).unwrap().verify(&source).unwrap();
 	}
 }
 
@@ -742,7 +750,10 @@ fn verify_finds_corrupt_data() {
 	assert!(
 		matches!(
 			error,
-			XContentError::InvalidStfs(StfsError::HashMismatch { hashed: HashedBlock::Data { block: 5 }, .. })
+			XContentError::InvalidStfs(StfsError::HashMismatch(HashMismatch {
+				hashed: HashedBlock::Data { block: 5 },
+				..
+			}))
 		),
 		"{error:?}"
 	);
@@ -765,10 +776,10 @@ fn commit_refuses_corrupt_tables() {
 	assert!(
 		matches!(
 			error,
-			XContentError::InvalidStfs(StfsError::HashMismatch {
+			XContentError::InvalidStfs(StfsError::HashMismatch(HashMismatch {
 				hashed: HashedBlock::Table { level: HashTableLevel::First, index: 1 },
 				..
-			})
+			}))
 		),
 		"{error:?}"
 	);
@@ -785,8 +796,7 @@ fn fixture(name: &str) -> Vec<u8> {
 fn converts_intact_fixture_packages() {
 	for name in ["con_a.bin", "con_b.bin", "live_large.bin", "live_small_a.bin", "live_small_b.bin"] {
 		let input = fixture(name);
-		let allocated =
-			StfsPackage::open(&SliceSource(input.as_slice())).unwrap().hash_table_meta.allocated_block_count;
+		let allocated = StfsFileSystem::open(&SliceSource(input.as_slice())).unwrap().block_count();
 
 		let output = rebuild(&input, |_| {});
 
@@ -893,7 +903,7 @@ fn builds_new_packages() {
 }
 
 fn format_of(data: &[u8]) -> StfsFormat {
-	StfsPackage::open(&SliceSource(data)).unwrap().format
+	StfsFileSystem::open(&SliceSource(data)).unwrap().format()
 }
 
 /// Opens `input`, applies `edit`, and commits it in place signed by `signer`, in the format
@@ -1016,7 +1026,10 @@ fn relayout_refuses_a_corrupt_file_table() {
 	assert!(
 		matches!(
 			error,
-			XContentError::InvalidStfs(StfsError::HashMismatch { hashed: HashedBlock::Data { block: 0 }, .. })
+			XContentError::InvalidStfs(StfsError::HashMismatch(HashMismatch {
+				hashed: HashedBlock::Data { block: 0 },
+				..
+			}))
 		),
 		"{error:?}"
 	);
@@ -1041,10 +1054,10 @@ fn relayout_checks_precede_the_commit() {
 	assert!(
 		matches!(
 			error,
-			XContentError::InvalidStfs(StfsError::HashMismatch {
+			XContentError::InvalidStfs(StfsError::HashMismatch(HashMismatch {
 				hashed: HashedBlock::Table { level: HashTableLevel::First, index: 2 },
 				..
-			})
+			}))
 		),
 		"{error:?}"
 	);

@@ -5,7 +5,6 @@ use sha1::Digest;
 use sha1::Sha1;
 use std::io::Cursor;
 use std::io::Read;
-use stfs::StfsPackage;
 use svod::Sha1Digest;
 use svod::SvodFlags;
 use svod::SvodVolume;
@@ -311,7 +310,9 @@ impl XContentMetadata {
 
 #[derive(Debug, Serialize)]
 pub enum XboxFilesystem {
-	Stfs(Box<StfsPackage>),
+	/// Open the file system with [`crate::Package::open_stfs`], or with
+	/// [`stfs::StfsFileSystem::open_volume`] at [`XContentHeader::data_start_offset`].
+	Stfs(stfs::StfsVolumeDescriptor),
 	/// Read the file system from the package data files with [`svod::SvodPackage`].
 	Svod(SvodVolume),
 }
@@ -352,9 +353,10 @@ impl XContentPackage {
 
 		let inner_fs = match &header.metadata.volume_descriptor {
 			FileSystem::Stfs(_) => {
-				let reader = xenon_io::SliceSource(input);
-				let package = StfsPackage::open(&reader)?;
-				XboxFilesystem::Stfs(Box::new(package))
+				let descriptor = input[offsets::VOLUME_DESCRIPTOR..][..stfs::StfsVolumeDescriptor::SIZE]
+					.try_into()
+					.expect("the header parse read past the volume descriptor");
+				XboxFilesystem::Stfs(stfs::StfsVolumeDescriptor::parse(descriptor))
 			}
 			FileSystem::Svod(descriptor) => XboxFilesystem::Svod(SvodVolume {
 				flags: SvodFlags(descriptor.flags),

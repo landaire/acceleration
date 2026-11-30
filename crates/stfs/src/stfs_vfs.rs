@@ -23,6 +23,7 @@ use vfs::VfsFileType;
 use vfs::VfsMetadata;
 use vfs::VfsResult;
 use vfs::error::VfsErrorKind;
+use xenon_io::ReadAt;
 use xenon_io::SharedBytes;
 use xenon_io::access::Access;
 use xenon_io::access::ReadOnly;
@@ -31,7 +32,6 @@ use xenon_io::access::ReadWrite;
 use crate::error::StfsError;
 use crate::fs::EntryKind;
 use crate::fs::StfsFileSystem;
-use crate::io::ReadAt;
 
 /// A file system shared between a [`StfsVfs`] and its owner.
 pub type SharedStfsFileSystem<A> = Arc<RwLock<StfsFileSystem<A>>>;

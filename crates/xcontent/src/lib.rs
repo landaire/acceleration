@@ -9,7 +9,7 @@
 //! - `"LIVE"` -- Microsoft-signed (LIVE marketplace content)
 //! - `"PIRS"` -- Microsoft-signed (offline content like patches)
 //!
-//! [`XContentPackage::parse`] reads a package for inspection. [`Package`] reads and writes one:
+//! [`XContentPackage::parse`] parses a package header for inspection. [`Package`] reads and writes one:
 //! it opens [`ReadOnly`](xenon_io::access::ReadOnly), becomes writable with
 //! [`Package::into_writable`], stages file and header changes in memory, and commits them in
 //! place, rehashed and signed by a [`PackageSigner`].
@@ -51,7 +51,9 @@ pub use crate::header::RequiredMetadata;
 pub use crate::package::CommittedPackage;
 pub use crate::package::CommittedVolume;
 pub use crate::package::HeaderCommit;
+pub use crate::package::OpenStfsPackage;
 pub use crate::package::Package;
+pub use crate::package::ReadHeader;
 pub use crate::package::SharedFileSystem;
 pub use crate::package::Stfs;
 pub use crate::package::StfsFormatChoice;

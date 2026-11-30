@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 
+use stfs::HashMismatch;
 use stfs::HashedBlock;
 use stfs::ReadWrite;
 use stfs::SliceSource;
@@ -15,7 +16,6 @@ use stfs::StfsCommitted;
 use stfs::StfsError;
 use stfs::StfsFileSystem;
 use stfs::StfsFormat;
-use stfs::StfsPackage;
 use stfs::StfsVolumeDescriptor;
 use xenon_io::ReadAt;
 use xenon_io::SharedBytes;
@@ -96,33 +96,22 @@ impl WriteAt for Recorder {
 }
 
 /// Commits `volume` to `source`, stores the new descriptor in the header and checks the whole
-/// hash tree with the package reader.
+/// hash tree with a freshly opened reader.
 fn commit(volume: &mut StfsFileSystem<ReadWrite>, source: &Recorder) -> StfsCommitted {
 	let committed = volume.commit(source).unwrap();
 	source.store_descriptor(&committed);
 	let bytes = source.bytes();
-	StfsPackage::open(&SliceSource(bytes.as_slice()))
-		.unwrap()
-		.verify_hash_tree(&SliceSource(bytes.as_slice()))
-		.unwrap();
+	let source = SliceSource(bytes.as_slice());
+	StfsFileSystem::open(&source).unwrap().verify(&source).unwrap();
 
 	committed
 }
 
-/// Every file of the package, read with the package reader.
+/// Every file of the package, read with a freshly opened reader.
 fn contents(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
 	let source = SliceSource(bytes);
-	let package = StfsPackage::open(&source).unwrap();
-	package
-		.file_table
-		.walk_files()
-		.into_iter()
-		.map(|file| {
-			let mut data = Vec::new();
-			package.extract_file(&source, &mut data, &file.entry).unwrap();
-			(file.path, data)
-		})
-		.collect()
+	let volume = StfsFileSystem::open(&source).unwrap();
+	volume.files().into_iter().map(|path| (path.clone(), volume.read_file(&source, &path).unwrap())).collect()
 }
 
 fn pattern(seed: u8, len: usize) -> Vec<u8> {
@@ -162,11 +151,12 @@ fn same_length_replacement_writes_only_its_blocks_and_table() {
 	volume.write_file(&path, SharedBytes::from(replacement.clone())).unwrap();
 	commit(&mut volume, &source);
 
-	let package = StfsPackage::open(&SliceSource(input.as_slice())).unwrap();
-	let entry = &package.file_table.walk_files().into_iter().find(|file| file.path == path).unwrap().entry;
-	let first = package.hash_table_meta.block_to_addr(entry.starting_block_num, package.format).unwrap();
-	let data = first..first + entry.block_count * BLOCK_SIZE;
-	let table = package.hash_table_meta.first_table_address..package.hash_table_meta.first_table_address + BLOCK_SIZE;
+	let source_before = SliceSource(input.as_slice());
+	let package = StfsFileSystem::open(&source_before).unwrap();
+	let blocks = package.file_blocks(&source_before, &path).unwrap();
+	let first = package.data_block_address(blocks[0]);
+	let data = first..first + blocks.len() * BLOCK_SIZE;
+	let table = package.first_table_address()..package.first_table_address() + BLOCK_SIZE;
 	let writes = source.take_writes();
 	assert!(!writes.is_empty());
 	for write in writes {
@@ -236,7 +226,7 @@ fn structural_changes_round_trip() {
 #[test]
 fn moves_keep_data_blocks() {
 	let input = fixture("live_532k.stfs");
-	let before = StfsPackage::open(&SliceSource(input.as_slice())).unwrap();
+	let before = StfsFileSystem::open(&SliceSource(input.as_slice())).unwrap();
 	let source = Recorder::new(input.clone());
 	let mut volume = StfsFileSystem::open(&source).unwrap().into_writable();
 
@@ -244,19 +234,20 @@ fn moves_keep_data_blocks() {
 	commit(&mut volume, &source);
 
 	let bytes = source.bytes();
-	let after = StfsPackage::open(&SliceSource(bytes.as_slice())).unwrap();
-	let old = before.file_table.entries.iter().find(|entry| entry.name == "pack.pak").unwrap();
-	let new = after.file_table.entries.iter().find(|entry| entry.name == "moved.pak").unwrap();
-	assert_eq!(
-		(new.index, new.starting_block_num, new.block_count),
-		(old.index, old.starting_block_num, old.block_count)
-	);
+	let after = StfsFileSystem::open(&SliceSource(bytes.as_slice())).unwrap();
+	let record = |volume: &StfsFileSystem<_>, bytes: &[u8], name: &[u8]| {
+		let records = volume.read_records(&SliceSource(bytes)).unwrap();
+		let named = |(index, record): (usize, Option<stfs::Record>)| Some((index, record.filter(|r| r.name == name)?));
+		let (index, record) = records.into_iter().enumerate().find_map(named).unwrap();
+		(index, record.first_block, record.valid_blocks)
+	};
+	assert_eq!(record(&after, &bytes, b"moved.pak"), record(&before, &input, b"pack.pak"));
 	assert_eq!(contents(&bytes)["de-de/moved.pak"], contents(&input)["pack.pak"]);
 	// The record, the file table block's hash entry, and nothing in the data blocks.
-	let file_table = before.hash_table_meta.block_to_addr(stfs::BlockNumber(0), before.format).unwrap();
+	let file_table = before.data_block_address(before.file_table_blocks()[0]);
+	let first_table = before.first_table_address();
 	for write in source.take_writes() {
-		let in_table = write.start >= before.hash_table_meta.first_table_address
-			&& write.end <= before.hash_table_meta.first_table_address + BLOCK_SIZE;
+		let in_table = write.start >= first_table && write.end <= first_table + BLOCK_SIZE;
 		let in_record = write.start >= file_table && write.end <= file_table + BLOCK_SIZE;
 		assert!(in_table || in_record, "unexpected write {write:#x?}");
 	}
@@ -298,8 +289,8 @@ fn growth_adds_a_table_level() {
 	commit(&mut volume, &source);
 
 	let bytes = source.bytes();
-	let package = StfsPackage::open(&SliceSource(bytes.as_slice())).unwrap();
-	assert_eq!(package.hash_table_meta.top_table.level, stfs::HashTableLevel::Second);
+	let package = StfsFileSystem::open(&SliceSource(bytes.as_slice())).unwrap();
+	assert_eq!(package.top_table().map(|table| table.level), Some(stfs::HashTableLevel::Second));
 	assert_eq!(contents(&bytes), expected);
 }
 
@@ -376,7 +367,10 @@ fn corrupt_tables_are_refused() {
 
 	let error = volume.commit(&source).unwrap_err();
 
-	assert!(matches!(error, StfsError::HashMismatch { hashed: HashedBlock::Table { index: 0, .. }, .. }), "{error:?}");
+	assert!(
+		matches!(error, StfsError::HashMismatch(HashMismatch { hashed: HashedBlock::Table { index: 0, .. }, .. })),
+		"{error:?}"
+	);
 	assert!(source.take_writes().is_empty());
 }
 

@@ -4,15 +4,23 @@
 //! (CON, LIVE, PIRS). It's a hash-tree filesystem where every data block has
 //! a SHA-1 hash stored in a separate hash table, making tampering detectable.
 //!
-//! This crate is sans-IO. Reads go through [`xenon_io::ReadAt`], so any random-access source
-//! works: [`xenon_io::SliceSource`] over a byte slice or memory map, or [`xenon_io::FileSource`].
-//! Changes are written by a [`xenon_io::WriteMachine`] that names each read and write.
+//! This crate is sans-IO. Every read of a package is a [`xenon_io::Machine`] that names the
+//! byte ranges it needs, and every change is written by a [`xenon_io::WriteMachine`] that also
+//! names each write. The caller runs them against any source; methods such as
+//! [`StfsFileSystem::open`] drive them against a [`xenon_io::ReadAt`] source, such as
+//! [`xenon_io::SliceSource`] over a byte slice or memory map, or [`xenon_io::FileSource`].
 //!
 //! [`StfsFileSystem`] is the volume as a file system. It opens [`ReadOnly`]; with
 //! [`ReadWrite`] access, files can be written at any size, created, moved, renamed and removed.
 //! The changes are staged in memory until [`StfsFileSystem::commit`] writes them in place,
 //! touching only the blocks, directory records and hash tables that change. The new volume
 //! descriptor belongs in the XContent header, which the `xcontent` crate writes and signs.
+//! [`StfsFileSystem::open_volume`] opens a volume from its descriptor alone, for a volume
+//! outside an XContent package.
+//!
+//! [`StfsFileSystem::scan`] checks the whole hash tree and reports every mismatched block.
+//! The [`inspect`] module shows a volume as stored: block and table addresses, the entries of
+//! each hash table, and the records of the file table.
 //!
 //! # Example
 //!
@@ -51,14 +59,11 @@
 
 pub mod commit;
 pub mod error;
-pub mod file_table;
 pub mod fs;
 mod geometry;
-pub mod hash;
-pub mod hashing;
 pub mod header;
-pub mod io;
-pub mod package;
+pub mod inspect;
+pub mod read;
 mod record;
 pub mod relayout;
 pub(crate) mod serde_bytes;
@@ -70,27 +75,38 @@ pub mod types;
 
 pub use commit::StfsCommit;
 pub use commit::StfsCommitted;
+pub use error::HashMismatch;
 pub use error::HashedBlock;
 pub use error::StfsError;
-pub use file_table::StfsFileEntry;
-pub use file_table::StfsFileTable;
-pub use file_table::StfsTreeNode;
-pub use file_table::WalkEntry;
 pub use fs::EntryKind;
 pub use fs::EntryMetadata;
 pub use fs::MAX_FILE_SIZE;
 pub use fs::StfsFileSystem;
+pub use geometry::TableCopy;
 pub use geometry::TableId;
-pub use hash::HashTableMeta;
 pub use header::StfsVolumeDescriptor;
 pub use header::SvodVolumeDescriptor;
 pub use header::XContentHeader;
-pub use io::ReadAt;
-pub use io::SliceSource;
-pub use package::StfsPackage;
+pub use inspect::EntryInfo;
+pub use inspect::HashEntry;
+pub use inspect::HashTable;
+pub use read::OpenPackage;
+pub use read::OpenVolume;
+pub use read::ReadChain;
+pub use read::ReadFile;
+pub use read::ReadRecords;
+pub use read::ReadTable;
+pub use read::ScanSummary;
+pub use read::ScanVolume;
 pub use record::EntryIndex;
+pub use record::Parent;
+pub use record::Record;
 pub use record::StfsTimestamp;
 pub use relayout::StfsRelayout;
+pub use table::BlockState;
+pub use table::hash_block;
 pub use types::*;
+pub use xenon_io::ReadAt;
+pub use xenon_io::SliceSource;
 pub use xenon_io::access::ReadOnly;
 pub use xenon_io::access::ReadWrite;

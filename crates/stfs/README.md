@@ -7,10 +7,11 @@ tl;dr
 - Commit the changes in place, touching only the blocks, directory records and hash tables that change.
 - Convert a volume between the read-only and read-write formats, or compact a read-only volume, in place.
 - Browse and edit the volume through one [vfs](https://crates.io/crates/vfs) filesystem.
+- Inspect a damaged volume. A scan reports every block whose hash doesn't match, and you can read each hash table and file table record as stored.
 
 ## Usage
 
-The crate does no I/O of its own. Reads go through [`xenon_io::ReadAt`](../xenon_io), and a commit is a [`xenon_io::WriteMachine`](../xenon_io) that names every read and write. `xenon_io::FileSource` drives both against a file.
+The crate does no I/O of its own. Every read is a [`xenon_io::Machine`](../xenon_io) and a commit is a [`xenon_io::WriteMachine`](../xenon_io), each naming the byte ranges it needs. Methods such as `StfsFileSystem::open` run them against a `xenon_io::ReadAt` source, and `xenon_io::FileSource` drives both against a file. `StfsFileSystem::open_volume` opens a volume from its descriptor, for one that isn't in an XContent package.
 
 ```rust
 use stfs::StfsFileSystem;

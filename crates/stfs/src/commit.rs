@@ -29,6 +29,7 @@ use xenon_io::WriteAt;
 use xenon_io::WriteMachine;
 use xenon_io::access::ReadWrite;
 
+use crate::error::HashMismatch;
 use crate::error::HashedBlock;
 use crate::error::StfsError;
 use crate::fs::Entry;
@@ -862,12 +863,12 @@ impl WriteMachine for StfsCommit {
 			PendingRead::Block { block, address, expected } => {
 				let actual = hash_block(bytes);
 				if actual != expected {
-					return Err(StfsError::HashMismatch {
+					return Err(StfsError::HashMismatch(HashMismatch {
 						hashed: HashedBlock::Data { block: block.0 },
 						address,
 						expected,
 						actual,
-					});
+					}));
 				}
 				let mut data = Box::new([0u8; BLOCK_SIZE]);
 				data.copy_from_slice(bytes);

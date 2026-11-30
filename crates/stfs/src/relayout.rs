@@ -29,6 +29,7 @@ use xenon_io::WriteMachine;
 use xenon_io::access::ReadWrite;
 
 use crate::commit::PendingWrite;
+use crate::error::HashMismatch;
 use crate::error::HashedBlock;
 use crate::error::StfsError;
 use crate::fs::Entry;
@@ -580,12 +581,12 @@ impl WriteMachine for StfsRelayout {
 					let (expected, _) = self.tables.data_entry(block).expect("the tables are loaded first");
 					let actual = hash_block(bytes);
 					if actual != expected {
-						return Err(StfsError::HashMismatch {
+						return Err(StfsError::HashMismatch(HashMismatch {
 							hashed: HashedBlock::Data { block: block.0 },
 							address,
 							expected,
 							actual,
-						});
+						}));
 					}
 					self.file_table_blocks.push(Box::new(bytes.try_into().expect("the length was checked")));
 

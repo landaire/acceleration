@@ -1,7 +1,7 @@
-use std::io;
-
 use thiserror::Error;
 
+use crate::geometry::TableCopy;
+use crate::geometry::TableId;
 use crate::types::HashTableLevel;
 use crate::types::Sha1Digest;
 
@@ -15,6 +15,17 @@ pub enum HashedBlock {
 	Table { level: HashTableLevel, index: usize },
 }
 
+/// A block whose hash differs from the hash the hash tree records for it.
+#[derive(Error, Debug, Clone, Copy, PartialEq, Eq)]
+#[error("{hashed:?} at {address:#X} hashes to {actual:?}, but the hash tree records {expected:?}")]
+pub struct HashMismatch {
+	pub hashed: HashedBlock,
+	/// Offset of the block in the package.
+	pub address: usize,
+	pub expected: Sha1Digest,
+	pub actual: Sha1Digest,
+}
+
 #[derive(Error, Debug)]
 pub enum StfsError {
 	#[error("Invalid STFS package header")]
@@ -23,25 +34,8 @@ pub enum StfsError {
 	Io(#[from] std::io::Error),
 	#[error("Invalid package type")]
 	InvalidPackageType,
-	#[error("Read error at offset {offset:#X}: {message}")]
-	ReadError { offset: usize, message: String },
-	#[error("reading bytes {start:#X}..{end:#X} of the package failed")]
-	Read {
-		start: usize,
-		end: usize,
-		#[source]
-		source: io::Error,
-	},
-	#[error("the source returned {actual:#X} bytes for {start:#X}..{end:#X}")]
-	ShortRead { start: usize, end: usize, actual: usize },
-	#[error("Invalid block reference: block {block:#X} (allocated: {allocated:#X})")]
-	InvalidBlock { block: usize, allocated: usize },
-	#[error("Corrupt file table: {0}")]
-	CorruptFileTable(String),
-	#[error("Source read failed: {0}")]
-	SourceError(Box<dyn std::error::Error + Send + Sync>),
-	#[error("{hashed:?} at {address:#X} hashes to {actual:?}, but the hash tree records {expected:?}")]
-	HashMismatch { hashed: HashedBlock, address: usize, expected: Sha1Digest, actual: Sha1Digest },
+	#[error(transparent)]
+	HashMismatch(#[from] HashMismatch),
 	#[error("the block chain starting at block {first:#X} runs past {expected} blocks or loops")]
 	CorruptChain { first: usize, expected: usize },
 	#[error("block {block:#X} links to block {next:#X}, which is not allocated")]
@@ -56,6 +50,10 @@ pub enum StfsError {
 	NotADirectory { path: String },
 	#[error("{path} is a directory")]
 	IsADirectory { path: String },
+	#[error("{path} has staged contents and no committed blocks")]
+	Staged { path: String },
+	#[error("the volume has no {copy:?} copy of {table:?}")]
+	NoSuchTable { table: TableId, copy: TableCopy },
 	#[error("the directory {path} is not empty")]
 	DirectoryNotEmpty { path: String },
 	#[error("{path} names the root directory, which cannot be changed")]

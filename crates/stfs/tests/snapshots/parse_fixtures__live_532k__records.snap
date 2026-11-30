@@ -1,0 +1,251 @@
+---
+source: crates/stfs/tests/parse_fixtures.rs
+expression: records_snapshot(& fixture)
+---
+[[records]]
+index = 0
+name = 'de-de'
+directory = true
+contiguous = true
+valid_blocks = 0
+allocation_blocks = 0
+first_block = 0
+size = 0
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 1
+name = 'es-es'
+directory = true
+contiguous = true
+valid_blocks = 0
+allocation_blocks = 0
+first_block = 0
+size = 0
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 2
+name = 'fr-fr'
+directory = true
+contiguous = true
+valid_blocks = 0
+allocation_blocks = 0
+first_block = 0
+size = 0
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 3
+name = 'it-it'
+directory = true
+contiguous = true
+valid_blocks = 0
+allocation_blocks = 0
+first_block = 0
+size = 0
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 4
+name = 'ja-jp'
+directory = true
+contiguous = true
+valid_blocks = 0
+allocation_blocks = 0
+first_block = 0
+size = 0
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 5
+name = 'ko-kr'
+directory = true
+contiguous = true
+valid_blocks = 0
+allocation_blocks = 0
+first_block = 0
+size = 0
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 6
+name = 'marketplace.png'
+directory = false
+contiguous = true
+valid_blocks = 15
+allocation_blocks = 15
+first_block = 1
+size = 57517
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 7
+name = 'pack.pak'
+directory = false
+contiguous = true
+valid_blocks = 91
+allocation_blocks = 91
+first_block = 16
+size = 369777
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 8
+name = 'pack2.xus'
+directory = false
+contiguous = true
+valid_blocks = 1
+allocation_blocks = 1
+first_block = 107
+size = 712
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 9
+name = 'pt-pt'
+directory = true
+contiguous = true
+valid_blocks = 0
+allocation_blocks = 0
+first_block = 0
+size = 0
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 10
+name = 'title.png'
+directory = false
+contiguous = true
+valid_blocks = 2
+allocation_blocks = 2
+first_block = 108
+size = 7401
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 11
+name = 'zh-cht'
+directory = true
+contiguous = true
+valid_blocks = 0
+allocation_blocks = 0
+first_block = 0
+size = 0
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 12
+name = 'pack2.xus'
+directory = false
+contiguous = true
+valid_blocks = 1
+allocation_blocks = 1
+first_block = 110
+parent = 0
+size = 760
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 13
+name = 'pack2.xus'
+directory = false
+contiguous = true
+valid_blocks = 1
+allocation_blocks = 1
+first_block = 111
+parent = 1
+size = 736
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 14
+name = 'pack2.xus'
+directory = false
+contiguous = true
+valid_blocks = 1
+allocation_blocks = 1
+first_block = 112
+parent = 2
+size = 822
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 15
+name = 'pack2.xus'
+directory = false
+contiguous = true
+valid_blocks = 1
+allocation_blocks = 1
+first_block = 113
+parent = 3
+size = 858
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 16
+name = 'pack2.xus'
+directory = false
+contiguous = true
+valid_blocks = 1
+allocation_blocks = 1
+first_block = 114
+parent = 4
+size = 542
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 17
+name = 'pack2.xus'
+directory = false
+contiguous = true
+valid_blocks = 1
+allocation_blocks = 1
+first_block = 115
+parent = 5
+size = 516
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 18
+name = 'pack2.xus'
+directory = false
+contiguous = true
+valid_blocks = 1
+allocation_blocks = 1
+first_block = 116
+parent = 9
+size = 848
+created = 762249248
+modified = 762249248
+
+[[records]]
+index = 19
+name = 'pack2.xus'
+directory = false
+contiguous = true
+valid_blocks = 1
+allocation_blocks = 1
+first_block = 117
+parent = 11
+size = 466
+created = 762249248
+modified = 762249248

@@ -75,19 +75,21 @@ impl StfsTimestamp {
 
 /// One record of the file table.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Record {
-	pub(crate) name: Vec<u8>,
-	pub(crate) directory: bool,
-	pub(crate) contiguous: bool,
+pub struct Record {
+	/// The name as stored, at most 0x28 bytes.
+	pub name: Vec<u8>,
+	pub directory: bool,
+	/// The file's blocks are consecutive, so its chain needs no level-0 entries to follow.
+	pub contiguous: bool,
 	/// Blocks holding the file's data.
-	pub(crate) valid_blocks: u32,
+	pub valid_blocks: u32,
 	/// Blocks in the file's chain.
-	pub(crate) allocation_blocks: u32,
-	pub(crate) first_block: BlockNumber,
-	pub(crate) parent: Parent,
-	pub(crate) size: u32,
-	pub(crate) created: StfsTimestamp,
-	pub(crate) modified: StfsTimestamp,
+	pub allocation_blocks: u32,
+	pub first_block: BlockNumber,
+	pub parent: Parent,
+	pub size: u32,
+	pub created: StfsTimestamp,
+	pub modified: StfsTimestamp,
 }
 
 impl Record {

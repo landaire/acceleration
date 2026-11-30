@@ -111,6 +111,12 @@ Each 0x18-byte hash entry:
 | 0x14 | 0x01 | Status byte (bit 6 = active index for child table) |
 | 0x15 | 0x03 | Next block number (24-bit big-endian, used for block chain traversal in file tables) |
 
+## Reading
+
+`stfs::StfsFileSystem` reads through sans-io `xenon_io::Machine`s in `stfs::read`. Opening a volume follows the file table's chain from the top table down and reads its records. Reading a file follows its chain and reads each run of physically consecutive blocks at once. Both check every table they read against the hash above it and stop at the first mismatch.
+
+`ScanVolume` checks the whole volume without stopping: each level-0 table after the tables above it, then its data blocks in one read. Each mismatch is returned as a warning. A mismatched table is still used, through its stored entries, as the console would read it. `StfsFileSystem::verify` is a scan that fails on the first mismatch. `ReadTable` and `ReadRecords` read a hash table copy and the file table records as stored, unchecked.
+
 ## Writing
 
 `stfs::StfsFileSystem` opens a volume read-only. With `ReadWrite` access it stages changes in memory: files of any length are written, created, moved, renamed and removed, and directories created and removed. A commit is a sans-io `xenon_io::WriteMachine` that writes them in place and returns the new volume descriptor, which the caller stores in the package header.

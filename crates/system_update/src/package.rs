@@ -1,8 +1,9 @@
 use rootcause::IntoReport;
 use rootcause::Report;
+use stfs::EntryKind;
+use stfs::ReadOnly;
 use stfs::SliceSource;
-use stfs::StfsFileEntry;
-use stfs::StfsPackage;
+use stfs::StfsFileSystem;
 use xcontent::ContentType;
 use xcontent::InstallerType;
 use xcontent::XContentHeader;
@@ -18,22 +19,23 @@ use crate::error::SystemUpdateError;
 pub struct UpdatePackage<'a> {
 	data: &'a [u8],
 	header: XContentHeader,
-	filesystem: StfsPackage,
+	filesystem: StfsFileSystem<ReadOnly>,
 }
 
 /// A file in the root of an update package.
 #[derive(Debug, Clone)]
 pub struct PackageFile {
-	entry: StfsFileEntry,
+	name: String,
+	size: usize,
 }
 
 impl PackageFile {
 	pub fn name(&self) -> &str {
-		&self.entry.name
+		&self.name
 	}
 
 	pub fn size(&self) -> usize {
-		self.entry.file_size
+		self.size
 	}
 
 	/// The name the update installs the file under on the system flash
@@ -71,11 +73,14 @@ impl<'a> UpdatePackage<'a> {
 			.into_report());
 		}
 
-		let XboxFilesystem::Stfs(filesystem) = package.inner_file_system else {
+		let XboxFilesystem::Stfs(descriptor) = package.inner_file_system else {
 			return Err(SystemUpdateError::NotStfs.into_report());
 		};
+		let filesystem =
+			StfsFileSystem::open_volume(&SliceSource(data), package.header.data_start_offset(), descriptor)
+				.map_err(|source| SystemUpdateError::Package(source.into()).into_report())?;
 
-		Ok(Self { data, header: package.header, filesystem: *filesystem })
+		Ok(Self { data, header: package.header, filesystem })
 	}
 
 	pub fn header(&self) -> &XContentHeader {
@@ -84,12 +89,11 @@ impl<'a> UpdatePackage<'a> {
 
 	/// The files in the package root, in file table order.
 	pub fn files(&self) -> impl Iterator<Item = PackageFile> {
-		self.filesystem
-			.file_table
-			.walk_files()
-			.into_iter()
-			.filter(|walk| !walk.path.contains('/'))
-			.map(|walk| PackageFile { entry: walk.entry })
+		let names = self.filesystem.read_dir("").expect("the root is a directory");
+		names.into_iter().filter_map(|name| {
+			let metadata = self.filesystem.metadata(&name).expect("a listed entry exists");
+			(metadata.kind == EntryKind::File).then_some(PackageFile { name, size: metadata.len as usize })
+		})
 	}
 
 	pub fn file(&self, name: &str) -> Option<PackageFile> {
@@ -99,11 +103,8 @@ impl<'a> UpdatePackage<'a> {
 	/// Copy a file out of the package. STFS interleaves hash tables with the
 	/// data, so the contents are not one slice of the package.
 	pub fn read(&self, file: &PackageFile) -> Result<Vec<u8>, Report<SystemUpdateError>> {
-		let mut contents = Vec::with_capacity(file.size());
 		self.filesystem
-			.extract_file(&SliceSource(self.data), &mut contents, &file.entry)
-			.map_err(|source| SystemUpdateError::PackageFile { name: file.name().to_string(), source }.into_report())?;
-
-		Ok(contents)
+			.read_file(&SliceSource(self.data), file.name())
+			.map_err(|source| SystemUpdateError::PackageFile { name: file.name().to_string(), source }.into_report())
 	}
 }

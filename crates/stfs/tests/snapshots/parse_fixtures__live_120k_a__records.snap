@@ -1,0 +1,27 @@
+---
+source: crates/stfs/tests/parse_fixtures.rs
+expression: records_snapshot(& fixture)
+---
+[[records]]
+index = 0
+name = 'asset_V2.bin'
+directory = false
+contiguous = true
+valid_blocks = 10
+allocation_blocks = 10
+first_block = 1
+size = 39272
+created = 1081053996
+modified = 1066883143
+
+[[records]]
+index = 1
+name = 'icon.png'
+directory = false
+contiguous = true
+valid_blocks = 7
+allocation_blocks = 7
+first_block = 11
+size = 26848
+created = 1081053996
+modified = 1066883144

@@ -13,32 +13,18 @@ use xenon_io::access::Access;
 use xenon_io::access::ReadOnly;
 use xenon_io::access::ReadWrite;
 
-use crate::error::HashedBlock;
 use crate::error::StfsError;
 use crate::geometry::Geometry;
-use crate::geometry::TableId;
-use crate::geometry::table_count;
-use crate::header::FileSystem;
 use crate::header::StfsVolumeDescriptor;
-use crate::header::XContentHeader;
-use crate::io::ReadAt;
-use crate::io::read_range;
 use crate::record::EntryIndex;
 use crate::record::NAME_SIZE;
 use crate::record::Parent;
-use crate::record::RECORD_SIZE;
-use crate::record::RECORDS_PER_BLOCK;
 use crate::record::Record;
 use crate::record::StfsTimestamp;
 use crate::table::Allocation;
 use crate::table::LoadedTables;
 use crate::table::VolumeState;
-use crate::table::hash_block;
-use crate::table::read_chain;
-use crate::types::BLOCK_SIZE;
 use crate::types::BlockNumber;
-use crate::types::HASHES_PER_HASH_TABLE;
-use crate::types::HashTableLevel;
 use crate::types::StfsFormat;
 
 /// The largest file the console's STFS driver allocates.
@@ -116,7 +102,7 @@ impl StoredFile {
 }
 
 impl Entry {
-	fn from_record(record: Record) -> Self {
+	pub(crate) fn from_record(record: Record) -> Self {
 		let node = if record.directory {
 			Node::Directory
 		} else {
@@ -185,77 +171,31 @@ pub struct EntryMetadata {
 }
 
 impl StfsFileSystem<ReadOnly> {
-	/// Opens the volume of the XContent package `source`.
-	pub fn open<S>(source: &S) -> Result<Self, StfsError>
-	where
-		S: ReadAt,
-	{
-		const HEADER_READ: usize = 0x9800;
-
-		let header = XContentHeader::parse(read_range(source, 0..HEADER_READ)?.as_ref())?;
-		let FileSystem::STFS(descriptor) = header.volume_descriptor else {
-			return Err(StfsError::InvalidPackageType);
-		};
-		let first_table_address = (header.header_size as usize).next_multiple_of(BLOCK_SIZE);
-
-		Self::open_volume(source, first_table_address, descriptor)
-	}
-
-	/// Opens the volume that `descriptor` describes, whose first hash table is at
-	/// `first_table_address` of `source`.
-	pub fn open_volume<S>(
-		source: &S,
-		first_table_address: usize,
-		descriptor: StfsVolumeDescriptor,
-	) -> Result<Self, StfsError>
-	where
-		S: ReadAt,
-	{
-		let format = if descriptor.block_separation & StfsVolumeDescriptor::READ_ONLY_FORMAT != 0 {
-			StfsFormat::ReadOnly
-		} else {
-			StfsFormat::ReadWrite
-		};
-		let volume = VolumeState { geometry: Geometry { format, first_table_address }, descriptor };
-
-		let mut tables = LoadedTables::default();
-		let allocation = Allocation {
-			first_block: volume.descriptor.file_table_block_num,
-			blocks: usize::from(volume.descriptor.file_table_block_count),
-			contiguous: false,
-		};
-		let file_table = read_chain(&volume, &mut tables, source, allocation)?;
-
-		// A reserved last block holds no records the console reads, only stale bytes.
-		let overallocated = volume.descriptor.block_separation & StfsVolumeDescriptor::DIRECTORY_OVERALLOCATED != 0;
-		let record_blocks = if overallocated { file_table.len().saturating_sub(1) } else { file_table.len() };
-		let mut entries = Vec::with_capacity(record_blocks * RECORDS_PER_BLOCK);
-		for block in &file_table[..record_blocks] {
-			let address = volume.geometry.data_block_address(*block);
-			let bytes = read_range(source, address..address + BLOCK_SIZE)?;
-			for record in bytes.as_ref().as_chunks::<RECORD_SIZE>().0 {
-				entries.push(Record::decode(record).map(Entry::from_record));
-			}
-		}
-
-		Ok(Self {
-			volume,
-			file_table,
-			base: entries.clone(),
-			entries,
-			released: Vec::new(),
-			time_stamp: None,
-			tables: Mutex::new(tables),
-			access: PhantomData,
-		})
-	}
-
 	pub fn into_writable(self) -> StfsFileSystem<ReadWrite> {
 		self.with_access()
 	}
 }
 
 impl<A: Access> StfsFileSystem<A> {
+	/// The volume `volume`, whose file table lies in `file_table` and holds `records`.
+	pub(crate) fn from_parts(
+		volume: VolumeState,
+		tables: LoadedTables,
+		file_table: Vec<BlockNumber>,
+		records: Vec<Option<Entry>>,
+	) -> Self {
+		Self {
+			volume,
+			file_table,
+			base: records.clone(),
+			entries: records,
+			released: Vec::new(),
+			time_stamp: None,
+			tables: Mutex::new(tables),
+			access: PhantomData,
+		}
+	}
+
 	fn with_access<B: Access>(self) -> StfsFileSystem<B> {
 		StfsFileSystem {
 			volume: self.volume,
@@ -351,77 +291,13 @@ impl<A: Access> StfsFileSystem<A> {
 		files
 	}
 
-	/// The contents of the file at `path`: the staged contents, or the committed data read from
-	/// `source`.
-	pub fn read_file<S>(&self, source: &S, path: &str) -> Result<Vec<u8>, StfsError>
-	where
-		S: ReadAt,
-	{
+	/// The file at `path`.
+	pub(crate) fn file(&self, path: &str) -> Result<EntryIndex, StfsError> {
 		let Target::Entry(index) = self.resolve(path)? else {
 			return Err(StfsError::IsADirectory { path: path.to_owned() });
 		};
 
-		let Node::File { size, data } = &self.entry(index).node else {
-			return Err(StfsError::IsADirectory { path: path.to_owned() });
-		};
-		let stored = match data {
-			FileData::Staged { contents, .. } => return Ok(contents.to_vec()),
-			FileData::Stored(stored) => *stored,
-		};
-
-		let size = *size as usize;
-		let blocks = {
-			let mut tables = self.tables.lock().unwrap_or_else(PoisonError::into_inner);
-			let mut allocation = stored.allocation();
-			allocation.blocks = size.div_ceil(BLOCK_SIZE).min(allocation.blocks);
-			read_chain(&self.volume, &mut tables, source, allocation)?
-		};
-
-		let mut contents = Vec::with_capacity(size);
-		for block in blocks {
-			let address = self.volume.geometry.data_block_address(block);
-			let len = BLOCK_SIZE.min(size - contents.len());
-			contents.extend_from_slice(read_range(source, address..address + len)?.as_ref());
-		}
-		if contents.len() != size {
-			return Err(StfsError::CorruptChain { first: stored.first_block.0, expected: size.div_ceil(BLOCK_SIZE) });
-		}
-
-		Ok(contents)
-	}
-
-	/// Checks every hash table of the committed volume against the hash above it and every
-	/// allocated data block against its level-0 entry. Reads the whole volume, one table and
-	/// one block at a time.
-	pub fn verify<S>(&self, source: &S) -> Result<(), StfsError>
-	where
-		S: ReadAt,
-	{
-		let total = self.volume.total_blocks();
-		let mut tables = LoadedTables::default();
-		for index in 0..table_count(HashTableLevel::First, total) {
-			let table = TableId { level: HashTableLevel::First, index };
-			tables.load(&self.volume, source, table)?;
-			let first = table.first_block().0;
-			for block in (first..total.min(first + HASHES_PER_HASH_TABLE)).map(BlockNumber) {
-				let (expected, entry) = tables.data_entry(block).expect("the table is loaded");
-				if entry.state.is_free() {
-					continue;
-				}
-				let address = self.volume.geometry.data_block_address(block);
-				let actual = hash_block(read_range(source, address..address + BLOCK_SIZE)?.as_ref());
-				if actual != expected {
-					return Err(StfsError::HashMismatch {
-						hashed: HashedBlock::Data { block: block.0 },
-						address,
-						expected,
-						actual,
-					});
-				}
-			}
-		}
-
-		Ok(())
+		Ok(index)
 	}
 
 	pub(crate) fn entry(&self, index: EntryIndex) -> &Entry {
@@ -478,16 +354,7 @@ impl StfsFileSystem<ReadWrite> {
 			descriptor: StfsVolumeDescriptor::empty(format),
 		};
 
-		Self {
-			volume,
-			file_table: Vec::new(),
-			base: Vec::new(),
-			entries: Vec::new(),
-			released: Vec::new(),
-			time_stamp: None,
-			tables: Mutex::new(LoadedTables::default()),
-			access: PhantomData,
-		}
+		Self::from_parts(volume, LoadedTables::default(), Vec::new(), Vec::new())
 	}
 
 	/// Stamps entries created or changed from now on with `time`. Without a time stamp, new

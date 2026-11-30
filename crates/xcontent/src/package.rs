@@ -24,6 +24,7 @@ use std::sync::RwLock;
 use std::sync::RwLockReadGuard;
 use std::sync::RwLockWriteGuard;
 
+use stfs::OpenVolume;
 use stfs::StfsCommit;
 use stfs::StfsCommitted;
 use stfs::StfsFileSystem;
@@ -39,8 +40,11 @@ use svod::SvodLayout;
 use svod::SvodVolume;
 use svod::svod_vfs::SvodVfs;
 use xecrypt::XContentSignatureType;
+use xenon_io::AsyncReadAt;
 use xenon_io::Effect;
+use xenon_io::Machine;
 use xenon_io::ReadAt;
+use xenon_io::Step;
 use xenon_io::WriteAt;
 use xenon_io::WriteMachine;
 use xenon_io::access::Access;
@@ -205,16 +209,14 @@ impl Package<Stfs, ReadOnly> {
 	where
 		S: ReadAt,
 	{
-		let header = read_header(source)?;
-		let parsed = header.header()?;
-		let descriptor = match parsed.metadata.volume_kind {
-			FileSystemKind::Stfs => descriptor_bytes(&header),
-			found => return Err(XContentError::WrongVolume { expected: FileSystemKind::Stfs, found }),
-		};
-		let filesystem =
-			StfsFileSystem::open_volume(source, header.data_start_offset(), StfsVolumeDescriptor::parse(&descriptor))?;
+		xenon_io::drive(OpenStfsPackage::new(), source)
+	}
 
-		Ok(Self::from_parts(header.clone(), Some(header), filesystem))
+	pub async fn open_stfs_async<S>(source: &S) -> Result<Self, XContentError>
+	where
+		S: AsyncReadAt,
+	{
+		xenon_io::drive_async(OpenStfsPackage::new(), source).await
 	}
 
 	pub fn into_writable(self) -> Package<Stfs, ReadWrite> {
@@ -358,7 +360,7 @@ impl Package<Svod, ReadOnly> {
 		H: ReadAt,
 		D: ReadAt<DataFileIndex>,
 	{
-		let image = read_header(header)?;
+		let image = xenon_io::drive(ReadHeader::new(), header)?;
 		let parsed = image.header()?;
 		let FileSystem::Svod(descriptor) = &parsed.metadata.volume_descriptor else {
 			return Err(XContentError::WrongVolume {
@@ -615,6 +617,132 @@ impl WriteMachine for HeaderCommit {
 	}
 }
 
+/// Reads the page-aligned header at the start of a package: its size, then the header up to
+/// the end of its last page.
+#[derive(Debug)]
+pub struct ReadHeader {
+	/// The end of the header's last page, once its size is read.
+	end: Option<u64>,
+	image: Option<HeaderImage>,
+	requested: Option<std::ops::Range<u64>>,
+}
+
+impl ReadHeader {
+	pub fn new() -> Self {
+		Self { end: None, image: None, requested: None }
+	}
+}
+
+impl Default for ReadHeader {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
+impl Machine for ReadHeader {
+	type Output = HeaderImage;
+	type Error = XContentError;
+
+	fn step(&mut self) -> Result<Step<HeaderImage>, XContentError> {
+		assert!(self.requested.is_none(), "ReadHeader stepped before the requested read was fed");
+
+		if let Some(image) = self.image.take() {
+			return Ok(Step::Done(image));
+		}
+
+		let range = match self.end {
+			None => offsets::HEADER_SIZE as u64..offsets::METADATA as u64,
+			Some(end) => 0..end,
+		};
+		self.requested = Some(range.clone());
+
+		Ok(Step::Read(range))
+	}
+
+	fn feed(&mut self, bytes: &[u8]) -> Result<(), XContentError> {
+		const PAGE_SIZE: u64 = 0x1000;
+
+		let range = self.requested.take().expect("ReadHeader fed without a requested read");
+		xenon_io::expect_len(&range, bytes)?;
+		match self.end {
+			None => {
+				let header_size = u32::from_be_bytes(bytes.try_into().expect("the length was checked"));
+				self.end = Some(u64::from(header_size).next_multiple_of(PAGE_SIZE));
+			}
+			Some(_) => self.image = Some(HeaderImage::parse(bytes)?),
+		}
+
+		Ok(())
+	}
+}
+
+/// Opens an STFS package: reads its header, then opens its volume with an [`OpenVolume`].
+#[derive(Debug)]
+pub struct OpenStfsPackage {
+	state: OpenStfsState,
+}
+
+#[derive(Debug)]
+enum OpenStfsState {
+	Header(ReadHeader),
+	Volume { header: HeaderImage, volume: OpenVolume },
+}
+
+impl OpenStfsPackage {
+	pub fn new() -> Self {
+		Self { state: OpenStfsState::Header(ReadHeader::new()) }
+	}
+}
+
+impl Default for OpenStfsPackage {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
+impl Machine for OpenStfsPackage {
+	type Output = Package<Stfs, ReadOnly>;
+	type Error = XContentError;
+
+	fn step(&mut self) -> Result<Step<Self::Output>, XContentError> {
+		match &mut self.state {
+			OpenStfsState::Header(reader) => {
+				let header = match reader.step()? {
+					Step::Read(range) => return Ok(Step::Read(range)),
+					Step::Done(header) => header,
+				};
+				let parsed = header.header()?;
+				if parsed.metadata.volume_kind != FileSystemKind::Stfs {
+					return Err(XContentError::WrongVolume {
+						expected: FileSystemKind::Stfs,
+						found: parsed.metadata.volume_kind,
+					});
+				}
+				let descriptor = StfsVolumeDescriptor::parse(&descriptor_bytes(&header));
+				let volume = OpenVolume::new(header.data_start_offset(), descriptor);
+				self.state = OpenStfsState::Volume { header, volume };
+
+				self.step()
+			}
+			OpenStfsState::Volume { header, volume } => {
+				let filesystem = match volume.step()? {
+					Step::Read(range) => return Ok(Step::Read(range)),
+					Step::Done(filesystem) => filesystem,
+				};
+
+				Ok(Step::Done(Package::from_parts(header.clone(), Some(header.clone()), filesystem)))
+			}
+		}
+	}
+
+	fn feed(&mut self, bytes: &[u8]) -> Result<(), XContentError> {
+		match &mut self.state {
+			OpenStfsState::Header(reader) => reader.feed(bytes),
+			OpenStfsState::Volume { volume, .. } => Ok(volume.feed(bytes)?),
+		}
+	}
+}
+
 /// An effect of a volume machine, which never finishes while it is forwarded.
 fn forward<T, U>(effect: Effect<'_, T>) -> Effect<'_, U> {
 	match effect {
@@ -624,31 +752,6 @@ fn forward<T, U>(effect: Effect<'_, T>) -> Effect<'_, U> {
 		Effect::SetLen(len) => Effect::SetLen(len),
 		Effect::Done(_) => unreachable!("a finished volume machine is not stepped"),
 	}
-}
-
-/// The page-aligned header at the start of `source`.
-fn read_header<S>(source: &S) -> Result<HeaderImage, XContentError>
-where
-	S: ReadAt,
-{
-	const PAGE_SIZE: u64 = 0x1000;
-
-	let size = read(source, offsets::HEADER_SIZE as u64..offsets::METADATA as u64)?;
-	let header_size = u32::from_be_bytes(size.as_slice().try_into().expect("four bytes"));
-	let end = u64::from(header_size).next_multiple_of(PAGE_SIZE);
-
-	HeaderImage::parse(&read(source, 0..end)?)
-}
-
-fn read<S>(source: &S, range: std::ops::Range<u64>) -> Result<Vec<u8>, XContentError>
-where
-	S: ReadAt,
-{
-	let bytes = ReadAt::read_at(source, &(), range.clone())
-		.map_err(|error| xenon_io::ReadError { range: range.clone(), kind: xenon_io::ReadErrorKind::Io(error) })?;
-	xenon_io::expect_len(&range, bytes.as_ref())?;
-
-	Ok(bytes.as_ref().to_vec())
 }
 
 fn descriptor_bytes(header: &HeaderImage) -> [u8; StfsVolumeDescriptor::SIZE] {
