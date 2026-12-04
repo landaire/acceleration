@@ -214,6 +214,22 @@ fn rebuilds_the_patched_headers_and_image() {
 }
 
 #[test]
+fn patched_module_becomes_a_standalone_xex() {
+	let fixture = Fixture::new();
+	let patch = create_delta_patch(&fixture.base, &fixture.target).unwrap();
+
+	for compression in [TargetCompression::Uncompressed, TargetCompression::Normal] {
+		let patched = apply_delta_patch(&fixture.base, &patch, FILE_HEADER_LIMIT).unwrap();
+		let merged = patched.into_xex(compression).unwrap();
+
+		let xex = Xex2::parse(&merged).unwrap();
+		assert_eq!(xex2::hashes::verify_headers(&merged, &xex).unwrap(), xex2::writer::TargetMachine::Devkit);
+		assert!(!xex.header.module_flags.intersects(xex2::opt::ModuleFlags::PATCH));
+		assert_eq!(xex.extract_basefile(&merged).unwrap(), target_image());
+	}
+}
+
+#[test]
 fn generated_patch_reconstructs_target() {
 	let fixture = Fixture::new();
 	let patch = create_delta_patch(&fixture.base, &fixture.target).unwrap();

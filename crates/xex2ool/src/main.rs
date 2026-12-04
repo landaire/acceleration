@@ -105,6 +105,10 @@ struct LimitArgs {
 	/// Zero the media ID
 	#[arg(short = 'z', long)]
 	zero_media_id: bool,
+
+	/// Remove the revocation check (clears image flag REVOCATION_SALT)
+	#[arg(long)]
+	revocation_check: bool,
 }
 
 impl From<&LimitArgs> for xex2::writer::RemoveLimits {
@@ -123,6 +127,7 @@ impl From<&LimitArgs> for xex2::writer::RemoveLimits {
 			signed_keyvault_only: args.signed_kv_only,
 			library_versions: args.lib_versions,
 			zero_media_id: args.zero_media_id,
+			revocation_check: args.revocation_check,
 		}
 	}
 }

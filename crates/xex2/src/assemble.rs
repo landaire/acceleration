@@ -177,8 +177,7 @@ pub fn rebuild_with_compression(
 	out[ii_start + 0x5C..ii_start + 0x70].copy_from_slice(&*header_hash);
 
 	let image_info_bytes = &out[ii_start..ii_start + 0x74];
-	let digest = xecrypt::symmetric::xe_crypt_rot_sum_sha(image_info_bytes, &[]);
-	let sig = xecrypt::xex_sig::sign_devkit(&digest).map_err(|_| Xex2Error::SigningFailed.into_report())?;
+	let sig = hashes::sign_image_info(image_info_bytes)?;
 	out[layout.security_offset + 0x08..layout.security_offset + 0x108].copy_from_slice(&sig);
 
 	Ok(out)
@@ -392,7 +391,8 @@ mod tests {
 			.find(|offset| {
 				BigEndian::read_u32(&source[*offset..*offset + 4]) == OptionalHeaderKey::FileFormatInfo as u32
 			})
-			.unwrap() + 4;
+			.unwrap()
+			+ 4;
 		BigEndian::write_u32(&mut source[value_offset..value_offset + 4], target as u32);
 
 		let relocated_source = Xex2::parse(&source).unwrap();

@@ -62,6 +62,28 @@ pub fn compute_header_hash(source: &[u8], header: &Xex2Header, security_info: &S
 	Ok(Sha1Hash(hasher.finalize().into()))
 }
 
+/// Sign the RSA-signed ImageInfo bytes (`info_size - 0x100` bytes from
+/// SecurityInfo + 0x108) with the development executable key, salted as
+/// [`verify_headers`] expects for the image flags they hold.
+pub(crate) fn sign_image_info(image_info: &[u8]) -> Result<[u8; 256]> {
+	const IMAGE_FLAGS: std::ops::Range<usize> = 4..8;
+
+	let flags = image_info
+		.get(IMAGE_FLAGS)
+		.map(|word| ImageFlags::from_bits_retain(u32::from_be_bytes(word.try_into().unwrap())))
+		.ok_or_else(|| Xex2Error::ImageInfoSize { size: image_info.len() as u32 }.into_report())?;
+	let salt = if flags.contains(ImageFlags::REVOCATION_SALT) {
+		xecrypt::xex_sig::SALT_XEX_REVOCATION
+	} else {
+		xecrypt::xex_sig::SALT_XEX
+	};
+	let digest = xecrypt::symmetric::xe_crypt_rot_sum_sha(image_info, &[]);
+	let key =
+		RsaKeyKind::Executable.private_key(ConsoleKind::Devkit).map_err(|_| Xex2Error::SigningFailed.into_report())?;
+
+	Ok(xecrypt::xex_sig::sign(&digest, salt, &key))
+}
+
 /// Verify the headers the way the console does before it loads a module:
 /// the SecurityInfo bounds, the RSA signature over ImageInfo, the header
 /// hash and the image size alignment (`XexpVerifyXexHeaders`, kernel 21256
@@ -222,29 +244,36 @@ impl LibraryEntrySpan {
 	}
 }
 
-/// Walk the ImportLibraries blob and return the span of each library entry
-/// in on-disk order.
+/// Bytes of a library entry before its import records: the entry size, the digest, the import
+/// ID, the version, the minimum version, the name index and the record count.
+pub(crate) const LIBRARY_ENTRY_HEADER_SIZE: usize = 40;
+const RECORD_COUNT_OFFSET: usize = 38;
+
+/// Walk the ImportLibraries blob and return the span of each library entry in on-disk order.
+/// `None` when the string table runs past the declared size or an entry is shorter than its
+/// fixed header and the import records it declares.
 pub(crate) fn library_entry_offsets(blob: &[u8]) -> Option<Vec<LibraryEntrySpan>> {
-	if blob.len() < 12 {
-		return None;
-	}
-	let total_size = u32::from_be_bytes(blob[0..4].try_into().ok()?) as usize;
+	let header = blob.first_chunk::<12>()?;
+	let total_size = u32::from_be_bytes(header[0..4].try_into().ok()?) as usize;
 	if !(12..=blob.len()).contains(&total_size) {
 		return None;
 	}
-	let strtab_size = u32::from_be_bytes(blob[4..8].try_into().ok()?) as usize;
-	let mut off = 12usize.checked_add(strtab_size)?;
-	if !off.is_multiple_of(4) {
-		off += 4 - (off % 4);
+	let strtab_size = u32::from_be_bytes(header[4..8].try_into().ok()?) as usize;
+	let strtab_end = 12usize.checked_add(strtab_size)?;
+	if strtab_end > total_size {
+		return None;
+	}
+	let mut off = strtab_end.next_multiple_of(4);
+	if off > total_size {
+		return None;
 	}
 
 	let mut out = Vec::new();
 	while off < total_size {
-		if off + 4 > total_size {
-			return None;
-		}
-		let size = u32::from_be_bytes(blob[off..off + 4].try_into().ok()?) as usize;
-		if size < 4 || off.checked_add(size)? > total_size {
+		let entry = blob[off..total_size].first_chunk::<LIBRARY_ENTRY_HEADER_SIZE>()?;
+		let size = u32::from_be_bytes(entry[0..4].try_into().ok()?) as usize;
+		let record_count = u16::from_be_bytes(entry[RECORD_COUNT_OFFSET..].try_into().ok()?) as usize;
+		if size < LIBRARY_ENTRY_HEADER_SIZE + record_count * 4 || off.checked_add(size)? > total_size {
 			return None;
 		}
 		out.push(LibraryEntrySpan { offset: off, size });

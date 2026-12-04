@@ -816,6 +816,17 @@ impl Xex2Header {
 		Some(String::from_utf8_lossy(&str_data[..end]).into_owned())
 	}
 
+	/// The `OriginalPeName` optional header: the file name of the PE the
+	/// executable was built from.
+	pub fn original_pe_name(&self) -> Option<String> {
+		let data = self.get_optional_data(OptionalHeaderKey::OriginalPeName)?;
+		let size = u32::from_be_bytes(data.get(..4)?.try_into().unwrap()) as usize;
+		let name = data.get(4..size.min(data.len()))?;
+		let end = name.iter().position(|byte| *byte == 0).unwrap_or(name.len());
+
+		Some(String::from_utf8_lossy(&name[..end]).into_owned())
+	}
+
 	pub fn device_id(&self) -> Option<xenon_types::DeviceId> {
 		let data = self.get_optional_data(OptionalHeaderKey::DeviceId)?;
 		if data.len() < 20 {

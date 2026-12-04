@@ -136,6 +136,36 @@ rust_test(
     ],
 )
 
+rust_test(
+    name = "patch_presets-test",
+    srcs = glob(["Cargo.toml", "src/**", "tests/**"]),
+    crate = "patch_presets",
+    crate_root = "tests/patch_presets.rs",
+    edition = "2024",
+    env = ENV | {"INSTA_WORKSPACE_ROOT": "."},
+    features = [
+        "serde",
+    ],
+    run_env = {
+        "CARGO_MANIFEST_DIR": "crates/xex2",
+    },
+    deps = [
+        "//crates/lzxc:lzxc",
+        "//crates/xecrypt:xecrypt",
+        "//crates/xenon_lzx:xenon_lzx",
+        "//crates/xenon_types:xenon_types",
+        "//third-party/rust:bitflags",
+        "//third-party/rust:byteorder",
+        "//third-party/rust:insta",
+        "//third-party/rust:num_enum",
+        "//third-party/rust:rootcause",
+        "//third-party/rust:serde",
+        "//third-party/rust:sha-1",
+        "//third-party/rust:thiserror",
+        ":xex2",
+    ],
+)
+
 rust_library(
     name = "xex2-all-features",
     srcs = glob(["Cargo.toml", "src/**"]),

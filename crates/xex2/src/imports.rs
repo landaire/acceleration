@@ -17,6 +17,8 @@ use serde::Serialize;
 use std::io::Cursor;
 use std::io::Read;
 
+use crate::hashes::LIBRARY_ENTRY_HEADER_SIZE;
+use crate::hashes::library_entry_offsets;
 use crate::header::OptionalHeaderKey;
 use crate::header::Xex2Header;
 use xenon_types::Sha1Hash;
@@ -46,46 +48,30 @@ impl Xex2Header {
 	}
 }
 
-fn parse_import_table(data: &[u8]) -> Option<ImportTable> {
-	if data.len() < 12 {
-		return None;
-	}
-	let mut c = Cursor::new(data);
-	let total_size = c.read_u32::<BigEndian>().ok()? as usize;
-	let string_table_size = c.read_u32::<BigEndian>().ok()? as usize;
-	let _string_count = c.read_u32::<BigEndian>().ok()? as usize;
-	if !(12..=data.len()).contains(&total_size) {
-		return None;
-	}
+/// Byte ranges of the library entries in the `ImportLibraries` blob (as
+/// stored, starting at its size word), in the order
+/// [`Xex2Header::import_table`] lists the libraries. `None` when the blob is
+/// malformed.
+pub fn library_entry_ranges(blob: &[u8]) -> Option<Vec<std::ops::Range<usize>>> {
+	let spans = library_entry_offsets(blob)?;
 
-	let str_start = 12usize;
-	let str_end = str_start.checked_add(string_table_size)?;
-	if str_end > total_size {
-		return None;
-	}
-	let str_data = data.get(str_start..str_end)?;
-	let names: Vec<String> = str_data
+	Some(spans.iter().map(|span| span.range()).collect())
+}
+
+fn parse_import_table(data: &[u8]) -> Option<ImportTable> {
+	let spans = library_entry_offsets(data)?;
+
+	// The walker checked that the string table lies within the declared size.
+	let string_table_size = u32::from_be_bytes(data[4..8].try_into().ok()?) as usize;
+	let names: Vec<String> = data[12..12 + string_table_size]
 		.split(|b| *b == 0)
 		.filter(|s| !s.is_empty())
 		.map(|s| String::from_utf8_lossy(s).into_owned())
 		.collect();
 
-	let lib_offset = str_end.checked_add(3)? & !3;
-	if lib_offset > total_size {
-		return None;
-	}
-	let mut lib_offset = lib_offset;
-
-	let mut libraries = Vec::new();
-	while lib_offset < total_size {
-		if lib_offset + 40 > total_size {
-			return None;
-		}
-		let mut c = Cursor::new(&data[lib_offset..total_size]);
-		let entry_size = c.read_u32::<BigEndian>().ok()? as usize;
-		if entry_size < 40 || lib_offset.checked_add(entry_size)? > total_size {
-			return None;
-		}
+	let mut libraries = Vec::with_capacity(spans.len());
+	for span in spans {
+		let mut c = Cursor::new(&data[span.range()][4..]);
 		let mut digest_bytes = [0u8; 20];
 		c.read_exact(&mut digest_bytes).ok()?;
 		let digest = Sha1Hash(digest_bytes);
@@ -94,9 +80,6 @@ fn parse_import_table(data: &[u8]) -> Option<ImportTable> {
 		let version_min = Version::from(c.read_u32::<BigEndian>().ok()?);
 		let name_index = c.read_u16::<BigEndian>().ok()? as usize;
 		let record_count = c.read_u16::<BigEndian>().ok()? as usize;
-		if 40usize.checked_add(record_count.checked_mul(4)?)? > entry_size {
-			return None;
-		}
 
 		let name = names.get(name_index)?.clone();
 		let mut records = Vec::with_capacity(record_count);
@@ -104,7 +87,6 @@ fn parse_import_table(data: &[u8]) -> Option<ImportTable> {
 			records.push(c.read_u32::<BigEndian>().ok()?);
 		}
 		libraries.push(ImportLibrary { name, digest, import_id, version, version_min, records });
-		lib_offset += entry_size;
 	}
 
 	Some(ImportTable { libraries })
@@ -128,7 +110,7 @@ pub fn serialize_import_libraries(libraries: &[ImportLibrary]) -> Vec<u8> {
 
 	let mut lib_blobs: Vec<u8> = Vec::new();
 	for (index, lib) in libraries.iter().enumerate() {
-		let entry_size = 0x28 + lib.records.len() * 4;
+		let entry_size = LIBRARY_ENTRY_HEADER_SIZE + lib.records.len() * 4;
 		lib_blobs.write_u32::<BigEndian>(entry_size as u32).unwrap();
 		lib_blobs.extend_from_slice(&lib.digest.0);
 		lib_blobs.write_u32::<BigEndian>(lib.import_id).unwrap();
@@ -152,6 +134,7 @@ pub fn serialize_import_libraries(libraries: &[ImportLibrary]) -> Vec<u8> {
 }
 
 #[cfg(test)]
+#[expect(clippy::single_range_in_vec_init, reason = "batch APIs take a list of ranges")]
 mod tests {
 	use super::*;
 
@@ -183,5 +166,42 @@ mod tests {
 		data.extend_from_slice(b"x\0\0\0");
 
 		assert!(parse_import_table(&data).is_none());
+	}
+
+	/// An import table naming `x` whose only library entry is `entry`.
+	fn table_with_entry(entry: &[u8]) -> Vec<u8> {
+		let mut data = Vec::new();
+		data.extend_from_slice(&(16 + entry.len() as u32).to_be_bytes());
+		data.extend_from_slice(&4u32.to_be_bytes());
+		data.extend_from_slice(&1u32.to_be_bytes());
+		data.extend_from_slice(b"x\0\0\0");
+		data.extend_from_slice(entry);
+		data
+	}
+
+	/// A library entry of `size` bytes as stored, declaring `record_count` records.
+	fn entry(size: u32, record_count: u16) -> Vec<u8> {
+		let mut entry = size.to_be_bytes().to_vec();
+		entry.resize(36, 0);
+		entry.extend_from_slice(&0u16.to_be_bytes());
+		entry.extend_from_slice(&record_count.to_be_bytes());
+		entry.resize(size as usize, 0);
+		entry
+	}
+
+	#[test]
+	fn entry_ranges_reject_entries_the_table_parser_rejects() {
+		let mut truncated = entry(40, 0);
+		truncated.truncate(24);
+		truncated[..4].copy_from_slice(&24u32.to_be_bytes());
+		let malformed = [table_with_entry(&truncated), table_with_entry(&entry(40, 1))];
+		for data in malformed {
+			assert_eq!(library_entry_ranges(&data), None);
+			assert!(parse_import_table(&data).is_none());
+		}
+
+		let data = table_with_entry(&entry(44, 1));
+		assert_eq!(library_entry_ranges(&data), Some(vec![16..60]));
+		assert_eq!(parse_import_table(&data).unwrap().libraries[0].records, [0]);
 	}
 }

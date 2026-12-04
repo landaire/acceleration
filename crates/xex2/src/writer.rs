@@ -82,6 +82,9 @@ pub struct RemoveLimits {
 	pub signed_keyvault_only: bool,
 	pub library_versions: bool,
 	pub zero_media_id: bool,
+	/// Clears the image flag `REVOCATION_SALT`, so the signature uses the
+	/// standard salt and the revocation check is skipped.
+	pub revocation_check: bool,
 }
 
 impl RemoveLimits {
@@ -97,6 +100,7 @@ impl RemoveLimits {
 			signed_keyvault_only: true,
 			library_versions: true,
 			zero_media_id: true,
+			revocation_check: true,
 		}
 	}
 
@@ -111,6 +115,7 @@ impl RemoveLimits {
 			|| self.signed_keyvault_only
 			|| self.library_versions
 			|| self.zero_media_id
+			|| self.revocation_check
 	}
 }
 
@@ -779,18 +784,19 @@ fn apply_limits(plan: &EditPlan, editor: &mut ImageInfoEditor<'_>) {
 	if plan.limits.zero_media_id {
 		editor.overwrite(ImageInfoOffset::MEDIA_ID, vec![0u8; 16]);
 	}
-	if plan.limits.keyvault_privileges || plan.limits.signed_keyvault_only {
-		editor.update_u32(ImageInfoOffset::IMAGE_FLAGS, |current| {
-			let flags = ImageFlags::from_bits_retain(current);
-			let mut clear = ImageFlags::empty();
-			if plan.limits.keyvault_privileges {
-				clear |= ImageFlags::FEATURE_CHECK;
-			}
-			if plan.limits.signed_keyvault_only {
-				clear |= ImageFlags::OWNERSHIP_CHECK;
-			}
-			(flags - clear).bits()
-		});
+	let mut clear = ImageFlags::empty();
+	if plan.limits.keyvault_privileges {
+		clear |= ImageFlags::FEATURE_CHECK;
+	}
+	if plan.limits.signed_keyvault_only {
+		clear |= ImageFlags::OWNERSHIP_CHECK;
+	}
+	if plan.limits.revocation_check {
+		clear |= ImageFlags::REVOCATION_SALT;
+	}
+	if !clear.is_empty() {
+		editor
+			.update_u32(ImageInfoOffset::IMAGE_FLAGS, |current| (ImageFlags::from_bits_retain(current) - clear).bits());
 	}
 }
 
@@ -905,8 +911,7 @@ fn apply_pe_replacement(
 }
 
 fn sign_and_stage(sec: FileOffset, image_info: &[u8], patch: &mut Patch) -> Result<()> {
-	let digest = xecrypt::symmetric::xe_crypt_rot_sum_sha(image_info, &[]);
-	let sig = xecrypt::xex_sig::sign_devkit(&digest).map_err(|_| Xex2Error::SigningFailed.into_report())?;
+	let sig = hashes::sign_image_info(image_info)?;
 	let sig_off = sec + SecurityOffset::RSA_SIG.0 as usize;
 	patch.write(sig_off.get(), sig.to_vec());
 	let info_off = sec + SecurityOffset::IMAGE_INFO.0 as usize;

@@ -46,6 +46,8 @@ use crate::header::EncryptionType;
 use crate::header::OptionalHeaderKey;
 use crate::header::Sha1Hash;
 use crate::opt::ModuleFlags;
+use crate::writer::EditPlan;
+use crate::writer::TargetCompression;
 use crate::writer::TargetMachine;
 use xenon_types::Version;
 
@@ -153,6 +155,39 @@ impl PatchedModule {
 	/// Parse the patched headers.
 	pub fn xex(&self) -> Result<Xex2> {
 		Xex2::parse(&self.headers)
+	}
+
+	/// A standalone XEX of the patched module: the patched headers with the
+	/// image stored under `compression`, signed with the development key.
+	/// The data keeps the encryption state of the patched headers, its key
+	/// wrapped with the development master key, and the patch module flags
+	/// are cleared.
+	pub fn into_xex(self, compression: TargetCompression) -> Result<Vec<u8>> {
+		const PATCH_FLAGS: ModuleFlags =
+			ModuleFlags::PATCH.union(ModuleFlags::PATCH_FULL).union(ModuleFlags::PATCH_DELTA);
+
+		let xex = self.xex()?;
+		let load_address = xex.security_info.image_info.load_address;
+		let module_flags = xex.header.module_flags;
+		let assembled = crate::assemble::rebuild_with_compression(
+			&xex,
+			&self.headers,
+			compression,
+			Some(self.image),
+			&[],
+			load_address,
+		)?;
+		if !module_flags.intersects(PATCH_FLAGS) {
+			return Ok(assembled);
+		}
+
+		let parsed = Xex2::parse(&assembled)?;
+		let plan = EditPlan { module_flags: Some(module_flags - PATCH_FLAGS), ..EditPlan::default() };
+		let patch = crate::writer::plan_edits(&parsed, &assembled, &plan)?;
+		let mut out = assembled;
+		patch.apply_to_vec(&mut out)?;
+
+		Ok(out)
 	}
 }
 

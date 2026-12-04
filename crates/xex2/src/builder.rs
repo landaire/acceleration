@@ -466,8 +466,7 @@ fn build_inner(b: Xex2Builder) -> Result<Vec<u8>> {
 	out[ii_start + 0x5C..ii_start + 0x70].copy_from_slice(&*header_hash);
 
 	let image_info = &out[ii_start..ii_start + 0x74];
-	let digest = xecrypt::symmetric::xe_crypt_rot_sum_sha(image_info, &[]);
-	let sig = xecrypt::xex_sig::sign_devkit(&digest).map_err(|_| Xex2Error::SigningFailed.into_report())?;
+	let sig = hashes::sign_image_info(image_info)?;
 	out[security_offset + 0x08..security_offset + 0x108].copy_from_slice(&sig);
 
 	Ok(out)

@@ -92,6 +92,7 @@ everything at once.
 | `-k`, `--signed-kv-only` | Title ownership requirement            |
 | `-l`, `--lib-versions`   | Minimum library-version requirements   |
 | `-z`, `--zero-media-id`  | Zero the media ID field                |
+| `--revocation-check`     | Revocation check (`REVOCATION_SALT`)   |
 | `-a`, `--all`            | All of the above                       |
 
 `xex2` recomputes the affected hashes and re-signs the security info
