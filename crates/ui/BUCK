@@ -16,6 +16,8 @@ ENV = {
     "CARGO_PKG_VERSION_MINOR": "4",
     "CARGO_PKG_VERSION_PATCH": "0",
     "CARGO_PKG_VERSION_PRE": "",
+    "ACCELERATION_BUILD_DATE": read_config("acceleration", "build_date", ""),
+    "ACCELERATION_REVISION": read_config("acceleration", "revision", ""),
 }
 
 rust_library(

@@ -5,6 +5,11 @@ authors = ["Lander Brandt <landerbrandt@gmail.com>"]
 edition = "2024"
 publish = false
 
+# build_defs/update_buck_files.py passes the Buck2 config values acceleration.build_date and
+# acceleration.revision to this crate's compiler environment; the window title shows them.
+[package.metadata.acceleration]
+build-info = true
+
 [dependencies]
 egui = "0.37"
 eframe = { version = "0.37", default-features = false, features = [

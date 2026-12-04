@@ -223,7 +223,7 @@ def package_env(package):
     version = package["version"]
     core, _, pre = version.partition("-")
     major, minor, patch = core.split("+")[0].split(".")
-    return {
+    env = {
         # Relative to the crate's sources; the prelude makes it absolute.
         "CARGO_MANIFEST_DIR": ".",
         "CARGO_PKG_AUTHORS": ":".join(package["authors"]),
@@ -239,6 +239,12 @@ def package_env(package):
         "CARGO_PKG_VERSION_PATCH": patch,
         "CARGO_PKG_VERSION_PRE": pre.split("+")[0],
     }
+    # A crate with `[package.metadata.acceleration] build-info = true` sees the build date and
+    # revision that build_defs/package_app.py passes as Buck2 config; empty in other builds.
+    if ((package.get("metadata") or {}).get("acceleration") or {}).get("build-info"):
+        env["ACCELERATION_BUILD_DATE"] = Raw('read_config("acceleration", "build_date", "")')
+        env["ACCELERATION_REVISION"] = Raw('read_config("acceleration", "revision", "")')
+    return env
 
 
 class Resolved:
