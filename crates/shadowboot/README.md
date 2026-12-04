@@ -187,7 +187,7 @@ writes the hypervisor and kernel of the base SE as `layer/boot/hypervisor.bin` a
 
 ## Size limit
 
-The build 16547 kernel loads the whole file into physically contiguous memory restricted to physical `0x01000000..0x01800000`. An image larger than `0x800000` bytes can never be loaded, and the compiler rejects such output.
+The devkit kernel loads the whole file into physically contiguous memory restricted to physical `0x01000000..0x01800000`, so a file larger than `0x800000` bytes is never loaded. The build 16547 and 17489 kernels both use this window. The limit belongs to the kernel that loads the image, not to the base, so the compiler checks it only when you pass `--loader-size-limit 0x800000`. A devkit flash declares its boot size, so the output is the boot region alone and stays far below the limit.
 
 ## Build
 
@@ -200,6 +200,7 @@ shadowboot \
   [--copyright TEXT | --default-copyright] \
   [--strict] \
   [--ignore-retail-checks] \
+  [--loader-size-limit BYTES] \
   --output shadowboot.bin
 ```
 

@@ -19,8 +19,6 @@ pub enum ParseError {
 	UnsupportedMagic { magic: [u8; 2] },
 	#[error("the observed devkit profile requires a 0x3c00000-byte logical device, got {actual:#x}")]
 	UnsupportedImageSize { actual: u64 },
-	#[error("unsupported observed-profile value for {field}: expected {expected:#x}, got {actual:#x}")]
-	UnsupportedProfileValue { field: &'static str, expected: u64, actual: u64 },
 	#[error(
 		"the root directory of a {kind} flash cannot be located without the block metadata in the spare areas; \
 		 read a raw NAND image instead of a logical one"

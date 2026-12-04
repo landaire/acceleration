@@ -652,9 +652,6 @@ impl ShadowbootTool {
 						None => format!("{:#x} (file)", region.bytes().len()),
 					},
 				);
-				if let Err(error) = shadowboot::output_size(&region) {
-					grid.status("Output", false, error.to_string());
-				}
 				if let Some(copyright) = base.copyright() {
 					grid.row("Copyright", |ui| ui.add(egui::Label::new(copyright).wrap()));
 				}

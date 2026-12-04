@@ -185,7 +185,7 @@ where
 
 	/// Compiles `region` with these inputs into a new image.
 	pub fn build(&self, region: &BootRegion<'_>, options: &BuildOptions) -> Result<Build, Error> {
-		let mut image = vec![0u8; crate::output_size(region)?];
+		let mut image = vec![0u8; crate::output_size(region)];
 		let report = self.compile(region, &mut image, options)?;
 		let compiled = BootRegion::parse(&image).map_err(|source| Error::OutputChainUnparsable { source })?;
 		let layout = ChainLayout::of(&compiled);

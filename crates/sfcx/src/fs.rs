@@ -2,8 +2,8 @@
 //! allocation table, and files stored as chains of 16 KiB data blocks (clusters).
 //!
 //! The root directory of a raw image is located from the block metadata, as the kernel mount
-//! locates it ([`LocateRoot`]). A logical image has no block metadata, so only the observed
-//! 60 MiB devkit profile, whose root directory location is known, can be read from one.
+//! locates it ([`LocateRoot`]). A logical image has no block metadata, so only a 60 MiB devkit
+//! image with the observed root directory location can be read from one.
 
 use std::iter;
 use std::mem;
@@ -68,9 +68,10 @@ pub struct FilesystemLayout {
 }
 
 impl FilesystemLayout {
-	/// The layout of the observed 60 MiB devkit profile, after checking that the image matches
-	/// it. A logical image of another flash cannot be read: its root directory can only be
-	/// located from the block metadata of a raw image.
+	/// The layout observed in a 60 MiB devkit flash, after checking that the image is a 60 MiB
+	/// devkit image. A logical image of another flash cannot be read: its root directory can only
+	/// be located from the block metadata of a raw image. The root directory read from this
+	/// presumed location must parse and must not be empty.
 	pub fn observed_devkit_profile(boot_region: &BootRegion<'_>, logical_size: u64) -> Result<Self, ParseError> {
 		const LOGICAL_SIZE: u64 = 0x03c0_0000;
 		const DATA_OFFSET: u64 = 0x00b8_0000;
@@ -84,7 +85,6 @@ impl FilesystemLayout {
 		if logical_size != LOGICAL_SIZE {
 			return Err(ParseError::UnsupportedImageSize { actual: logical_size });
 		}
-		validate_profile(boot_region)?;
 
 		Ok(Self {
 			data_offset: DATA_OFFSET,
@@ -365,41 +365,6 @@ fn read_root<'a>(image: &FlashImage, layout: FilesystemLayout) -> Result<OpenFil
 	Ok(OpenFilesystemState::ReadRoot { layout, read })
 }
 
-/// Checks the boot region against the observed devkit image.
-fn validate_profile(boot_region: &BootRegion<'_>) -> Result<(), ParseError> {
-	const IMAGE_BUILD: u16 = 16547;
-	const IMAGE_QFE: u16 = 0x8000;
-	const IMAGE_FLAGS: u16 = 0;
-	const IMAGE_ENTRY: u32 = 0x0000_8000;
-	const BOOT_IMAGE_SIZE: usize = 0x000e_0000;
-	const STAGE_BUILDS: [u16; 4] = [14352, 16547, 16547, 16547];
-	const STAGE_QFES: [u16; 4] = [0, 0x8000, 0x8000, 0x8000];
-	const STAGE_ENTRIES: [u32; 4] = [0x3d0, 0x120, 0x310, 0];
-
-	let header = boot_region.header();
-	validate_profile_value("image build", IMAGE_BUILD.into(), header.build.get().into())?;
-	validate_profile_value("image QFE", IMAGE_QFE.into(), header.qfe.into())?;
-	validate_profile_value("image flags", IMAGE_FLAGS.into(), header.flags.into())?;
-	validate_profile_value("image entry", IMAGE_ENTRY.into(), header.entry.into())?;
-	validate_profile_value("boot image size", BOOT_IMAGE_SIZE as u64, header.boot_image_size.get() as u64)?;
-	for (index, (_, stage)) in boot_region.chain().stages().enumerate() {
-		validate_profile_value("boot stage build", STAGE_BUILDS[index].into(), stage.build().get().into())?;
-		validate_profile_value("boot stage QFE", STAGE_QFES[index].into(), stage.qfe().into())?;
-		validate_profile_value("boot stage flags", 0, stage.flags().into())?;
-		validate_profile_value("boot stage entry", STAGE_ENTRIES[index].into(), stage.entry().into())?;
-	}
-
-	Ok(())
-}
-
-fn validate_profile_value(field: &'static str, expected: u64, actual: u64) -> Result<(), ParseError> {
-	if actual != expected {
-		return Err(ParseError::UnsupportedProfileValue { field, expected, actual });
-	}
-
-	Ok(())
-}
-
 /// Offset in the root directory block of directory record `index`: the second page of each
 /// page pair holds directory records.
 const fn directory_record_offset(index: usize) -> usize {
@@ -447,5 +412,34 @@ mod tests {
 		let mut record = [0u8; DIRECTORY_ENTRY_SIZE];
 		record[..8].copy_from_slice(b"file.bin");
 		assert_eq!(parse_directory_entry(&record, 0x100), Err(ParseError::EmptyFile { offset: 0x100 }));
+	}
+
+	/// The presumed layout depends on the chain kind and the logical size, not on the builds or
+	/// entry points of the boot stages.
+	#[test]
+	fn observed_layout_accepts_any_devkit_build() {
+		const LOGICAL_SIZE: u64 = 0x03c0_0000;
+
+		for build in [16547u16, 17489] {
+			let mut bytes = vec![0u8; 0x1000];
+			bytes[..2].copy_from_slice(&[0xff, 0x4f]);
+			bytes[2..4].copy_from_slice(&build.to_be_bytes());
+			bytes[8..12].copy_from_slice(&0x80u32.to_be_bytes());
+			for (index, name) in [*b"SB", *b"SC", *b"SD", *b"SE"].into_iter().enumerate() {
+				let offset = 0x80 + index * 0x100;
+				bytes[offset..offset + 2].copy_from_slice(&name);
+				bytes[offset + 2..offset + 4].copy_from_slice(&build.to_be_bytes());
+				bytes[offset + 0x08..offset + 0x0c].copy_from_slice(&(0x20 + index as u32).to_be_bytes());
+				bytes[offset + 0x0c..offset + 0x10].copy_from_slice(&0x100u32.to_be_bytes());
+			}
+			let boot = BootRegion::parse(&bytes).unwrap();
+
+			let layout = FilesystemLayout::observed_devkit_profile(&boot, LOGICAL_SIZE).unwrap();
+			assert_eq!(layout.root_range(), 0x0245_4000..0x0245_8000, "build {build}");
+			assert_eq!(
+				FilesystemLayout::observed_devkit_profile(&boot, 0xd4000),
+				Err(ParseError::UnsupportedImageSize { actual: 0xd4000 })
+			);
+		}
 	}
 }

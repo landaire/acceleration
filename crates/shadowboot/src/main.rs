@@ -21,6 +21,7 @@ use shadowboot::BootInput;
 use shadowboot::BuildOptions;
 use shadowboot::Copyright;
 use shadowboot::LayerInputs;
+use shadowboot::LoaderSizeLimit;
 use tempfile::NamedTempFile;
 use thiserror::Error;
 
@@ -70,6 +71,12 @@ struct Arguments {
 	/// Keep the base image's copyright text instead of writing the layer directory's name.
 	#[arg(long, conflicts_with_all = ["copyright", "extract"])]
 	default_copyright: bool,
+
+	/// Largest image, in bytes, that the kernel loading the shadowboot reads. The devkit kernel
+	/// reads the file into physical 0x01000000..0x01800000, so it loads at most 0x800000 bytes.
+	/// Without this option the size is not checked.
+	#[arg(long, value_name = "BYTES", conflicts_with = "extract")]
+	loader_size_limit: Option<LoaderSizeLimit>,
 
 	/// Accept a retail base with a warning. Only whole-stage replacements of its own stages
 	/// (boot/cb.bin, cb_a.bin, cb_b.bin, cc.bin, cd.bin, ce.bin) and --copyright apply; the
@@ -173,6 +180,7 @@ fn run(arguments: Arguments) -> Result<()> {
 		copyright: arguments.copyright,
 		default_copyright: arguments.default_copyright,
 		ignore_retail_checks: arguments.ignore_retail_checks,
+		loader_size_limit: arguments.loader_size_limit,
 	};
 	let mapped_layer = load_layer(&arguments.layer)?;
 	let copyright = output_copyright(arguments.copyright, arguments.default_copyright, &arguments.layer)?;
@@ -180,7 +188,10 @@ fn run(arguments: Arguments) -> Result<()> {
 
 	let base = load_base(&base, arguments.format, policy(arguments.strict))?;
 	let region = base.boot_region();
-	let output_size = shadowboot::output_size(&region)?;
+	let output_size = shadowboot::output_size(&region);
+	if let Some(limit) = arguments.loader_size_limit {
+		shadowboot::check_loader_size(output_size, limit)?;
+	}
 	let options = BuildOptions {
 		rebuild_se: arguments.rebuild_se,
 		bind: arguments.bind,
@@ -333,6 +344,7 @@ struct CompileArguments {
 	copyright: Option<Copyright>,
 	default_copyright: bool,
 	ignore_retail_checks: bool,
+	loader_size_limit: Option<LoaderSizeLimit>,
 }
 
 /// Writes the hypervisor and kernel of the base SE as a layer's boot inputs.

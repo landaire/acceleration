@@ -1,5 +1,6 @@
 mod copyright;
 mod layer;
+mod loader;
 mod retail;
 mod sb;
 mod se;
@@ -21,12 +22,10 @@ pub use layer::Build;
 pub use layer::BuildOptions;
 pub use layer::LayerInputs;
 pub use layer::check_input;
+pub use loader::LoaderSizeLimit;
+pub use loader::LoaderSizeLimitError;
 pub use se::Payload;
 pub use se::SE_ALIGNMENT;
-
-/// Largest image the build 16547 kernel can load: its shadowboot buffer is restricted to
-/// physical 0x01000000..0x01800000.
-pub const LOADER_SIZE_LIMIT: usize = 0x80_0000;
 
 /// Why a retail chain cannot be a base: shadowboot needs an SB that loads SC and SD from the
 /// image in RAM, and an SC and SD signed for it.
@@ -170,8 +169,8 @@ pub enum Error {
 	Se(#[from] se::Error),
 	#[error(transparent)]
 	Sb(#[from] sb::Error),
-	#[error("boot region size {size:#x} exceeds the kernel shadowboot load limit {limit:#x}")]
-	LoaderSizeLimit { size: usize, limit: usize },
+	#[error("boot region size {size:#x} exceeds the kernel shadowboot load limit {limit}")]
+	LoaderSizeLimit { size: usize, limit: LoaderSizeLimit },
 	#[error("output size {actual:#x} does not match boot region size {expected:#x}")]
 	OutputSize { expected: usize, actual: usize },
 	#[error(
@@ -248,17 +247,21 @@ pub enum Error {
 
 /// Size of the shadowboot image compiled from `region`: its boot region, which is the whole
 /// image when the flash header declares no boot size.
-pub fn output_size(region: &BootRegion<'_>) -> Result<usize, Error> {
-	let size = region.bytes().len();
-	if size > LOADER_SIZE_LIMIT {
-		return Err(Error::LoaderSizeLimit { size, limit: LOADER_SIZE_LIMIT });
+pub fn output_size(region: &BootRegion<'_>) -> usize {
+	region.bytes().len()
+}
+
+/// Checks that the loading kernel can read an image of `size` bytes.
+pub fn check_loader_size(size: usize, limit: LoaderSizeLimit) -> Result<(), Error> {
+	if size > limit.get() {
+		return Err(Error::LoaderSizeLimit { size, limit });
 	}
 
-	Ok(size)
+	Ok(())
 }
 
 pub fn compile(region: &BootRegion<'_>, output: &mut [u8], layer: &BootLayer<'_>) -> Result<BuildReport, Error> {
-	let size = output_size(region)?;
+	let size = output_size(region);
 	if output.len() != size {
 		return Err(Error::OutputSize { expected: size, actual: output.len() });
 	}
@@ -692,7 +695,7 @@ mod tests {
 	fn retail_base_is_rejected() {
 		let base = retail_region();
 		let region = BootRegion::parse(&base).unwrap();
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 
 		let error = compile(&region, &mut output, &BootLayer::default()).unwrap_err();
 		insta::assert_snapshot!(error.to_string());
@@ -710,7 +713,7 @@ mod tests {
 	fn ignored_retail_checks_allow_whole_stage_replacements() {
 		let base = retail_region();
 		let region = BootRegion::parse(&base).unwrap();
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 
 		let empty = BootLayer { ignore_retail_checks: true, ..BootLayer::default() };
 		let report = compile(&region, &mut output, &empty).unwrap();
@@ -740,7 +743,7 @@ mod tests {
 	fn ignored_retail_checks_reject_devkit_changes() {
 		let base = retail_region();
 		let region = BootRegion::parse(&base).unwrap();
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 		let retail = BootLayer { ignore_retail_checks: true, ..BootLayer::default() };
 		let mut compile_with = |layer: BootLayer<'_>| compile(&region, &mut output, &layer).unwrap_err();
 
@@ -770,7 +773,7 @@ mod tests {
 	fn ignored_retail_checks_keep_the_chain_shape() {
 		let base = retail_region();
 		let region = BootRegion::parse(&base).unwrap();
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 		let cb_a = region.boot_stage_data(&region.chain().stage(StageRole::CbA).unwrap());
 		let retail = BootLayer { ignore_retail_checks: true, ..BootLayer::default() };
 
@@ -849,7 +852,7 @@ mod tests {
 		let region = BootRegion::parse(&rom).unwrap();
 		assert_eq!(region.bytes().len(), rom.len());
 		assert_eq!(region.smc(), Ok(None));
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 
 		let report = compile(&region, &mut output, &BootLayer::default()).unwrap();
 		assert!(output == rom);
@@ -883,7 +886,7 @@ mod tests {
 
 		let cli_stages = [(StageRole::Sc, sc.as_slice())];
 		let cli_layer = BootLayer { stages: &cli_stages, copyright: Some(&copyright), ..BootLayer::default() };
-		let mut expected = vec![0u8; output_size(&region).unwrap()];
+		let mut expected = vec![0u8; output_size(&region)];
 		let expected_report = compile(&region, &mut expected, &cli_layer).unwrap();
 
 		let mut inputs = LayerInputs::new();
@@ -964,7 +967,7 @@ mod tests {
 		rom[0x60..0x64].copy_from_slice(&0x4000u32.to_be_bytes());
 		let region = BootRegion::parse(&rom).unwrap();
 		let copyright: Copyright = "\u{a9} 2026 Shadowboot".parse().unwrap();
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 
 		compile(&region, &mut output, &BootLayer { copyright: Some(&copyright), ..BootLayer::default() }).unwrap();
 		assert!(output[0x80..] == rom[0x80..]);
@@ -1002,6 +1005,35 @@ mod tests {
 		insta::assert_snapshot!(errors.map(|error| error.to_string()).join("\n"));
 	}
 
+	/// The load limit is inclusive and parses as hexadecimal with a `0x` prefix or as decimal.
+	#[test]
+	fn loader_size_limit_bounds_the_image() {
+		let limit: LoaderSizeLimit = "0x800000".parse().unwrap();
+		assert_eq!(limit, "8388608".parse().unwrap());
+		assert!(check_loader_size(0x80_0000, limit).is_ok());
+		let error = check_loader_size(0x80_0001, limit).unwrap_err();
+		assert!(matches!(error, Error::LoaderSizeLimit { size: 0x80_0001, limit: reported } if reported == limit));
+		assert_eq!(error.to_string(), "boot region size 0x800001 exceeds the kernel shadowboot load limit 0x800000");
+		assert!("8 MiB".parse::<LoaderSizeLimit>().is_err());
+	}
+
+	/// Runs against a devkit image of any build named by `SHADOWBOOT_BASE_IMAGE` and the
+	/// hypervisor and kernel of that build named by `SHADOWBOOT_REFERENCE_HYPERVISOR` and
+	/// `SHADOWBOOT_REFERENCE_KERNEL`, such as a build 17489 flash and the hypervisor and kernel
+	/// files of the matching XDK. The extracted payload is those files, and the SD keeps the
+	/// digest of SE and is signed.
+	#[test]
+	#[ignore = "requires SHADOWBOOT_BASE_IMAGE, SHADOWBOOT_REFERENCE_HYPERVISOR and SHADOWBOOT_REFERENCE_KERNEL"]
+	fn extracted_payload_matches_reference_files() {
+		let base = image("SHADOWBOOT_BASE_IMAGE");
+		let region = BootRegion::parse(&base).unwrap();
+
+		let extracted = payload(&region, false).unwrap();
+		assert_eq!(extracted.warnings, []);
+		assert!(extracted.payload.hypervisor() == &image("SHADOWBOOT_REFERENCE_HYPERVISOR")[..]);
+		assert!(extracted.payload.kernel() == &image("SHADOWBOOT_REFERENCE_KERNEL")[..]);
+	}
+
 	/// An SE with a zero nonce that does not decode names what it likely is.
 	#[test]
 	fn unencrypted_se_fails_extraction() {
@@ -1014,7 +1046,7 @@ mod tests {
 
 		let error = payload(&region, false).unwrap_err();
 		assert!(matches!(error, Error::UnencryptedSe { build: 1337, .. }));
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 		assert!(compile(&region, &mut output, &BootLayer::default()).is_ok());
 		assert!(output == rom);
 	}
@@ -1046,7 +1078,7 @@ mod tests {
 				..BootLayer::default()
 			},
 		];
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 		for layer in &layers {
 			output.fill(0);
 			let report = compile(&region, &mut output, &BootLayer { bind: true, ..*layer }).unwrap();
@@ -1068,7 +1100,7 @@ mod tests {
 		let region = BootRegion::parse(&base).unwrap();
 		let sb_stage = devkit_stages(&region).unwrap()[0];
 		let sb_range = sb_stage.offset().get()..sb_stage.offset().get() + sb_stage.size().get();
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 
 		let report = compile(&region, &mut output, &BootLayer::default()).unwrap();
 		assert!(report.binding == Binding::Cleared);
@@ -1100,7 +1132,7 @@ mod tests {
 		for variable in ["SHADOWBOOT_UNBOUND_IMAGE", "SHADOWBOOT_FREEBOOT_IMAGE", "SHADOWBOOT_XELL_IMAGE"] {
 			let rom = image(variable);
 			let region = BootRegion::parse(&rom).unwrap();
-			let mut output = vec![0u8; output_size(&region).unwrap()];
+			let mut output = vec![0u8; output_size(&region)];
 			let report = compile(&region, &mut output, &BootLayer::default()).unwrap();
 			assert!(report.binding == Binding::Unchanged, "{variable}");
 			assert!(output == rom[..], "{variable}");
@@ -1136,7 +1168,7 @@ mod tests {
 			(BootLayer { stages: &[(StageRole::Se, &recompressed)], ..BootLayer::default() }, &stock),
 			(BootLayer { kernel: Some(&kernel), ..BootLayer::default() }, &changed),
 		];
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 		let conflict = BootLayer { stages: &[(StageRole::Se, stage(3))], rebuild_se: true, ..BootLayer::default() };
 		assert!(matches!(compile(&region, &mut output, &conflict), Err(Error::SeRebuildConflict)));
 		for (layer, expected) in &cases {
@@ -1164,7 +1196,7 @@ mod tests {
 		let flipped = sd_stage.offset().get() + 0x300;
 		let mut sd = region.boot_stage_data(&sd_stage).to_vec();
 		sd[0x300] ^= 0x01;
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 
 		let layer = BootLayer { stages: &[(StageRole::Sd, &sd)], ..BootLayer::default() };
 		let report = compile(&region, &mut output, &layer).unwrap();
@@ -1193,7 +1225,7 @@ mod tests {
 		let flipped = sd_stage.offset().get() + SD_SE_DIGEST;
 		let mut sd = region.boot_stage_data(&sd_stage).to_vec();
 		sd[SD_SE_DIGEST] ^= 0x01;
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 
 		let layer = BootLayer { stages: &[(StageRole::Sd, &sd)], ..BootLayer::default() };
 		let report = compile(&region, &mut output, &layer).unwrap();
@@ -1225,7 +1257,7 @@ mod tests {
 		let region = BootRegion::parse(&rom).unwrap();
 		let offsets: Vec<usize> = devkit_stages(&region).unwrap().iter().map(|stage| stage.offset().get()).collect();
 		assert_eq!(offsets[..3], [0x80, 0x190, 0x2a0]);
-		let mut output = vec![0u8; output_size(&region).unwrap()];
+		let mut output = vec![0u8; output_size(&region)];
 
 		let report = compile(&region, &mut output, &BootLayer::default()).unwrap();
 		assert!(report.binding == Binding::Cleared);
