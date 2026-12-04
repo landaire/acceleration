@@ -29,8 +29,10 @@ use crate::tools::Dropped;
 use crate::tools::Tool;
 use crate::tools::ToolContext;
 use crate::tools::ToolKind;
+use crate::tools::ToolStart;
 use crate::views::settings::SettingsView;
 use crate::views::start;
+use crate::widgets::common::quiet_button;
 
 const STORAGE_KEY: &str = "acceleration";
 
@@ -67,6 +69,11 @@ enum ShellRequest {
 		spec: TabSpec,
 		leaf: Option<NodePath>,
 	},
+	/// Starts a tool as its [`ToolKind::start`] says: an empty tab, or a tab once a file is picked.
+	StartTool {
+		kind: ToolKind,
+		leaf: Option<NodePath>,
+	},
 	PickFile,
 	/// A tab with unsaved changes was asked to close.
 	ConfirmClose(u64),
@@ -100,6 +107,9 @@ pub struct App {
 	shell_requests: Vec<ShellRequest>,
 	openings: Vec<Opening>,
 	picking: TaskSlot<Option<FileHandle>>,
+	/// The file chooser of a tool started from a "New" entry, and where its tab goes.
+	starting: TaskSlot<Option<FileHandle>>,
+	start_target: Option<(ToolKind, Option<NodePath>)>,
 	palette: egui_palette::State,
 	tab_rects: HashMap<u64, Rect>,
 	/// Tab buttons in the tab strips, so a drop on an inactive tab reaches that tab.
@@ -130,6 +140,8 @@ impl App {
 			shell_requests: Vec::new(),
 			openings: Vec::new(),
 			picking: TaskSlot::new(),
+			starting: TaskSlot::new(),
+			start_target: None,
 			palette: egui_palette::State::default(),
 			tab_rects: HashMap::new(),
 			tab_headers: HashMap::new(),
@@ -313,12 +325,7 @@ impl App {
 		for request in std::mem::take(&mut self.requests) {
 			match request {
 				AppRequest::OpenFile(file) => self.begin_opening(ctx, vec![file], None, None),
-				AppRequest::OpenFileIn(kind, file) => {
-					let mut tool = kind.create();
-					let mut cx = Self::tool_context(&mut self.settings, &mut self.notify, &mut self.requests);
-					tool.open(file, &mut cx);
-					self.open_tool(tool);
-				}
+				AppRequest::OpenFileIn(kind, file) => self.open_file_in(kind, file),
 				AppRequest::OpenTool(tool) => self.open_tool(tool),
 			}
 		}
@@ -326,13 +333,14 @@ impl App {
 		for request in std::mem::take(&mut self.shell_requests) {
 			match request {
 				ShellRequest::NewTab { spec: TabSpec::Settings, .. } => self.show_settings(),
-				ShellRequest::NewTab { spec, leaf } => {
-					if let Some(leaf) = leaf {
-						self.dock.set_focused_node_and_surface(leaf);
+				ShellRequest::NewTab { spec, leaf } => self.new_tab(spec, leaf),
+				ShellRequest::StartTool { kind, leaf } => match kind.start() {
+					ToolStart::EmptyTab => self.new_tab(TabSpec::Tool(kind), leaf),
+					ToolStart::PickFile(filters) => {
+						self.starting.set(crate::io::pick_file(ctx, filters));
+						self.start_target = Some((kind, leaf));
 					}
-					let tab = self.make_tab(spec);
-					self.push_tab(tab);
-				}
+				},
 				ShellRequest::PickFile => self.picking.set(crate::io::pick_file(ctx, &[])),
 				ShellRequest::ConfirmClose(id) => self.confirm_close = Some(id),
 			}
@@ -340,6 +348,37 @@ impl App {
 
 		if let Some(picked) = self.picking.poll() {
 			self.begin_opening(ctx, picked.into_iter().collect(), None, None);
+		}
+		if let Some(picked) = self.starting.poll()
+			&& let Some((kind, leaf)) = self.start_target.take()
+			&& let Some(file) = picked
+		{
+			self.focus_leaf(leaf);
+			self.open_file_in(kind, file);
+		}
+	}
+
+	/// Opens `file` in a new tab of `kind`, without detecting what it is.
+	fn open_file_in(&mut self, kind: ToolKind, file: FileHandle) {
+		let mut tool = kind.create();
+		let mut cx = Self::tool_context(&mut self.settings, &mut self.notify, &mut self.requests);
+		tool.open(file, &mut cx);
+		self.open_tool(tool);
+	}
+
+	/// Adds a tab of `spec` to `leaf`, or next to the focused tab.
+	fn new_tab(&mut self, spec: TabSpec, leaf: Option<NodePath>) {
+		self.focus_leaf(leaf);
+		let tab = self.make_tab(spec);
+		self.push_tab(tab);
+	}
+
+	/// Focuses `leaf` while it still exists; a file chooser can outlive the leaf it was opened for.
+	fn focus_leaf(&mut self, leaf: Option<NodePath>) {
+		if let Some(leaf) = leaf
+			&& self.dock.leaf(leaf).is_ok()
+		{
+			self.dock.set_focused_node_and_surface(leaf);
 		}
 	}
 
@@ -504,6 +543,32 @@ impl App {
 		);
 	}
 
+	/// Underlines the active tab of each tab strip with the accent, as `view_bar` does for the
+	/// views of a tool; egui_dock has no style for it. Strips without focus get a fainter line.
+	fn underline_active_tabs(&self, ui: &Ui) {
+		const UNDERLINE: f32 = 2.0;
+
+		let accent = theme::colors(ui).accent;
+		let focused = self.dock.focused_leaf();
+		for (path, leaf) in self.dock.iter_leaves() {
+			if path.surface != egui_dock::SurfaceIndex::main() || leaf.tab_bar_hidden {
+				continue;
+			}
+			let Some(header) = leaf.tabs.get(leaf.active.0).and_then(|tab| self.tab_headers.get(&tab.id)) else {
+				continue;
+			};
+
+			let bar = Rect::from_x_y_ranges(leaf.rect.x_range(), leaf.rect.top()..=leaf.viewport.top());
+			let underline = Rect::from_min_max(
+				egui::pos2(header.left() + 4.0, header.bottom() - UNDERLINE),
+				egui::pos2(header.right() - 4.0, header.bottom()),
+			);
+			let color =
+				if focused.is_none_or(|focused| focused == path) { accent } else { accent.gamma_multiply(0.45) };
+			ui.painter().with_clip_rect(bar).rect_filled(underline, 1.0, color);
+		}
+	}
+
 	fn top_bar(&mut self, ui: &mut Ui) {
 		egui::Panel::top("top bar").exact_size(38.0).show(ui, |ui| {
 			ui.horizontal_centered(|ui| {
@@ -511,13 +576,14 @@ impl App {
 				ui.label(RichText::new("Acceleration").strong());
 				ui.add_space(10.0);
 
-				if ui.button(format!("{}  Open", icons::FOLDER_OPEN)).clicked() {
+				if quiet_button(ui, icons::FOLDER_OPEN, "Open").clicked() {
 					self.shell_requests.push(ShellRequest::PickFile);
 				}
-				ui.menu_button(format!("{}  New", icons::PLUS), |ui| {
+				let new_button = egui::Button::new(format!("{}  New", icons::PLUS)).frame_when_inactive(false);
+				egui::containers::menu::MenuButton::from_button(new_button).ui(ui, |ui| {
 					for kind in ToolKind::available() {
 						if ui.button(format!("{}  {}", kind.icon(), kind.name())).clicked() {
-							self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Tool(kind), leaf: None });
+							self.shell_requests.push(ShellRequest::StartTool { kind, leaf: None });
 						}
 					}
 					ui.separator();
@@ -528,19 +594,18 @@ impl App {
 
 				ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
 					ui.add_space(4.0);
-					if ui
-						.add(egui::Button::new(RichText::new(icons::GEAR_SIX).size(16.0)).frame(false))
-						.on_hover_text("Settings")
-						.clicked()
-					{
+					let settings =
+						egui::Button::new(RichText::new(icons::GEAR_SIX).size(16.0)).frame_when_inactive(false);
+					if ui.add(settings).on_hover_text("Settings").clicked() {
 						self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Settings, leaf: None });
 					}
-					let palette_hint = format!(
-						"{}  Commands  {}",
-						icons::MAGNIFYING_GLASS,
-						ui.ctx().format_shortcut(&palette_shortcut())
-					);
-					if ui.button(palette_hint).clicked() {
+					let dim = theme::colors(ui).dim;
+					let shortcut = ui.ctx().format_shortcut(&palette_shortcut());
+					let palette = egui::Button::new(
+						RichText::new(format!("{}  Commands   {shortcut}", icons::MAGNIFYING_GLASS)).color(dim),
+					)
+					.frame_when_inactive(false);
+					if ui.add(palette).clicked() {
 						self.palette.open();
 					}
 				});
@@ -606,17 +671,19 @@ impl App {
 		}
 
 		let entries = self.palette_entries();
-		let Some(egui_palette::Outcome::Picked { data, .. }) =
-			egui_palette::show(ctx, &mut self.palette, &entries, "Type a command")
-		else {
-			return;
+		// The palette reports Escape and backdrop clicks; closing it is up to the app.
+		let data = match egui_palette::show(ctx, &mut self.palette, &entries, "Type a command") {
+			Some(egui_palette::Outcome::Picked { data, .. }) => data,
+			Some(egui_palette::Outcome::Dismissed(_)) => {
+				self.palette.close();
+				return;
+			}
+			Some(egui_palette::Outcome::SubAction { .. }) | None => return,
 		};
 		self.palette.close();
 
 		match data {
-			PaletteAction::NewTab(kind) => {
-				self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Tool(kind), leaf: None })
-			}
+			PaletteAction::NewTab(kind) => self.shell_requests.push(ShellRequest::StartTool { kind, leaf: None }),
 			PaletteAction::Launch(kind, id) => {
 				let mut tool = kind.create();
 				let mut cx = Self::tool_context(&mut self.settings, &mut self.notify, &mut self.requests);
@@ -672,11 +739,12 @@ impl eframe::App for App {
 				.show_leaf_collapse_buttons(false)
 				.show_leaf_close_all_buttons(false)
 				.show_inside(ui, &mut viewer);
+			self.underline_active_tabs(ui);
 		} else {
 			egui::CentralPanel::default().show(ui, |ui| {
 				start::show(ui, &mut |spec| match spec {
 					start::StartAction::New(kind) => {
-						self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Tool(kind), leaf: None })
+						self.shell_requests.push(ShellRequest::StartTool { kind, leaf: None })
 					}
 					start::StartAction::Open => self.shell_requests.push(ShellRequest::PickFile),
 				})
@@ -750,9 +818,7 @@ impl TabViewer for Viewer<'_> {
 			TabContent::Start => {
 				let shell_requests = &mut *self.shell_requests;
 				start::show(ui, &mut |action| match action {
-					start::StartAction::New(kind) => {
-						shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Tool(kind), leaf: None })
-					}
+					start::StartAction::New(kind) => shell_requests.push(ShellRequest::StartTool { kind, leaf: None }),
 					start::StartAction::Open => shell_requests.push(ShellRequest::PickFile),
 				});
 			}
@@ -773,7 +839,7 @@ impl TabViewer for Viewer<'_> {
 			return;
 		};
 		if ui.button(format!("{}  New {} tab", icons::COPY, tool.kind().name())).clicked() {
-			self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Tool(tool.kind()), leaf: Some(path) });
+			self.shell_requests.push(ShellRequest::StartTool { kind: tool.kind(), leaf: Some(path) });
 		}
 	}
 
@@ -782,7 +848,7 @@ impl TabViewer for Viewer<'_> {
 		for kind in ToolKind::available() {
 			let text = format!("{}  {}", kind.icon(), kind.name());
 			if ui.button(text).on_hover_text(kind.summary()).clicked() {
-				self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Tool(kind), leaf: Some(path) });
+				self.shell_requests.push(ShellRequest::StartTool { kind, leaf: Some(path) });
 				ui.close();
 			}
 		}

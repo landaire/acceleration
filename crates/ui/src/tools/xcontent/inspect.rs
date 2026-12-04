@@ -41,6 +41,8 @@ use crate::tools::xcontent::volume::StfsMap;
 use crate::tools::xcontent::volume::SvodMap;
 use crate::widgets::common::format_size;
 use crate::widgets::common::hex_string;
+use crate::widgets::common::quiet_button;
+use crate::widgets::common::view_bar;
 use crate::widgets::hex::HexPanel;
 use crate::widgets::hex::Highlight;
 use crate::widgets::props::PropertyGrid;
@@ -156,6 +158,8 @@ pub struct StfsInspector {
 	tab: StfsTab,
 	selected_block: Option<usize>,
 	selected_table: Option<TableId>,
+	/// The entry selected in the selected table.
+	selected_slot: Option<usize>,
 	selected_file: Option<FileRef>,
 	scroll_to_block: Option<usize>,
 }
@@ -170,6 +174,7 @@ impl StfsInspector {
 			tab: StfsTab::Blocks,
 			selected_block: None,
 			selected_table: None,
+			selected_slot: None,
 			selected_file: None,
 			scroll_to_block: None,
 		}
@@ -189,14 +194,13 @@ impl StfsInspector {
 			},
 		);
 		egui::CentralPanel::no_frame().show(ui, |ui| {
-			ui.horizontal(|ui| {
-				for (tab, label) in
-					[(StfsTab::Blocks, "Blocks"), (StfsTab::Tables, "Hash tables"), (StfsTab::Files, "Files")]
-				{
-					ui.selectable_value(&mut self.tab, tab, label);
-				}
-			});
-			ui.separator();
+			view_bar(
+				ui,
+				&mut self.tab,
+				&[(StfsTab::Blocks, "Blocks"), (StfsTab::Tables, "Hash tables"), (StfsTab::Files, "Files")],
+				|_| {},
+			);
+			ui.add_space(4.0);
 			let detail_height = 150.0;
 			let list_height = (ui.available_height() - detail_height).max(120.0);
 			match self.tab {
@@ -508,7 +512,7 @@ impl StfsInspector {
 				}
 			});
 			if let Some(BlockOwner::File(index)) = owner
-				&& ui.button("Show chain").clicked()
+				&& quiet_button(ui, egui_phosphor::regular::LINK_SIMPLE, "Show chain").clicked()
 			{
 				self.tab = StfsTab::Files;
 				self.select_file(filesystem, map, FileRef::File(index));
@@ -584,6 +588,7 @@ impl StfsInspector {
 
 	fn select_table<A: Access>(&mut self, filesystem: &StfsFileSystem<A>, id: TableId) {
 		self.selected_table = Some(id);
+		self.selected_slot = None;
 		let address = self.resolve(filesystem, id).address as u64;
 		let colors = highlight_colors();
 		let mut highlights = vec![Highlight { range: address..address + BLOCK_SIZE as u64, color: colors.table }];
@@ -615,6 +620,7 @@ impl StfsInspector {
 			}
 		};
 		let mut clicked = None;
+		let mut opened = None;
 		TableBuilder::new(ui)
 			.id_salt("xcontent_stfs_entries")
 			.striped(true)
@@ -634,6 +640,7 @@ impl StfsInspector {
 			.body(|body| {
 				body.rows(ROW_HEIGHT, used, |mut row| {
 					let slot = row.index();
+					row.set_selected(self.selected_slot == Some(slot));
 					let entry = self.resolve(filesystem, id).entry(slot);
 					let (covers, check, info) = match below {
 						None => {
@@ -675,12 +682,18 @@ impl StfsInspector {
 					row.col(|ui| check_label(ui, check));
 					row.col(|ui| mono(ui, entry.map(|entry| hex_string(entry.hash.as_bytes())).unwrap_or_default()));
 					if row.response().double_clicked() {
+						opened = Some(slot);
+					} else if row.response().clicked() {
 						clicked = Some(slot);
 					}
 				});
 			});
 
 		if let Some(slot) = clicked {
+			self.select_slot(filesystem, id, slot);
+		}
+		// A double click goes to what the entry covers.
+		if let Some(slot) = opened {
 			match below {
 				None => {
 					let block = id.first_block().0 + slot;
@@ -693,6 +706,19 @@ impl StfsInspector {
 				}
 			}
 		}
+	}
+
+	/// Selects entry `slot` of table `id` and shows it in the table's bytes.
+	fn select_slot<A: Access>(&mut self, filesystem: &StfsFileSystem<A>, id: TableId, slot: usize) {
+		self.selected_slot = Some(slot);
+		let address = self.resolve(filesystem, id).address as u64;
+		let entry = address + (slot * HASH_ENTRY_SIZE) as u64;
+		let colors = highlight_colors();
+		self.hex.set_highlights(vec![
+			Highlight { range: address..address + BLOCK_SIZE as u64, color: colors.table },
+			Highlight { range: entry..entry + HASH_ENTRY_SIZE as u64, color: colors.entry },
+		]);
+		self.hex.select(entry..entry + HASH_ENTRY_SIZE as u64);
 	}
 
 	fn file_list<A: Access>(&mut self, ui: &mut Ui, filesystem: &StfsFileSystem<A>, map: &StfsMap) {
@@ -931,11 +957,8 @@ impl SvodInspector {
 			},
 		);
 		egui::CentralPanel::no_frame().show(ui, |ui| {
-			ui.horizontal(|ui| {
-				ui.selectable_value(&mut self.tab, SvodTab::Groups, "Hash tree");
-				ui.selectable_value(&mut self.tab, SvodTab::Files, "Files");
-			});
-			ui.separator();
+			view_bar(ui, &mut self.tab, &[(SvodTab::Groups, "Hash tree"), (SvodTab::Files, "Files")], |_| {});
+			ui.add_space(4.0);
 			let half = (ui.available_height() / 2.0).max(120.0);
 			match self.tab {
 				SvodTab::Groups => {

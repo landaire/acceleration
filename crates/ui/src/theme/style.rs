@@ -129,6 +129,9 @@ fn base_style(visuals: Visuals) -> Style {
 			resize_grab_radius_side: 6.0,
 			resize_grab_radius_corner: 12.0,
 			show_tooltips_only_when_still: true,
+			// A selectable label takes clicks and drags itself, so rows of labels in a clickable
+			// table or list never see them. Values are copied through their context menus.
+			selectable_labels: false,
 			..Default::default()
 		},
 		visuals,
@@ -198,34 +201,38 @@ fn visuals(tones: &Tones, base: Visuals, shadow_alpha: u8) -> Visuals {
 	}
 }
 
-/// Tab strip styling: the active tab merges into its page, inactive tabs recede into the surface.
+/// Tab strip styling, matching `view_bar`: tabs are labels on the page's surface, dim until
+/// hovered or active. The app underlines the active tab with the accent.
 pub fn dock_style(egui_style: &Style) -> egui_dock::Style {
 	let tones = if egui_style.visuals.dark_mode { &DARK } else { &LIGHT };
 
 	let mut style = egui_dock::Style::from_egui(egui_style);
-	style.tab_bar.bg_fill = tones.surface;
+	style.tab_bar.bg_fill = tones.panel;
 	style.tab_bar.hline_color = tones.border;
-	style.tab_bar.corner_radius = CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 };
-	style.tab_bar.height = 32.0;
+	style.tab_bar.corner_radius = CornerRadius::ZERO;
+	style.tab_bar.height = 34.0;
 
 	style.tab.active.bg_fill = tones.panel;
 	style.tab.active.text_color = tones.text_bright;
-	style.tab.active.outline_color = tones.border;
+	style.tab.active.outline_color = Color32::TRANSPARENT;
+	style.tab.active.corner_radius = CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 };
 	style.tab.focused = style.tab.active.clone();
-	style.tab.inactive.bg_fill = tones.surface;
+	style.tab.inactive = style.tab.active.clone();
 	style.tab.inactive.text_color = tones.text_dim;
-	style.tab.inactive.outline_color = Color32::TRANSPARENT;
+	style.tab.hovered = style.tab.active.clone();
 	style.tab.hovered.bg_fill = tones.widget;
-	style.tab.hovered.text_color = tones.text_bright;
-	style.tab.hovered.outline_color = Color32::TRANSPARENT;
 	style.tab.active_with_kb_focus = style.tab.active.clone();
 	style.tab.focused_with_kb_focus = style.tab.focused.clone();
 	style.tab.inactive_with_kb_focus = style.tab.inactive.clone();
 	style.tab.inactive_with_kb_focus.outline_color = tones.accent;
-	style.tab.hline_below_active_tab_name = false;
+	style.tab.hline_below_active_tab_name = true;
 	style.tab.tab_body.stroke = Stroke::NONE;
 	style.tab.tab_body.bg_fill = tones.panel;
 	style.tab.tab_body.inner_margin = Margin::same(0);
+
+	style.buttons.add_tab_align = egui_dock::TabAddAlign::Left;
+	style.buttons.add_tab_bg_fill = tones.widget;
+	style.buttons.add_tab_border_color = Color32::TRANSPARENT;
 
 	style.separator.color_dragged = tones.accent;
 	style.overlay.selection_color =

@@ -7,6 +7,8 @@ mod panels;
 use std::io;
 use std::sync::Arc;
 
+use egui::Align;
+use egui::Layout;
 use egui::RichText;
 use egui::Ui;
 use egui_phosphor::regular as icons;
@@ -41,10 +43,13 @@ use crate::tools::ToolKind;
 use crate::widgets::common::empty_state;
 use crate::widgets::common::error_banner;
 use crate::widgets::common::hex_string;
+use crate::widgets::common::overflow_menu;
 use crate::widgets::common::page;
 use crate::widgets::common::progress_view;
+use crate::widgets::common::quiet_button;
 use crate::widgets::common::tool_button;
-use crate::widgets::common::toolbar;
+use crate::widgets::common::view_bar;
+use crate::widgets::copy::menu_item;
 use crate::widgets::hex::HexPanel;
 
 use filesystem::FilesystemView;
@@ -1118,7 +1123,7 @@ impl Tool for FlashTool {
 	}
 }
 
-/// The toolbar, the CPU key bar, the panel switcher, the panel and the status line.
+/// The view bar with the actions, the CPU key bar, the panel and the status line.
 fn document_ui(
 	ui: &mut Ui,
 	document: &mut Document,
@@ -1126,69 +1131,152 @@ fn document_ui(
 	cx: &mut ToolContext<'_>,
 ) -> Vec<Action> {
 	let mut actions = Vec::new();
-	toolbar(ui, |ui| {
-		if tool_button(ui, icons::FOLDER_OPEN, "Open").clicked() {
-			actions.push(Action::Open);
-		}
-		let writable = document.file.as_ref().is_some_and(FileHandle::is_writable);
-		if ui
-			.add_enabled(document.modified && writable, egui::Button::new(format!("{}  Save", icons::FLOPPY_DISK)))
-			.clicked()
-		{
-			actions.push(Action::Save);
-		}
-		if tool_button(ui, icons::DOWNLOAD_SIMPLE, "Save as").clicked() {
-			actions.push(Action::SaveAs);
-		}
-		ui.separator();
-		ui.add_enabled_ui(busy.is_none(), |ui| {
-			if document.is_raw() {
-				if tool_button(ui, icons::SCISSORS, "Remove ECC").clicked() {
-					actions.push(Action::RemoveEcc);
-				}
-				if tool_button(ui, icons::ARROWS_CLOCKWISE, "Recompute ECC").clicked() {
-					actions.push(Action::RecomputeEcc);
-				}
-			} else if tool_button(ui, icons::PLUS_SQUARE, "Add ECC").clicked() {
-				actions.push(Action::AddEcc);
-			}
+	let mut panel = document.panel;
+	let views = Panel::ALL.map(|panel| (panel, panel.label()));
+	view_bar(ui, &mut panel, &views, |ui| {
+		ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+			bar_actions(ui, document, busy, &mut cx.settings.flash, &mut actions);
 		});
-		if let Some(status) = busy {
-			ui.spinner();
-			ui.label(RichText::new(status).color(theme::colors(ui).dim));
-		}
 	});
+	document.panel = panel;
 	key_bar(ui, document, &mut cx.settings.flash);
 
 	egui::Panel::bottom(ui.scope_id().with("flash_status")).show(ui, |ui| status_line(ui, document));
-	egui::Panel::top(ui.scope_id().with("flash_panels")).show(ui, |ui| {
-		ui.horizontal(|ui| {
-			for panel in Panel::ALL {
-				ui.selectable_value(&mut document.panel, panel, panel.label());
-			}
-		});
-	});
-	egui::CentralPanel::default().show(ui, |ui| {
-		let panel_actions = match document.panel {
-			Panel::Overview => panels::overview(ui, document),
-			Panel::Loaders => panels::loaders(ui, document),
-			Panel::KeyVault => panels::key_vault(ui, document, busy.is_some()),
-			Panel::Smc => panels::smc(ui, document, busy.is_some()),
-			Panel::Blocks => panels::blocks(ui, document),
-			Panel::Filesystem => {
-				document.filesystem.ui(ui, &document.bytes, &document.name, cx);
-				Vec::new()
-			}
-		};
-		actions.extend(panel_actions);
+	egui::CentralPanel::default().show(ui, |ui| match document.panel {
+		Panel::Overview => panels::overview(ui, document),
+		Panel::Loaders => actions.extend(panels::loaders(ui, document)),
+		Panel::KeyVault => panels::key_vault(ui, document),
+		Panel::Smc => panels::smc(ui, document),
+		Panel::Blocks => panels::blocks(ui, document),
+		Panel::Filesystem => document.filesystem.ui(ui, &document.bytes, &document.name, cx),
 	});
 
 	actions
 }
 
+/// The right side of the view bar, laid out right to left: the primary save action, the overflow
+/// menu, the panel's extract action and the busy status.
+fn bar_actions(
+	ui: &mut Ui,
+	document: &Document,
+	busy: Option<&'static str>,
+	settings: &mut FlashSettings,
+	actions: &mut Vec<Action>,
+) {
+	let colors = theme::colors(ui);
+	let writable = document.file.as_ref().is_some_and(FileHandle::is_writable);
+	let idle = busy.is_none();
+	let decrypted_key_vault =
+		matches!(document.report.key_vault(), Ok(Some(slot)) if matches!(slot.decrypted, Some(Ok(_))));
+	let can_replace_key_vault = idle && document.cpu_key.is_some() && document.key_status != KeyStatus::Wrong;
+
+	if writable {
+		let save = ui.add_enabled(document.modified, egui::Button::new(format!("{}  Save", icons::FLOPPY_DISK)));
+		if save.clicked() {
+			actions.push(Action::Save);
+		}
+	} else if tool_button(ui, icons::DOWNLOAD_SIMPLE, "Save as").clicked() {
+		actions.push(Action::SaveAs);
+	}
+
+	overflow_menu(ui, |ui| {
+		match document.panel {
+			Panel::Loaders => {
+				if menu_item(ui, icons::DOWNLOAD_SIMPLE, "Extract all loaders") {
+					actions.push(Action::ExtractLoaders);
+				}
+				ui.separator();
+			}
+			Panel::KeyVault => {
+				if menu_item(ui, icons::LOCK, "Extract encrypted") {
+					actions.push(Action::ExtractKeyVault { decrypted: false });
+				}
+				let replace = ui
+					.add_enabled(can_replace_key_vault, egui::Button::new(format!("{}  Replace", icons::SWAP)))
+					.on_disabled_hover_text("Needs the CPU key");
+				if replace.clicked() {
+					actions.push(Action::Replace(Replacement::KeyVault));
+				}
+				ui.separator();
+			}
+			Panel::Smc => {
+				if menu_item(ui, icons::LOCK, "Extract encrypted") {
+					actions.push(Action::ExtractSmc { decrypted: false });
+				}
+				if ui.add_enabled(idle, egui::Button::new(format!("{}  Replace", icons::SWAP))).clicked() {
+					actions.push(Action::Replace(Replacement::Smc));
+				}
+				ui.separator();
+			}
+			Panel::Overview | Panel::Blocks | Panel::Filesystem => {}
+		}
+
+		if menu_item(ui, icons::FOLDER_OPEN, "Open") {
+			actions.push(Action::Open);
+		}
+		if writable && menu_item(ui, icons::DOWNLOAD_SIMPLE, "Save as") {
+			actions.push(Action::SaveAs);
+		}
+		ui.separator();
+		ui.add_enabled_ui(idle, |ui| {
+			if document.is_raw() {
+				if menu_item(ui, icons::SCISSORS, "Remove ECC") {
+					actions.push(Action::RemoveEcc);
+				}
+				if menu_item(ui, icons::ARROWS_CLOCKWISE, "Recompute ECC") {
+					actions.push(Action::RecomputeEcc);
+				}
+			} else if menu_item(ui, icons::PLUS_SQUARE, "Add ECC") {
+				actions.push(Action::AddEcc);
+			}
+		});
+		ui.separator();
+		if menu_item(ui, icons::COPY, "Copy 1BL key") {
+			ui.ctx().copy_text(hex_string(&BOOT_ROM_CB_KEY));
+		}
+		let mut remember = settings.remember_cpu_keys;
+		if ui
+			.checkbox(&mut remember, "Remember CPU keys")
+			.on_hover_text("Keep verified CPU keys by console serial")
+			.changed()
+		{
+			settings.remember_cpu_keys = remember;
+			if remember {
+				if document.key_status == KeyStatus::Verified {
+					document.remember_key(settings);
+				}
+			} else {
+				settings.known_cpu_keys.clear();
+			}
+		}
+	});
+
+	let extract = match document.panel {
+		Panel::KeyVault => {
+			Some((decrypted_key_vault, Action::ExtractKeyVault { decrypted: true }, "Needs the CPU key"))
+		}
+		Panel::Smc => Some((true, Action::ExtractSmc { decrypted: true }, "")),
+		Panel::Overview | Panel::Loaders | Panel::Blocks | Panel::Filesystem => None,
+	};
+	if let Some((enabled, action, disabled_hint)) = extract {
+		let response = ui
+			.add_enabled_ui(enabled, |ui| quiet_button(ui, icons::LOCK_OPEN, "Extract"))
+			.inner
+			.on_disabled_hover_text(disabled_hint);
+		if response.clicked() {
+			actions.push(action);
+		}
+	}
+
+	if let Some(status) = busy {
+		ui.label(RichText::new(status).color(colors.dim));
+		ui.spinner();
+	}
+}
+
 fn key_bar(ui: &mut Ui, document: &mut Document, settings: &mut FlashSettings) {
 	let colors = theme::colors(ui);
-	egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+	egui::Frame::new().inner_margin(egui::Margin { left: 18, right: 10, top: 6, bottom: 6 }).show(ui, |ui| {
 		ui.horizontal_wrapped(|ui| {
 			ui.label(RichText::new("CPU key").color(colors.dim));
 			let field = ui.add(
@@ -1202,22 +1290,6 @@ fn key_bar(ui: &mut Ui, document: &mut Document, settings: &mut FlashSettings) {
 				document.apply_key_text(settings);
 			}
 
-			let mut remember = settings.remember_cpu_keys;
-			if ui
-				.checkbox(&mut remember, "Remember")
-				.on_hover_text("Keep verified CPU keys by console serial")
-				.changed()
-			{
-				settings.remember_cpu_keys = remember;
-				if remember {
-					if document.key_status == KeyStatus::Verified {
-						document.remember_key(settings);
-					}
-				} else {
-					settings.known_cpu_keys.clear();
-				}
-			}
-
 			let (tone, text) = match &document.key_status {
 				KeyStatus::Empty => (None, String::new()),
 				KeyStatus::Invalid(message) => (Some(StatusTone::Error), message.clone()),
@@ -1227,16 +1299,6 @@ fn key_bar(ui: &mut Ui, document: &mut Document, settings: &mut FlashSettings) {
 			};
 			if let Some(tone) = tone {
 				ui.label(RichText::new(format!("{}  {text}", tone.icon())).color(tone.color(ui)));
-			}
-
-			ui.separator();
-			ui.label(RichText::new("1BL key").color(colors.dim));
-			let one_bl = hex_string(&BOOT_ROM_CB_KEY);
-			let response = ui
-				.add(egui::Label::new(RichText::new(&one_bl).monospace().color(colors.dim)).sense(egui::Sense::click()))
-				.on_hover_text(format!("{}  Copy", icons::COPY));
-			if response.clicked() {
-				ui.ctx().copy_text(one_bl);
 			}
 		});
 	});

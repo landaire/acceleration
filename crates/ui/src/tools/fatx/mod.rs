@@ -61,10 +61,11 @@ use crate::tools::fatx::source::Origin;
 use crate::tools::fatx::view::DeviceAction;
 use crate::widgets::common::empty_state;
 use crate::widgets::common::error_banner;
-use crate::widgets::common::format_size;
+use crate::widgets::common::overflow_menu;
 use crate::widgets::common::progress_view;
 use crate::widgets::common::tool_button;
-use crate::widgets::common::toolbar;
+use crate::widgets::common::view_bar;
+use crate::widgets::copy::menu_item;
 use crate::widgets::explorer::DirCache;
 use crate::widgets::explorer::DirState;
 use crate::widgets::explorer::Explorer;
@@ -80,6 +81,8 @@ const OPEN_IMAGE: &str = "fatx.open-image";
 const EXTRACT: &str = "fatx.extract";
 const ADD_FILES: &str = "fatx.add-files";
 const SCAN: &str = "fatx.scan";
+const CHECK: &str = "fatx.check";
+const ADD_FOLDER: &str = "fatx.add-folder";
 
 pub const LAUNCH_COMMANDS: &[Command] =
 	&[Command { id: OPEN_USB, title: "Open USB drive" }, Command { id: OPEN_IMAGE, title: "Open disk image" }];
@@ -87,6 +90,8 @@ pub const LAUNCH_COMMANDS: &[Command] =
 const TAB_COMMANDS: &[Command] = &[
 	Command { id: EXTRACT, title: "Extract" },
 	Command { id: ADD_FILES, title: "Add files" },
+	Command { id: ADD_FOLDER, title: "Add folder" },
+	Command { id: CHECK, title: "Check volume" },
 	Command { id: SCAN, title: "Scan for deleted files" },
 ];
 
@@ -130,6 +135,9 @@ enum SessionRequest {
 	Extract,
 	PickFiles,
 	Scan,
+	Check,
+	AddFolder,
+	Recover,
 	Edit { partition: usize, edit: Edit },
 }
 
@@ -392,6 +400,8 @@ impl Tool for FatxTool {
 			EXTRACT => Queued::Session(SessionRequest::Extract),
 			ADD_FILES => Queued::Session(SessionRequest::PickFiles),
 			SCAN => Queued::Session(SessionRequest::Scan),
+			CHECK => Queued::Session(SessionRequest::Check),
+			ADD_FOLDER => Queued::Session(SessionRequest::AddFolder),
 			_ => return,
 		};
 		self.queued.push(queued);
@@ -625,6 +635,29 @@ impl Session {
 				self.view = View::Deleted;
 				self.scan(ctx, cx, partition);
 			}
+			SessionRequest::Check => {
+				let Some(partition) = self.browser.as_ref().map(|browser| browser.partition) else {
+					cx.notify.warning("Select a partition to check");
+					return;
+				};
+				self.check(ctx, cx, partition);
+			}
+			SessionRequest::AddFolder => {
+				let Some(browser) = &self.browser else {
+					cx.notify.warning("Select a partition to add a folder to");
+					return;
+				};
+				if let Some(reason) = self.info.read_only {
+					cx.notify.error(format!("Cannot add files: {reason}"));
+					return;
+				}
+				self.picks.push(Pick::Folder {
+					partition: browser.partition,
+					directory: browser.target_directory(),
+					task: crate::io::pick_folder(ctx, crate::io::FolderAccess::Read),
+				});
+			}
+			SessionRequest::Recover => self.recover(ctx, cx),
 			SessionRequest::Edit { partition, edit } => self.edit(ctx, cx, partition, edit),
 		}
 	}
@@ -1036,25 +1069,17 @@ impl Session {
 		let colors = theme::colors(ui);
 		let mut action = None;
 
-		toolbar(ui, |ui| {
-			ui.label(RichText::new(ToolKind::Fatx.icon()).color(colors.accent));
-			ui.label(RichText::new(&self.info.name).strong().color(colors.strong));
-			let kind = self.info.kind.map_or_else(|| "FATX volume".to_owned(), |kind| capitalized(kind.description()));
-			ui.label(RichText::new(format!("{kind}, {}", format_size(self.info.length))).color(colors.dim));
-			ui.add_space(12.0);
-			ui.selectable_value(&mut self.view, View::Files, format!("{}  Files", icons::TREE_STRUCTURE));
-			ui.selectable_value(&mut self.view, View::Deleted, format!("{}  Deleted files", icons::DETECTIVE));
-			ui.selectable_value(&mut self.view, View::Device, format!("{}  Device", icons::HARD_DRIVES));
-			ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-				if crate::widgets::common::icon_button(ui, icons::X, "Close").clicked() {
-					action = Some(SessionAction::Close);
-				}
-				if let Some(reason) = self.info.read_only {
-					ui.label(RichText::new(format!("{}  Read-only", icons::LOCK_SIMPLE)).color(colors.dim))
-						.on_hover_text(reason.to_string());
-				}
-			});
-		});
+		let mut view = self.view;
+		let request = view_bar(
+			ui,
+			&mut view,
+			&[(View::Files, "Files"), (View::Deleted, "Deleted files"), (View::Device, "Device")],
+			|ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.bar_ui(ui, &mut action)).inner,
+		);
+		self.view = view;
+		if let Some(request) = request {
+			self.handle(&ctx, cx, request);
+		}
 
 		if self.operation.is_running() {
 			egui::Panel::bottom("fatx operation").show(ui, |ui| {
@@ -1111,54 +1136,112 @@ impl Session {
 		action
 	}
 
-	fn files_ui(&mut self, ui: &mut Ui, ctx: &egui::Context, cx: &mut ToolContext<'_>) {
+	/// The right side of the view bar, laid out right to left: the view's primary action, the
+	/// overflow menu and the view's status.
+	fn bar_ui(&mut self, ui: &mut Ui, action: &mut Option<SessionAction>) -> Option<SessionRequest> {
 		let colors = theme::colors(ui);
+		let busy = self.operation.is_running();
+		let writable = self.writable();
+		let browsed = self.browser.as_ref().map(|browser| browser.partition);
+		let check = browsed
+			.and_then(|partition| self.info.partitions.get(partition))
+			.and_then(|partition| partition.summary())
+			.map(|summary| summary.check.clone());
+		let scanned = self
+			.partition
+			.is_some_and(|partition| self.scan.as_ref().is_some_and(|scan| scan.report.partition == partition));
+		let mut request = None;
+
+		if self.view == View::Deleted
+			&& let Some(scan) = self.scan.as_ref().filter(|_| scanned)
+		{
+			let recover = ui.add_enabled(
+				!busy && !scan.selected.is_empty(),
+				egui::Button::new(format!("{}  Recover {}", icons::DOWNLOAD_SIMPLE, scan.selected.len())),
+			);
+			if recover.clicked() {
+				request = Some(SessionRequest::Recover);
+			}
+		}
+
+		overflow_menu(ui, |ui| {
+			match self.view {
+				View::Files if browsed.is_some() => {
+					let check_volume = egui::Button::new(format!("{}  Check volume", icons::SHIELD_CHECK));
+					if ui.add_enabled(!busy, check_volume).clicked() {
+						request = Some(SessionRequest::Check);
+					}
+					if writable {
+						let add = egui::Button::new(format!("{}  Add folder", icons::FOLDER_PLUS));
+						if ui.add_enabled(!busy, add).clicked() {
+							request = Some(SessionRequest::AddFolder);
+						}
+						if matches!(check, Some(Check::Warnings(_))) {
+							ui.checkbox(&mut self.force, "Write despite warnings");
+						}
+					}
+					ui.separator();
+				}
+				View::Deleted if scanned => {
+					let rescan = egui::Button::new(format!("{}  Scan again", icons::ARROW_CLOCKWISE));
+					if ui.add_enabled(!busy, rescan).clicked() {
+						request = Some(SessionRequest::Scan);
+					}
+					if let Some(scan) = &mut self.scan {
+						ui.checkbox(&mut scan.read_in_use, "Read clusters in use").on_hover_text(
+							"Also read the clusters the FAT has given to other files since the deletion",
+						);
+					}
+					ui.separator();
+				}
+				_ => {}
+			}
+			if menu_item(ui, icons::X, "Close") {
+				*action = Some(SessionAction::Close);
+			}
+		});
+
+		if let Some(reason) = self.info.read_only {
+			ui.label(RichText::new(icons::LOCK_SIMPLE).color(colors.dim)).on_hover_text(format!("Read-only: {reason}"));
+		}
+
+		match self.view {
+			View::Files => {
+				// An unchecked volume is the usual state; the bar shows only a result.
+				if let Some(check) = check.as_ref().filter(|check| !matches!(check, Check::Unchecked)) {
+					view::check_label(ui, check);
+				}
+			}
+			View::Deleted => {
+				if let Some(scan) = self.scan.as_ref().filter(|_| scanned) {
+					let report = &scan.report;
+					let files = if report.found.len() == 1 {
+						"1 file".to_owned()
+					} else {
+						format!("{} files", report.found.len())
+					};
+					let summary = format!(
+						"{files}, {} free clusters scanned, {} signatures carved",
+						report.scanned_clusters, report.carved
+					);
+					ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+						ui.add(egui::Label::new(RichText::new(&summary).color(colors.dim)).truncate())
+							.on_hover_text(&summary);
+					});
+				}
+			}
+			View::Device => {}
+		}
+
+		request
+	}
+
+	fn files_ui(&mut self, ui: &mut Ui, ctx: &egui::Context, cx: &mut ToolContext<'_>) {
 		let writable = self.writable();
 		let Some(partition) = self.browser.as_ref().map(|browser| browser.partition) else {
 			empty_state(ui, icons::HARD_DRIVES, "No volume", "No partition of the device holds a FATX volume", |_| {});
 			return;
 		};
-		let check = self
-			.info
-			.partitions
-			.get(partition)
-			.and_then(|partition| partition.summary())
-			.map(|summary| summary.check.clone());
-
-		let busy = self.operation.is_running();
-		let mut check_requested = false;
-		let mut add_folder = false;
-		ui.horizontal(|ui| {
-			ui.label(RichText::new(self.partition_name(partition)).strong().color(colors.strong));
-			if let Some(check) = &check {
-				view::check_label(ui, check);
-			}
-			ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-				check_requested = ui
-					.add_enabled(!busy, egui::Button::new(format!("{}  Check", icons::SHIELD_CHECK)))
-					.on_hover_text("Walk every directory and check every chain")
-					.clicked();
-				if writable {
-					add_folder = ui
-						.add_enabled(!busy, egui::Button::new(format!("{}  Add folder", icons::FOLDER_PLUS)))
-						.clicked();
-				}
-				if writable && matches!(check, Some(Check::Warnings(_))) {
-					ui.checkbox(&mut self.force, "Write despite warnings");
-				}
-			});
-		});
-		if check_requested {
-			self.check(ctx, cx, partition);
-		}
-		if add_folder {
-			let directory = self.browser.as_ref().map(Browser::target_directory).unwrap_or_default();
-			self.picks.push(Pick::Folder {
-				partition,
-				directory,
-				task: crate::io::pick_folder(ctx, crate::io::FolderAccess::Read),
-			});
-		}
 
 		let config = ExplorerConfig {
 			can_import: writable,
@@ -1197,7 +1280,7 @@ impl Session {
 	}
 
 	fn deleted_ui(&mut self, ui: &mut Ui, ctx: &egui::Context, cx: &mut ToolContext<'_>) {
-		let colors = theme::colors(ui);
+		let busy = self.operation.is_running();
 		let Some(partition) = self.partition else {
 			empty_state(ui, icons::DETECTIVE, "No volume", "No partition of the device holds a FATX volume", |_| {});
 			return;
@@ -1213,10 +1296,7 @@ impl Session {
 				"Deleted records, orphaned records and free cluster contents",
 				|ui| {
 					start = ui
-						.add_enabled(
-							!self.operation.is_running(),
-							egui::Button::new(format!("{}  Scan", icons::MAGNIFYING_GLASS)),
-						)
+						.add_enabled(!busy, egui::Button::new(format!("{}  Scan", icons::MAGNIFYING_GLASS)))
 						.clicked();
 				},
 			);
@@ -1226,54 +1306,11 @@ impl Session {
 			return;
 		};
 
-		let busy = self.operation.is_running();
-		let mut recover = false;
-		let mut rescan = false;
-		ui.horizontal(|ui| {
-			let report = &scan.report;
-			let files =
-				if report.found.len() == 1 { "1 file".to_owned() } else { format!("{} files", report.found.len()) };
-			let summary = format!(
-				"{files}, {} free clusters scanned, {} signatures carved",
-				report.scanned_clusters, report.carved
-			);
-			ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-				recover = ui
-					.add_enabled(
-						!busy && !scan.selected.is_empty(),
-						egui::Button::new(format!("{}  Recover {}", icons::DOWNLOAD_SIMPLE, scan.selected.len())),
-					)
-					.clicked();
-				ui.checkbox(&mut scan.read_in_use, "Read clusters in use")
-					.on_hover_text("Also read the clusters the FAT has given to other files since the deletion");
-				if ui.button("Select none").clicked() {
-					scan.selected.clear();
-				}
-				if ui.button("Select all").clicked() {
-					scan.selected = (0..scan.report.found.len()).collect();
-				}
-				rescan = ui
-					.add_enabled(!busy, egui::Button::new(format!("{}  Scan again", icons::ARROW_CLOCKWISE)))
-					.clicked();
-				ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-					ui.add(egui::Label::new(RichText::new(&summary).color(colors.dim)).truncate())
-						.on_hover_text(&summary);
-				});
-			});
-		});
-		ui.separator();
 		if let Some(index) = view::found_table(ui, &scan.report, &mut scan.selected)
 			&& !busy
 		{
 			scan.selected = std::iter::once(index).collect();
-			recover = true;
-		}
-
-		if recover {
 			self.recover(ctx, cx);
-		}
-		if rescan {
-			self.scan(ctx, cx, partition);
 		}
 	}
 

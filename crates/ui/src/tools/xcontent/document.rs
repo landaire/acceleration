@@ -11,6 +11,7 @@ use egui::Layout;
 use egui::RichText;
 use egui::Ui;
 use egui_phosphor::regular as icons;
+use stfs::StfsFormat;
 use xcontent::Package;
 use xcontent::RequiredMetadata;
 use xenon_io::SharedBytes;
@@ -65,9 +66,13 @@ use crate::tools::xcontent::volume::relative_to;
 use crate::tools::xcontent::volume::stamp_new;
 use crate::widgets::common::card;
 use crate::widgets::common::format_size;
+use crate::widgets::common::overflow_menu;
 use crate::widgets::common::page;
 use crate::widgets::common::progress_view;
+use crate::widgets::common::quiet_button;
 use crate::widgets::common::tool_button;
+use crate::widgets::common::view_bar;
+use crate::widgets::copy::menu_item;
 use crate::widgets::explorer::DirCache;
 use crate::widgets::explorer::DirState;
 use crate::widgets::explorer::Explorer;
@@ -77,7 +82,7 @@ use crate::widgets::explorer::ExplorerEntry;
 use crate::widgets::explorer::ExplorerMenuItem;
 use crate::widgets::explorer::join_path;
 use crate::widgets::explorer::parent_of;
-use crate::widgets::props::PropertyGrid;
+use crate::widgets::props::InfoView;
 
 const IMAGE_FILTERS: &[FileFilter] = &[FileFilter { name: "Images", extensions: &["png", "jpg", "jpeg"] }];
 
@@ -390,7 +395,7 @@ impl Document {
 		}
 
 		ui.add_enabled_ui(!self.saving_package(), |ui| {
-			self.toolbar(ui, cx);
+			self.bar(ui, cx);
 			match self.section {
 				Section::Header => {
 					egui::ScrollArea::vertical().id_salt("xcontent_header_scroll").auto_shrink(false).show(ui, |ui| {
@@ -403,17 +408,17 @@ impl Document {
 		});
 	}
 
-	fn toolbar(&mut self, ui: &mut Ui, cx: &mut ToolContext<'_>) {
+	/// The view tabs, the file actions of the file view, and the commit controls.
+	fn bar(&mut self, ui: &mut Ui, cx: &mut ToolContext<'_>) {
+		const SECTIONS: &[(Section, &str)] =
+			&[(Section::Header, "Header"), (Section::Files, "Files"), (Section::Advanced, "Advanced")];
+
 		let colors = theme::colors(ui);
-		crate::widgets::common::toolbar(ui, |ui| {
-			for (section, label) in
-				[(Section::Header, "Header"), (Section::Files, "Files"), (Section::Advanced, "Advanced")]
-			{
-				ui.selectable_value(&mut self.section, section, label);
-			}
-			if self.section == Section::Files {
-				ui.separator();
-				self.file_buttons(ui);
+		let files = self.section == Section::Files;
+		let mut section = self.section;
+		view_bar(ui, &mut section, SECTIONS, |ui| {
+			if files {
+				self.file_actions(ui);
 			}
 			if self.extracting.is_running() || self.importing.is_running() || !self.saves.is_empty() {
 				ui.spinner();
@@ -431,9 +436,12 @@ impl Document {
 						for choice in SignatureChoice::ALL {
 							ui.selectable_value(&mut self.signature, choice, choice.label());
 						}
-					});
+					})
+					.response
+					.on_hover_text("Sign as");
+				self.commit_options(ui, cx);
 				if self.unsaved.is_some()
-					&& tool_button(ui, icons::FLOPPY_DISK, "Save")
+					&& quiet_button(ui, icons::FLOPPY_DISK, "Save")
 						.on_hover_text("The last commit was not saved")
 						.clicked()
 				{
@@ -445,24 +453,41 @@ impl Document {
 				}
 			});
 		});
+		if section != self.section {
+			self.section = section;
+			ui.ctx().request_repaint();
+		}
 	}
 
-	/// The file actions the explorer's own toolbar does not offer.
-	fn file_buttons(&mut self, ui: &mut Ui) {
-		let selection = self.explorer.selection();
-		let single_file = match selection.as_slice() {
-			[path] => self.volume().is_some_and(|volume| !volume.is_dir(path)).then(|| path.clone()),
-			_ => None,
-		};
-		if tool_button(ui, icons::FOLDER_SIMPLE_PLUS, "Import folder").clicked() {
-			self.import_dir = self.target_dir(&selection);
-			self.picking_folder.set(crate::io::pick_folder(ui.ctx(), crate::io::FolderAccess::Read));
+	/// The rarely changed options of the next commit: the STFS format and the LIVE and PIRS key.
+	fn commit_options(&mut self, ui: &mut Ui, cx: &mut ToolContext<'_>) {
+		let mut pick_key = false;
+		let strong = &mut cx.settings.xcontent.strong_key;
+		let volume = self.volume_mut();
+		overflow_menu(ui, |ui| {
+			if let Some(Volume::Stfs(volume)) = volume {
+				ui.menu_button("STFS format", |ui| {
+					for format in FormatChoice::ALL {
+						ui.radio_value(&mut volume.format, format, format.label());
+					}
+				});
+				ui.checkbox(&mut volume.compact, "Compact").on_hover_text("Drop the free blocks of a read-only volume");
+				ui.separator();
+			}
+			ui.menu_button("LIVE and PIRS key", |ui| pick_key = strong_key_items(ui, strong));
+		});
+
+		if pick_key {
+			self.picking_key.set(crate::io::pick_file(ui.ctx(), &[]));
 		}
-		if ui.add_enabled(single_file.is_some(), egui::Button::new(format!("{}  Replace", icons::SWAP))).clicked() {
-			self.replace_target = single_file;
-			self.picking_replacement.set(crate::io::pick_file(ui.ctx(), &[]));
+	}
+
+	/// The file actions the explorer's own toolbar and context menu do not offer.
+	fn file_actions(&mut self, ui: &mut Ui) {
+		if quiet_button(ui, icons::FOLDER_SIMPLE_PLUS, "Import folder").clicked() {
+			self.add_folder(ui.ctx());
 		}
-		if tool_button(ui, icons::DOWNLOAD_SIMPLE, "Extract all").clicked() {
+		if quiet_button(ui, icons::DOWNLOAD_SIMPLE, "Extract all").clicked() {
 			self.extract_all(ui.ctx());
 		}
 	}
@@ -474,14 +499,11 @@ impl Document {
 				for line in lines {
 					ui.label(line);
 				}
-				if ui.small_button("Dismiss").clicked() {
-					dismissed = true;
-				}
+				dismissed = ui.horizontal(|ui| quiet_button(ui, icons::X, "Dismiss").clicked()).inner;
 			});
 			if dismissed {
 				self.report = None;
 			}
-			ui.add_space(10.0);
 		}
 
 		let mut actions = Vec::new();
@@ -489,16 +511,12 @@ impl Document {
 		if wide {
 			ui.columns(2, |columns| {
 				actions = self.header.edit(&mut columns[0], &mut cx.settings.xcontent);
-				card(&mut columns[1], Some("Signing"), |ui| self.signing(ui, cx));
-				columns[1].add_space(10.0);
-				HeaderEditor::info(&mut columns[1], self.info.as_ref());
+				self.info(&mut columns[1], cx);
 			});
 		} else {
-			card(ui, Some("Signing"), |ui| self.signing(ui, cx));
-			ui.add_space(10.0);
 			actions = self.header.edit(ui, &mut cx.settings.xcontent);
 			ui.add_space(10.0);
-			HeaderEditor::info(ui, self.info.as_ref());
+			self.info(ui, cx);
 		}
 
 		for action in actions {
@@ -516,7 +534,9 @@ impl Document {
 		}
 	}
 
-	fn signing(&mut self, ui: &mut Ui, cx: &mut ToolContext<'_>) {
+	/// What the next commit signs with, and what the committed header records, in one
+	/// filterable view.
+	fn info(&mut self, ui: &mut Ui, cx: &mut ToolContext<'_>) {
 		let keyvault_label = cx.settings.keyvault.label();
 		if self.console_signer.as_ref().is_none_or(|(label, _)| *label != keyvault_label) {
 			let status = cx
@@ -528,61 +548,43 @@ impl Document {
 			self.console_signer = Some((keyvault_label.clone(), status));
 		}
 
+		let signature = self.signature;
+		let console_key = self.console_signer.as_ref().map(|(_, status)| status);
+		let format = match self.volume() {
+			Some(Volume::Stfs(volume)) => Some(format_summary(volume, signature, self.file.is_some())),
+			_ => None,
+		};
+		let strong = &mut cx.settings.xcontent.strong_key;
 		let mut pick_key = false;
-		PropertyGrid::show(ui, "xcontent_signing", |grid| {
-			grid.row("Sign as", |ui| {
-				ui.horizontal(|ui| {
-					for choice in SignatureChoice::ALL {
-						ui.selectable_value(&mut self.signature, choice, choice.label());
-					}
-				});
-			});
-			match self.signature {
-				SignatureChoice::Con => {
-					grid.text("Keyvault", keyvault_label.clone());
-					if let Some((_, status)) = &self.console_signer {
-						match status {
-							Ok(console_id) => grid.status("Console key", true, format!("Console {console_id}")),
-							Err(error) => grid.status("Console key", false, error.clone()),
+		InfoView::new("xcontent-info").show(ui, |view| {
+			view.section("Signing", |grid| {
+				grid.text("Sign as", signature.label());
+				match signature {
+					SignatureChoice::Con => {
+						grid.text("Keyvault", keyvault_label.clone());
+						match console_key {
+							Some(Ok(console_id)) => grid.status("Console key", true, format!("Console {console_id}")),
+							Some(Err(error)) => grid.status("Console key", false, error.clone()),
+							None => {}
 						}
 					}
-				}
-				SignatureChoice::Live | SignatureChoice::Pirs => {
-					let strong = &mut cx.settings.xcontent.strong_key;
-					grid.row("Key", |ui| {
-						ui.horizontal(|ui| {
-							ui.label(strong.label());
-							if ui.button("Choose key file").on_hover_text("An XECRYPT_RSAPRV_2048 key").clicked() {
-								pick_key = true;
-							}
-							let custom = matches!(strong, StrongKeyChoice::Custom { .. });
-							if ui.add_enabled(custom, egui::Button::new("Use devkit key")).clicked() {
-								*strong = StrongKeyChoice::Devkit;
-							}
+					SignatureChoice::Live | SignatureChoice::Pirs => {
+						grid.row("Key", |ui| {
+							let response = ui.add(egui::Label::new(strong.label()).sense(egui::Sense::click()));
+							response.context_menu(|ui| pick_key = strong_key_items(ui, strong));
 						});
-					});
+					}
 				}
-			}
-			if let Some(Volume::Stfs(volume)) = self.volume_mut() {
-				grid.row("STFS format", |ui| {
-					ui.horizontal(|ui| {
-						egui::ComboBox::from_id_salt("xcontent_format").selected_text(volume.format.label()).show_ui(
-							ui,
-							|ui| {
-								for format in FormatChoice::ALL {
-									ui.selectable_value(&mut volume.format, format, format.label());
-								}
-							},
-						);
-						let current = match volume.package.filesystem().format() {
-							stfs::StfsFormat::ReadOnly => "currently read-only",
-							stfs::StfsFormat::ReadWrite => "currently read-write",
-						};
-						ui.label(RichText::new(current).color(theme::colors(ui).dim));
-						ui.checkbox(&mut volume.compact, "Compact")
-							.on_hover_text("Drop the free blocks of a read-only volume");
-					});
-				});
+				match &format {
+					Some((text, true)) => grid.text("STFS format", text.clone()),
+					Some((text, false)) => {
+						grid.status("STFS format", false, format!("{text}: compact needs read-only"))
+					}
+					None => {}
+				}
+			});
+			if let Some(info) = &self.info {
+				HeaderEditor::info_sections(view, info);
 			}
 		});
 
@@ -703,7 +705,7 @@ impl Document {
 	fn advanced_section(&mut self, ui: &mut Ui) {
 		let colors = theme::colors(ui);
 		if self.file.is_none() {
-			ui.label(RichText::new("Save the package to inspect its volume").color(colors.dim));
+			page(ui, |ui| ui.label(RichText::new("Save the package to inspect its volume").color(colors.dim)));
 			return;
 		}
 		if matches!(self.volume, Volume::Stfs(_)) && self.stfs_map.is_none() {
@@ -1236,6 +1238,52 @@ impl Document {
 			}
 		}
 	}
+}
+
+/// The menu items that choose the key LIVE and PIRS packages are signed with. Returns whether
+/// the user asked to pick a key file.
+fn strong_key_items(ui: &mut Ui, strong: &mut StrongKeyChoice) -> bool {
+	let mut pick = false;
+	if menu_item(ui, icons::KEY, "Choose key file...") {
+		pick = true;
+		ui.close();
+	}
+	let custom = matches!(strong, StrongKeyChoice::Custom { .. });
+	if ui.add_enabled_ui(custom, |ui| menu_item(ui, icons::ARROW_COUNTER_CLOCKWISE, "Use devkit key")).inner {
+		*strong = StrongKeyChoice::Devkit;
+		ui.close();
+	}
+
+	pick
+}
+
+/// The STFS format the next commit writes, with the current one when the package is `saved` in
+/// another, and whether the commit can write it: only a read-only volume can be compacted.
+fn format_summary(volume: &StfsVolume, signature: SignatureChoice, saved: bool) -> (String, bool) {
+	let target = match volume.format {
+		FormatChoice::Auto if signature == SignatureChoice::Con => StfsFormat::ReadWrite,
+		FormatChoice::Auto | FormatChoice::ReadOnly => StfsFormat::ReadOnly,
+		FormatChoice::ReadWrite => StfsFormat::ReadWrite,
+	};
+	let label = |format: StfsFormat| match format {
+		StfsFormat::ReadOnly => "read-only",
+		StfsFormat::ReadWrite => "read-write",
+	};
+
+	let mut text = match target {
+		StfsFormat::ReadOnly => "Read-only".to_owned(),
+		StfsFormat::ReadWrite => "Read-write".to_owned(),
+	};
+	if volume.compact {
+		text.push_str(", compact");
+	}
+	let current = volume.package.filesystem().format();
+	if saved && current != target {
+		text.push_str(&format!(" (now {})", label(current)));
+	}
+	let valid = !(volume.compact && target == StfsFormat::ReadWrite);
+
+	(text, valid)
 }
 
 /// Reads dropped or picked files, and folders with everything below them.

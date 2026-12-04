@@ -43,19 +43,23 @@ use crate::tools::Command;
 use crate::tools::Tool;
 use crate::tools::ToolContext;
 use crate::tools::ToolKind;
-use crate::widgets::common::card;
 use crate::widgets::common::empty_state;
 use crate::widgets::common::error_banner;
 use crate::widgets::common::hex_string;
+use crate::widgets::common::icon_button;
+use crate::widgets::common::overflow_menu;
 use crate::widgets::common::page;
 use crate::widgets::common::progress_view;
-use crate::widgets::common::tool_button;
+use crate::widgets::common::quiet_button;
 use crate::widgets::common::toolbar;
 use crate::widgets::copy::bytes_menu_items;
 use crate::widgets::copy::menu_item;
+use crate::widgets::filter::mark_color;
+use crate::widgets::filter::marked_with;
 use crate::widgets::hex::HexPanel;
 use crate::widgets::hex::Highlight;
-use crate::widgets::props::PropertyGrid;
+use crate::widgets::props::InfoGrid;
+use crate::widgets::props::InfoView;
 
 const OPEN: Command = Command { id: "keyvault.open", title: "Open keyvault" };
 const SAVE_DECRYPTED: Command = Command { id: "keyvault.save_decrypted", title: "Save decrypted keyvault" };
@@ -366,6 +370,9 @@ impl KeyVaultTool {
 					.hint_text("32 hex digits")
 					.desired_width(f32::INFINITY),
 			);
+			if dialog.cpu_key.is_empty() && !field.has_focus() {
+				field.request_focus();
+			}
 			if let Err(error) = &parsed
 				&& !dialog.cpu_key.trim().is_empty()
 			{
@@ -417,38 +424,35 @@ impl Document {
 	fn ui(&mut self, ui: &mut Ui, signing_keyvault: bool, saving: bool) -> Option<Action> {
 		let mut action = None;
 		toolbar(ui, |ui| {
-			if tool_button(ui, icons::FOLDER_OPEN, "Open").clicked() {
-				action = Some(Action::Open);
-			}
-			ui.add_enabled_ui(!saving, |ui| {
-				if tool_button(ui, icons::FLOPPY_DISK, "Save decrypted").clicked() {
-					action = Some(Action::SaveDecrypted);
-				}
-				if tool_button(ui, icons::LOCK, "Save encrypted").clicked() {
-					action = Some(Action::SaveEncrypted);
-				}
-			});
-			let usable = self.checks.signer.is_ok() && !signing_keyvault;
-			let sign = ui
-				.add_enabled(usable, egui::Button::new(format!("{}  Use for package signing", icons::SEAL_CHECK)))
-				.on_disabled_hover_text(if signing_keyvault {
-					"Packages are signed with this keyvault"
-				} else {
-					"The console key is not usable"
-				});
-			if sign.clicked() {
-				action = Some(Action::UseForSigning);
-			}
+			let colors = theme::colors(ui);
 			ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-				let icon = if self.show_keys { icons::EYE } else { icons::EYE_SLASH };
-				ui.toggle_value(&mut self.show_keys, format!("{icon}  Keys"));
+				overflow_menu(ui, |ui| {
+					if menu_item(ui, icons::FOLDER_OPEN, "Open") {
+						action = Some(Action::Open);
+					}
+				});
+				ui.add_enabled_ui(!saving, |ui| {
+					ui.menu_button(format!("{}  Save", icons::FLOPPY_DISK), |ui| {
+						if menu_item(ui, icons::LOCK_OPEN, "Decrypted") {
+							action = Some(Action::SaveDecrypted);
+						}
+						if menu_item(ui, icons::LOCK, "Encrypted") {
+							action = Some(Action::SaveEncrypted);
+						}
+					});
+				});
+				let (icon, hover) =
+					if self.show_keys { (icons::EYE, "Hide keys") } else { (icons::EYE_SLASH, "Show keys") };
+				if icon_button(ui, icon, hover).clicked() {
+					self.show_keys = !self.show_keys;
+				}
 				if saving {
 					ui.spinner();
 				}
 				if let Some(source) = &self.source {
-					let form = if self.cpu_key.is_some() { "Save encrypted" } else { "Save decrypted" };
-					ui.label(RichText::new(source.location()).color(theme::colors(ui).dim))
-						.on_hover_text(format!("{form} writes back here"));
+					let form = if self.cpu_key.is_some() { "encrypted" } else { "decrypted" };
+					ui.add(egui::Label::new(RichText::new(source.location()).color(colors.dim)).truncate())
+						.on_hover_text(format!("Saving {form} writes back here"));
 				}
 			});
 		});
@@ -465,7 +469,9 @@ impl Document {
 			egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
 				page(ui, |ui| {
 					ui.set_max_width(720.0);
-					self.fields_ui(ui, &mut focus, signing_keyvault);
+					if let Some(chosen) = self.fields_ui(ui, &mut focus, signing_keyvault) {
+						action = Some(chosen);
+					}
 				});
 			});
 		});
@@ -540,7 +546,7 @@ impl Document {
 		self.painted = Some((dark, focused));
 	}
 
-	fn fields_ui(&self, ui: &mut Ui, focus: &mut Focus, signing_keyvault: bool) {
+	fn fields_ui(&self, ui: &mut Ui, focus: &mut Focus, signing_keyvault: bool) -> Option<Action> {
 		let layout = self.layout();
 		let kv = &self.keyvault;
 		let config = &kv.config;
@@ -549,10 +555,25 @@ impl Document {
 		let cert_range = layout.field_range(KeyVaultField::ConsoleCertificate);
 		let in_cert =
 			|field: Range<usize>| cert_range.as_ref().map(|range| range.start + field.start..range.start + field.end);
+		let colors = theme::colors(ui);
+		let mut action = None;
 
-		card(ui, Some("Console"), |ui| {
-			PropertyGrid::show(ui, "keyvault_console", |grid| {
-				let mut rows = Rows { grid, focus: &mut *focus, bytes: &self.bytes, layout, show_keys: self.show_keys };
+		InfoView::new("keyvault").show(ui, |view| {
+			macro_rules! rows {
+				($grid:expr) => {
+					Rows {
+						grid: $grid,
+						focus: &mut *focus,
+						bytes: &self.bytes,
+						layout,
+						show_keys: self.show_keys,
+						colors,
+					}
+				};
+			}
+
+			view.section("Console", |grid| {
+				let mut rows = rows!(grid);
 				rows.field(KeyVaultField::ConsoleSerialNumber, &keys.console_serial_number);
 				rows.mono("Console ID", hex_string(&cert.console_id.0), in_cert(certificate::CONSOLE_ID));
 				rows.mono("Part number", cert.console_part_number.to_string(), in_cert(certificate::PART_NUMBER));
@@ -568,12 +589,43 @@ impl Document {
 				rows.field(KeyVaultField::GameRegion, &region_label(kv.game_region().0));
 				rows.field(KeyVaultField::MoboSerialNumber, &text_or_hex(&keys.mobo_serial_number));
 			});
-		});
-		ui.add_space(10.0);
 
-		card(ui, Some("Configuration"), |ui| {
-			PropertyGrid::show(ui, "keyvault_config", |grid| {
-				let mut rows = Rows { grid, focus: &mut *focus, bytes: &self.bytes, layout, show_keys: self.show_keys };
+			view.section("Checks", |grid| {
+				let mut rows = rows!(grid);
+				match &self.checks.signer {
+					Ok(()) => rows.status("Console key", true, "Usable"),
+					Err(error) => rows.status("Console key", false, error),
+				}
+				rows.status("Certificate", self.checks.certificate_ok, &self.checks.certificate);
+				match self.cpu_key {
+					Some(cpu_key) => {
+						rows.status("Digest", true, "Matches the CPU key");
+						rows.mono("CPU key", cpu_key.to_string(), None);
+					}
+					None if kv.header.hmac_sha_hash.is_some() => {
+						rows.text("Digest", "Not checked without the CPU key".to_owned(), None)
+					}
+					None => rows.text("Digest", "Not in the file".to_owned(), None),
+				}
+				let usable = self.checks.signer.is_ok();
+				let chosen = rows.grid.row("Package signing", |ui| {
+					if signing_keyvault {
+						ui.label(RichText::new("In use").color(colors.ok));
+						false
+					} else if usable {
+						quiet_button(ui, icons::SEAL_CHECK, "Use for package signing").clicked()
+					} else {
+						ui.label(RichText::new("Not available").color(colors.dim));
+						false
+					}
+				});
+				if chosen == Some(true) {
+					action = Some(Action::UseForSigning);
+				}
+			});
+
+			view.section("Configuration", |grid| {
+				let mut rows = rows!(grid);
 				rows.field(KeyVaultField::ManufacturingMode, &format!("{:02X}", config.manufacturing_mode));
 				rows.field(KeyVaultField::AlternateKeyVault, &format!("{:02X}", config.alternate_key_vault));
 				rows.field(
@@ -596,12 +648,9 @@ impl Document {
 				}
 				rows.field(KeyVaultField::Confounder, &hex_string(&kv.header.confounder));
 			});
-		});
-		ui.add_space(10.0);
 
-		card(ui, Some("Certificate"), |ui| {
-			PropertyGrid::show(ui, "keyvault_certificate", |grid| {
-				let mut rows = Rows { grid, focus: &mut *focus, bytes: &self.bytes, layout, show_keys: self.show_keys };
+			view.section("Certificate", |grid| {
+				let mut rows = rows!(grid);
 				rows.mono("Size", format!("{:04X}", cert.cert_size), in_cert(certificate::SIZE));
 				rows.mono("Privileges", format!("{:04X}", cert.privileges.bits()), in_cert(certificate::PRIVILEGES));
 				rows.mono(
@@ -611,14 +660,10 @@ impl Document {
 				);
 				rows.long_hex("Public modulus", &cert.public_modulus, in_cert(certificate::PUBLIC_MODULUS));
 				rows.long_hex("Signature", &cert.signature, in_cert(certificate::SIGNATURE));
-				rows.grid.status("Signature check", self.checks.certificate_ok, self.checks.certificate.as_str());
 			});
-		});
-		ui.add_space(10.0);
 
-		card(ui, Some("Keys"), |ui| {
-			PropertyGrid::show(ui, "keyvault_keys", |grid| {
-				let mut rows = Rows { grid, focus: &mut *focus, bytes: &self.bytes, layout, show_keys: self.show_keys };
+			view.section("Keys", |grid| {
+				let mut rows = rows!(grid);
 				rows.key(KeyVaultField::DvdKey, &keys.dvd_key);
 				rows.key(KeyVaultField::ConsoleObfuscationKey, &keys.console_obfuscation_key);
 				rows.key(KeyVaultField::KeyObfuscationKey, &keys.key_obfuscation_key);
@@ -649,31 +694,12 @@ impl Document {
 				rows.blob(KeyVaultField::CardeaCertificate, &format!("{:#X} bytes", kv.cardea_certificate.len()));
 			});
 		});
-		ui.add_space(10.0);
 
-		card(ui, Some("Checks"), |ui| {
-			PropertyGrid::show(ui, "keyvault_checks", |grid| {
-				match &self.checks.signer {
-					Ok(()) => grid.status("Console key", true, "Signs packages"),
-					Err(error) => grid.status("Console key", false, error.as_str()),
-				}
-				match self.cpu_key {
-					Some(cpu_key) => {
-						grid.status("Digest", true, "Matches the CPU key");
-						grid.mono("CPU key", cpu_key.to_string());
-					}
-					None if kv.header.hmac_sha_hash.is_some() => grid.text("Digest", "Not checked without the CPU key"),
-					None => grid.text("Digest", "Not in the file"),
-				}
-				if signing_keyvault {
-					grid.status("Package signing", true, "Packages are signed with this keyvault");
-				}
-			});
-		});
+		action
 	}
 }
 
-/// What the document toolbar asked for.
+/// What the document toolbar or its fields asked for.
 enum Action {
 	Open,
 	SaveDecrypted,
@@ -683,59 +709,92 @@ enum Action {
 
 /// Property rows tied to byte ranges: hovering one highlights its bytes, clicking selects them.
 struct Rows<'g, 'u, 'f> {
-	grid: &'g mut PropertyGrid<'u>,
+	grid: &'g mut InfoGrid<'u>,
 	focus: &'f mut Focus,
 	/// The file the ranges index.
 	bytes: &'f [u8],
 	layout: KeyVaultLayout,
 	show_keys: bool,
+	colors: &'static theme::Colors,
+}
+
+/// How a row's value is drawn.
+#[derive(Clone, Copy)]
+struct Style {
+	monospace: bool,
+	color: Option<egui::Color32>,
+	/// Drawn before the value, not copied with it.
+	icon: Option<&'static str>,
+}
+
+impl Style {
+	const TEXT: Self = Self { monospace: false, color: None, icon: None };
+	const MONO: Self = Self { monospace: true, color: None, icon: None };
 }
 
 impl Rows<'_, '_, '_> {
 	fn field(&mut self, field: KeyVaultField, value: &str) {
 		let range = self.layout.field_range(field);
-		self.add(field_label(field), RichText::new(value).monospace(), false, Some(value.to_owned()), range);
+		self.add(field_label(field), value.to_owned(), Style::MONO, true, range);
 	}
 
 	/// A key; its menu copies the bytes even while keys are hidden.
 	fn key(&mut self, field: KeyVaultField, key: &[u8]) {
 		let range = self.layout.field_range(field);
 		if self.show_keys {
-			self.add(field_label(field), RichText::new(hex_string(key)).monospace(), false, None, range);
+			self.add(field_label(field), hex_string(key), Style::MONO, false, range);
 		} else {
-			self.add(field_label(field), RichText::new("Hidden"), true, None, range);
+			let hidden = Style { color: Some(self.colors.dim), ..Style::TEXT };
+			self.add(field_label(field), "Hidden".to_owned(), hidden, false, range);
 		}
 	}
 
 	fn blob(&mut self, field: KeyVaultField, description: &str) {
 		let range = self.layout.field_range(field);
-		self.add(field_label(field), RichText::new(description), false, None, range);
+		self.add(field_label(field), description.to_owned(), Style::TEXT, false, range);
 	}
 
 	fn text(&mut self, label: &str, value: String, range: Option<Range<usize>>) {
-		self.add(label, RichText::new(&value), false, Some(value), range);
+		self.add(label, value, Style::TEXT, true, range);
 	}
 
 	fn mono(&mut self, label: &str, value: String, range: Option<Range<usize>>) {
-		self.add(label, RichText::new(&value).monospace(), false, Some(value), range);
+		self.add(label, value, Style::MONO, true, range);
+	}
+
+	/// A pass or fail check, colored by its outcome.
+	fn status(&mut self, label: &str, ok: bool, text: &str) {
+		let (icon, color) =
+			if ok { (icons::CHECK_CIRCLE, self.colors.ok) } else { (icons::X_CIRCLE, self.colors.error) };
+		let style = Style { monospace: false, color: Some(color), icon: Some(icon) };
+		self.add(label, text.to_owned(), style, true, None);
 	}
 
 	/// A value too long for the grid: its first bytes; the menu copies all of them.
 	fn long_hex(&mut self, label: &str, bytes: &[u8], range: Option<Range<usize>>) {
 		const SHOWN: usize = 16;
 
-		let shown = format!("{}...", hex_string(&bytes[..SHOWN]));
-		self.add(label, RichText::new(shown).monospace(), false, None, range);
+		self.add(label, format!("{}...", hex_string(&bytes[..SHOWN])), Style::MONO, false, range);
 	}
 
-	/// `copy` is the value's text for "Copy"; the field's bytes, when it has a range, get the byte
-	/// copy formats and "Select in hex".
-	fn add(&mut self, label: &str, value: RichText, dim: bool, copy: Option<String>, range: Option<Range<usize>>) {
+	/// `copyable` offers "Copy" of the shown value; the field's bytes, when it has a range, get the
+	/// byte copy formats and "Select in hex".
+	fn add(&mut self, label: &str, value: String, style: Style, copyable: bool, range: Option<Range<usize>>) {
 		let focus = &mut *self.focus;
 		let bytes = self.bytes;
-		self.grid.row(label, |ui| {
-			let value = if dim { value.color(theme::colors(ui).dim) } else { value };
-			let response = ui.add(egui::Label::new(value).sense(egui::Sense::click()));
+		let shown = match style.icon {
+			Some(icon) => format!("{icon}  {value}"),
+			None => value.clone(),
+		};
+		self.grid.value_row(label, &shown, |ui, marks| {
+			let text_style = if style.monospace { egui::TextStyle::Monospace } else { egui::TextStyle::Body };
+			let color = style.color.unwrap_or_else(|| ui.visuals().text_color());
+			let format = egui::TextFormat::simple(text_style.resolve(ui.style()), color);
+			let text = marked_with(&shown, marks, format, mark_color(ui));
+			let mut response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
+			if range.is_some() {
+				response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+			}
 			if response.hovered() {
 				focus.hovered = range.clone();
 			}
@@ -743,18 +802,18 @@ impl Rows<'_, '_, '_> {
 				focus.clicked = range.clone();
 			}
 			response.context_menu(|ui| {
-				if let Some(copy) = &copy {
+				if copyable {
 					if menu_item(ui, icons::COPY, "Copy") {
-						ui.ctx().copy_text(copy.clone());
+						ui.ctx().copy_text(value.clone());
 					}
 					if menu_item(ui, icons::COPY_SIMPLE, "Copy with label") {
-						ui.ctx().copy_text(format!("{label}: {copy}"));
+						ui.ctx().copy_text(format!("{label}: {value}"));
 					}
 				}
 				let Some(range) = &range else {
 					return;
 				};
-				if copy.is_some() {
+				if copyable {
 					ui.separator();
 				}
 				bytes_menu_items(ui, &bytes[range.clone()]);
@@ -874,36 +933,24 @@ impl Tool for KeyVaultTool {
 fn encrypted_ui(ui: &mut Ui, encrypted: &mut Encrypted) -> Option<CpuKey> {
 	let busy = encrypted.decrypting.is_running();
 	let mut decrypt = false;
-	page(ui, |ui| {
-		ui.set_max_width(560.0);
-		card(ui, Some("Encrypted keyvault"), |ui| {
-			let colors = theme::colors(ui);
-			PropertyGrid::show(ui, "keyvault_encrypted", |grid| {
-				grid.text("File", encrypted.name.clone());
-				grid.row("CPU key", |ui| {
-					let field = ui.add_enabled(
-						!busy,
-						egui::TextEdit::singleline(&mut encrypted.cpu_key)
-							.font(egui::TextStyle::Monospace)
-							.hint_text("32 hex digits")
-							.desired_width(300.0),
-					);
-					decrypt |= field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-				});
-			});
-			if let Some(error) = &encrypted.error {
-				ui.add_space(4.0);
-				ui.label(RichText::new(error).color(colors.error));
-			}
-			ui.add_space(8.0);
-			ui.horizontal(|ui| {
-				decrypt |= ui.add_enabled(!busy, egui::Button::new(format!("{}  Decrypt", icons::LOCK_OPEN))).clicked();
-				if busy {
-					ui.spinner();
-				}
-			});
-		});
+	empty_state(ui, icons::LOCK, &encrypted.name, "Encrypted keyvault. Decrypt it with the console's CPU key.", |ui| {
+		let field = ui.add_enabled(
+			!busy,
+			egui::TextEdit::singleline(&mut encrypted.cpu_key)
+				.font(egui::TextStyle::Monospace)
+				.hint_text("CPU key")
+				.desired_width(300.0),
+		);
+		decrypt |= field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+		decrypt |= ui.add_enabled(!busy, egui::Button::new(format!("{}  Decrypt", icons::LOCK_OPEN))).clicked();
+		if busy {
+			ui.spinner();
+		}
 	});
+	if let Some(error) = &encrypted.error {
+		let colors = theme::colors(ui);
+		ui.vertical_centered(|ui| ui.label(RichText::new(error).color(colors.error)));
+	}
 	if !decrypt || busy {
 		return None;
 	}

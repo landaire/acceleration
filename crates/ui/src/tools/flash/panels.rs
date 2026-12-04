@@ -27,14 +27,16 @@ use crate::theme;
 use crate::tools::flash::Action;
 use crate::tools::flash::Document;
 use crate::tools::flash::KeyStatus;
-use crate::tools::flash::Replacement;
 use crate::tools::flash::StatusTone;
 use crate::tools::flash::loader_status;
 use crate::widgets::common::format_size;
 use crate::widgets::common::hex_string;
 use crate::widgets::common::page;
+use crate::widgets::copy::menu_item;
 use crate::widgets::hex::HexPanel;
 use crate::widgets::hex::Highlight;
+use crate::widgets::props::InfoGrid;
+use crate::widgets::props::InfoView;
 use crate::widgets::props::PropertyGrid;
 
 /// CB flag: a CB_B follows.
@@ -50,144 +52,117 @@ fn kernel_label(build: u16) -> String {
 	format!("2.0.{build}.0")
 }
 
-/// The width of one overview column.
-const OVERVIEW_COLUMN: f32 = 360.0;
-
-/// An overview section: its title and what it shows.
-type Section = (&'static str, fn(&mut Ui, &Document));
-
-pub fn overview(ui: &mut Ui, document: &mut Document) -> Vec<Action> {
+pub fn overview(ui: &mut Ui, document: &mut Document) {
 	egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
 		page(ui, |ui| {
-			let sections: [Section; 3] =
-				[("Console", console_grid), ("Image", image_grid), ("Flash header", header_grid)];
-			let columns = ((ui.available_width() / OVERVIEW_COLUMN).floor() as usize).clamp(1, sections.len());
-			for row in sections.chunks(columns) {
-				ui.horizontal_top(|ui| {
-					for (title, grid) in row {
-						ui.vertical(|ui| {
-							ui.set_width(OVERVIEW_COLUMN - 20.0);
-							section(ui, title);
-							grid(ui, document);
-						});
-						ui.add_space(20.0);
-					}
-				});
-				ui.add_space(16.0);
-			}
+			InfoView::new("flash_overview").show(ui, |view| {
+				view.section("Console", |grid| console_rows(grid, document));
+				view.section("Image", |grid| image_rows(grid, document));
+				view.section("Flash header", |grid| header_rows(grid, document));
+			});
 		});
 	});
-	Vec::new()
 }
 
-fn section(ui: &mut Ui, title: &str) {
-	let colors = theme::colors(ui);
-	ui.label(RichText::new(title).strong().color(colors.strong));
-	ui.add_space(4.0);
-}
-
-fn console_grid(ui: &mut Ui, document: &Document) {
+fn console_rows(grid: &mut InfoGrid<'_>, document: &Document) {
 	let report = &document.report;
-	PropertyGrid::show(ui, "flash_console", |grid| {
-		let board = report.board();
-		let source = match (board.from_smc, board.from_cb) {
-			(Some(_), _) => "SMC",
-			(None, Some(_)) => "CB",
-			(None, None) => "",
-		};
-		match board.board() {
-			Some(motherboard) => grid.text("Motherboard", format!("{motherboard}  ({source})")),
-			None => grid.optional("Motherboard", None::<String>),
-		}
-		if board.conflicts()
-			&& let (Some(smc), Some(cb)) = (board.from_smc, board.from_cb)
-		{
-			grid.status("Board check", false, format!("SMC says {smc}, CB says {cb}"));
-		}
-		if let Some(storage) = board.storage {
-			grid.text("Storage", storage.to_string());
-		}
+	let board = report.board();
+	let source = match (board.from_smc, board.from_cb) {
+		(Some(_), _) => "SMC",
+		(None, Some(_)) => "CB",
+		(None, None) => "",
+	};
+	match board.board() {
+		Some(motherboard) => grid.text("Motherboard", format!("{motherboard}  ({source})")),
+		None => grid.optional("Motherboard", None::<String>),
+	}
+	if board.conflicts()
+		&& let (Some(smc), Some(cb)) = (board.from_smc, board.from_cb)
+	{
+		grid.status("Board check", false, format!("SMC says {smc}, CB says {cb}"));
+	}
+	if let Some(storage) = board.storage {
+		grid.text("Storage", storage.to_string());
+	}
 
-		let kernel = report.kernel();
-		grid.text("Kernel", kernel_label(kernel.current()));
-		grid.text("Base kernel", kernel_label(kernel.base));
+	let kernel = report.kernel();
+	grid.text("Kernel", kernel_label(kernel.current()));
+	grid.text("Base kernel", kernel_label(kernel.base));
 
-		grid.heading("Loaders");
-		for loader in report.loaders() {
-			grid.text(&loader.id.to_string(), loader.stage.build().get().to_string());
-		}
-		let lock_down =
-			report.loaders().iter().filter_map(|loader| loader.lock_down_value().map(|value| (loader.id, value)));
-		for (id, value) in lock_down {
-			grid.text(&format!("{id} LDV"), value.to_string());
-		}
+	grid.heading("Loaders");
+	for loader in report.loaders() {
+		grid.text(&loader.id.to_string(), loader.stage.build().get().to_string());
+	}
+	let lock_down =
+		report.loaders().iter().filter_map(|loader| loader.lock_down_value().map(|value| (loader.id, value)));
+	for (id, value) in lock_down {
+		grid.text(&format!("{id} LDV"), value.to_string());
+	}
 
-		grid.heading("SMC");
-		match report.smc() {
-			Ok(Some(smc)) => {
-				grid.optional("Version", smc.version().map(|version| version.to_string()));
-				grid.optional("Type", smc.board().map(|board| board.to_string()));
-			}
-			Ok(None) => grid.optional("Firmware", None::<String>),
-			Err(error) => grid.status("Firmware", false, error.to_string()),
+	grid.heading("SMC");
+	match report.smc() {
+		Ok(Some(smc)) => {
+			grid.optional("Version", smc.version().map(|version| version.to_string()));
+			grid.optional("Type", smc.board().map(|board| board.to_string()));
 		}
-	});
+		Ok(None) => grid.optional("Firmware", None::<String>),
+		Err(error) => grid.status("Firmware", false, error.to_string()),
+	}
 }
 
-fn image_grid(ui: &mut Ui, document: &Document) {
+fn image_rows(grid: &mut InfoGrid<'_>, document: &Document) {
 	let report = &document.report;
-	PropertyGrid::show(ui, "flash_image", |grid| {
-		grid.text("File", document.name.clone());
-		grid.text("Size", format!("{}  ({:#x})", format_size(document.bytes.len() as u64), document.bytes.len()));
-		match report.image().format() {
-			ImageFormat::Logical => {
-				grid.text("Format", "Logical, no spare areas");
-			}
-			ImageFormat::Raw(geometry) => {
-				grid.text("Format", format!("Raw, {}", geometry.kind()));
-				grid.mono("Block size", hex32(geometry.block_size() as u64));
-				grid.text(
-					"Blocks",
-					format!(
-						"{} ({} configured, {} spare)",
-						geometry.physical_block_count(),
-						geometry.block_count(),
-						geometry.spare_block_count()
-					),
-				);
-				let bad = document.bad_blocks();
-				grid.status("Bad blocks", bad == 0, bad.to_string());
-				let ecc = document.ecc_errors();
-				grid.status("ECC errors", ecc == 0, ecc.to_string());
-			}
+	grid.text("File", document.name.clone());
+	grid.text("Size", format!("{}  ({:#x})", format_size(document.bytes.len() as u64), document.bytes.len()));
+	match report.image().format() {
+		ImageFormat::Logical => {
+			grid.text("Format", "Logical, no spare areas");
 		}
-		grid.mono("Logical size", hex32(report.image().logical_size()));
-		let warnings = report.warnings().len();
-		if warnings > 0 {
-			grid.status("Read warnings", false, warnings.to_string());
+		ImageFormat::Raw(geometry) => {
+			grid.text("Format", format!("Raw, {}", geometry.kind()));
+			grid.mono("Block size", hex32(geometry.block_size() as u64));
+			grid.text(
+				"Blocks",
+				format!(
+					"{} ({} configured, {} spare)",
+					geometry.physical_block_count(),
+					geometry.block_count(),
+					geometry.spare_block_count()
+				),
+			);
+			let bad = document.bad_blocks();
+			grid.status("Bad blocks", bad == 0, bad.to_string());
+			let ecc = document.ecc_errors();
+			grid.status("ECC errors", ecc == 0, ecc.to_string());
 		}
-	});
+	}
+	grid.mono("Logical size", hex32(report.image().logical_size()));
+	let warnings = report.warnings().len();
+	if warnings > 0 {
+		grid.status("Read warnings", false, warnings.to_string());
+	}
 }
 
-fn header_grid(ui: &mut Ui, document: &Document) {
+fn header_rows(grid: &mut InfoGrid<'_>, document: &Document) {
 	let header = document.report.header();
-	PropertyGrid::show(ui, "flash_header", |grid| {
-		grid.mono("Magic", hex_string(&header.magic));
-		grid.text("Build", format!("{}  QFE {}", header.build, header.qfe));
-		grid.mono("Flags", format!("{:04X}", header.flags));
-		grid.mono("Entry", hex32(header.entry.into()));
-		grid.mono("Boot size", hex32(header.boot_size.into()));
-		grid.text("Copyright", header.copyright.clone());
-		grid.mono("Keyvault offset", hex32(header.key_vault_offset.into()));
-		grid.mono("Keyvault size", hex32(header.key_vault_size.into()));
-		grid.mono("Keyvault version", format!("{:04X}", header.key_vault_version));
-		grid.mono("Patch slots", hex32(header.patch_slot_offset.into()));
-		grid.mono("Patch slot size", hex32(header.patch_slot_size.into()));
-		grid.text("Patch slot count", header.patch_slot_count.to_string());
-		grid.mono("SMC offset", hex32(header.smc_offset.into()));
-		grid.mono("SMC size", hex32(header.smc_size.into()));
-		grid.mono("SMC config", hex32(header.smc_config_offset.into()));
-	});
+	grid.mono("Magic", hex_string(&header.magic));
+	grid.text("Build", format!("{}  QFE {}", header.build, header.qfe));
+	grid.mono("Flags", format!("{:04X}", header.flags));
+	grid.mono("Entry", hex32(header.entry.into()));
+	grid.mono("Boot size", hex32(header.boot_size.into()));
+	grid.text("Copyright", header.copyright.clone());
+	grid.heading("Keyvault");
+	grid.mono("Keyvault offset", hex32(header.key_vault_offset.into()));
+	grid.mono("Keyvault size", hex32(header.key_vault_size.into()));
+	grid.mono("Keyvault version", format!("{:04X}", header.key_vault_version));
+	grid.heading("Patch slots");
+	grid.mono("Patch slots", hex32(header.patch_slot_offset.into()));
+	grid.mono("Patch slot size", hex32(header.patch_slot_size.into()));
+	grid.text("Patch slot count", header.patch_slot_count.to_string());
+	grid.heading("SMC");
+	grid.mono("SMC offset", hex32(header.smc_offset.into()));
+	grid.mono("SMC size", hex32(header.smc_size.into()));
+	grid.mono("SMC config", hex32(header.smc_config_offset.into()));
 }
 
 pub fn loaders(ui: &mut Ui, document: &mut Document) -> Vec<Action> {
@@ -255,9 +230,31 @@ pub fn loaders(ui: &mut Ui, document: &mut Document) -> Vec<Action> {
 							let (tone, text) = loader_status(loader, &document.key_status);
 							ui.label(RichText::new(format!("{}  {text}", tone.icon())).color(tone.color(ui)));
 						});
-						if row.response().clicked() {
+						let response = row.response();
+						if response.clicked() {
 							clicked = Some(index);
 						}
+						response.context_menu(|ui| {
+							let extract = ui
+								.add_enabled(
+									loader.plaintext().is_some(),
+									egui::Button::new(format!("{}  Extract", icons::LOCK_OPEN)),
+								)
+								.on_disabled_hover_text("Not decrypted");
+							if extract.clicked() {
+								actions.push(Action::ExtractLoader { index, decrypted: true });
+							}
+							if menu_item(ui, icons::LOCK, "Extract encrypted") {
+								actions.push(Action::ExtractLoader { index, decrypted: false });
+							}
+							if menu_item(ui, icons::DOWNLOAD_SIMPLE, "Extract all loaders") {
+								actions.push(Action::ExtractLoaders);
+							}
+							ui.separator();
+							if menu_item(ui, icons::COPY, "Copy offset") {
+								ui.ctx().copy_text(hex32(loader.offset));
+							}
+						});
 					});
 				});
 			if let Some(index) = clicked {
@@ -274,22 +271,6 @@ pub fn loaders(ui: &mut Ui, document: &mut Document) -> Vec<Action> {
 			egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
 				page(ui, |ui| {
 					let loader = &document.report.loaders()[index];
-					ui.horizontal_wrapped(|ui| {
-						let decrypted = loader.plaintext().is_some();
-						let extract = ui
-							.add_enabled(decrypted, egui::Button::new(format!("{}  Extract", icons::LOCK_OPEN)))
-							.on_disabled_hover_text("Not decrypted");
-						if extract.clicked() {
-							actions.push(Action::ExtractLoader { index, decrypted: true });
-						}
-						if ui.button(format!("{}  Extract encrypted", icons::LOCK)).clicked() {
-							actions.push(Action::ExtractLoader { index, decrypted: false });
-						}
-						if ui.button(format!("{}  Extract all", icons::DOWNLOAD_SIMPLE)).clicked() {
-							actions.push(Action::ExtractLoaders);
-						}
-					});
-					ui.add_space(8.0);
 					loader_grid(ui, loader, &document.key_status);
 				});
 			});
@@ -367,18 +348,17 @@ fn flags_label(loader: &Loader) -> String {
 	if names.is_empty() { format!("{flags:04X}") } else { format!("{flags:04X}  {}", names.join(", ")) }
 }
 
-pub fn key_vault(ui: &mut Ui, document: &mut Document, busy: bool) -> Vec<Action> {
-	let mut actions = Vec::new();
+pub fn key_vault(ui: &mut Ui, document: &mut Document) {
 	let colors = theme::colors(ui);
 	let slot = match document.report.key_vault() {
 		Ok(Some(slot)) => slot,
 		Ok(None) => {
 			page(ui, |ui| ui.label(RichText::new("The flash header locates no keyvault.").color(colors.dim)));
-			return actions;
+			return;
 		}
 		Err(error) => {
 			page(ui, |ui| ui.label(RichText::new(error.to_string()).color(colors.error)));
-			return actions;
+			return;
 		}
 	};
 
@@ -391,29 +371,6 @@ pub fn key_vault(ui: &mut Ui, document: &mut Document, busy: bool) -> Vec<Action
 		|ui| {
 			egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
 				page(ui, |ui| {
-					ui.horizontal_wrapped(|ui| {
-						let extract = ui
-							.add_enabled(
-								decrypted.is_some(),
-								egui::Button::new(format!("{}  Extract", icons::LOCK_OPEN)),
-							)
-							.on_disabled_hover_text("Needs the CPU key");
-						if extract.clicked() {
-							actions.push(Action::ExtractKeyVault { decrypted: true });
-						}
-						if ui.button(format!("{}  Extract encrypted", icons::LOCK)).clicked() {
-							actions.push(Action::ExtractKeyVault { decrypted: false });
-						}
-						let can_replace =
-							!busy && document.cpu_key.is_some() && document.key_status != KeyStatus::Wrong;
-						let replace = ui
-							.add_enabled(can_replace, egui::Button::new(format!("{}  Replace", icons::SWAP)))
-							.on_disabled_hover_text("Needs the CPU key");
-						if replace.clicked() {
-							actions.push(Action::Replace(Replacement::KeyVault));
-						}
-					});
-					ui.add_space(8.0);
 					PropertyGrid::show(ui, "flash_kv", |grid| {
 						grid.mono("Offset", hex32(slot.offset));
 						match &slot.decrypted {
@@ -472,22 +429,19 @@ pub fn key_vault(ui: &mut Ui, document: &mut Document, busy: bool) -> Vec<Action
 			hex.show(ui);
 		}
 	});
-
-	actions
 }
 
-pub fn smc(ui: &mut Ui, document: &mut Document, busy: bool) -> Vec<Action> {
-	let mut actions = Vec::new();
+pub fn smc(ui: &mut Ui, document: &mut Document) {
 	let colors = theme::colors(ui);
 	let smc = match document.report.smc() {
 		Ok(Some(smc)) => smc,
 		Ok(None) => {
 			page(ui, |ui| ui.label(RichText::new("The flash header locates no SMC firmware.").color(colors.dim)));
-			return actions;
+			return;
 		}
 		Err(error) => {
 			page(ui, |ui| ui.label(RichText::new(error.to_string()).color(colors.error)));
-			return actions;
+			return;
 		}
 	};
 
@@ -495,18 +449,6 @@ pub fn smc(ui: &mut Ui, document: &mut Document, busy: bool) -> Vec<Action> {
 		ui,
 		|ui| {
 			page(ui, |ui| {
-				ui.horizontal_wrapped(|ui| {
-					if ui.button(format!("{}  Extract", icons::LOCK_OPEN)).clicked() {
-						actions.push(Action::ExtractSmc { decrypted: true });
-					}
-					if ui.button(format!("{}  Extract encrypted", icons::LOCK)).clicked() {
-						actions.push(Action::ExtractSmc { decrypted: false });
-					}
-					if ui.add_enabled(!busy, egui::Button::new(format!("{}  Replace", icons::SWAP))).clicked() {
-						actions.push(Action::Replace(Replacement::Smc));
-					}
-				});
-				ui.add_space(8.0);
 				PropertyGrid::show(ui, "flash_smc", |grid| {
 					grid.mono("Offset", hex32(smc.offset));
 					grid.mono("Size", hex32(smc.encrypted.len() as u64));
@@ -538,11 +480,9 @@ pub fn smc(ui: &mut Ui, document: &mut Document, busy: bool) -> Vec<Action> {
 			hex.show(ui);
 		}
 	});
-
-	actions
 }
 
-pub fn blocks(ui: &mut Ui, document: &mut Document) -> Vec<Action> {
+pub fn blocks(ui: &mut Ui, document: &mut Document) {
 	let colors = theme::colors(ui);
 	let raw_block_bytes = match document.report.image().format() {
 		ImageFormat::Raw(geometry) => Some((geometry.sectors_per_block() * RAW_SECTOR_SIZE) as u64),
@@ -563,7 +503,7 @@ pub fn blocks(ui: &mut Ui, document: &mut Document) -> Vec<Action> {
 			ui.label(RichText::new(format!("Logical image, {LOGICAL_BLOCK_SIZE:#x}-byte blocks")).color(colors.dim));
 		}
 		ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-			ui.toggle_value(&mut document.problems_only, format!("{}  Problems only", icons::FUNNEL));
+			ui.checkbox(&mut document.problems_only, "Problems only");
 		});
 	});
 	ui.separator();
@@ -639,6 +579,4 @@ pub fn blocks(ui: &mut Ui, document: &mut Document) -> Vec<Action> {
 				});
 			});
 		});
-
-	Vec::new()
 }

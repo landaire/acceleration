@@ -44,10 +44,13 @@ use crate::tools::xcp::extract::Target;
 use crate::widgets::common::empty_state;
 use crate::widgets::common::error_banner;
 use crate::widgets::common::format_size;
+use crate::widgets::common::overflow_menu;
 use crate::widgets::common::page;
 use crate::widgets::common::progress_view;
+use crate::widgets::common::quiet_button;
 use crate::widgets::common::tool_button;
 use crate::widgets::common::toolbar;
+use crate::widgets::copy::menu_item;
 use crate::widgets::explorer::DirCache;
 use crate::widgets::explorer::Explorer;
 use crate::widgets::explorer::ExplorerAction;
@@ -61,7 +64,7 @@ const OPEN_PACKAGE: Command = Command { id: "xcp.open_package", title: "Open pac
 
 pub const LAUNCH_COMMANDS: &[Command] = &[];
 
-const FILTERS: &[FileFilter] = &[FileFilter { name: "XCP downloads", extensions: &["xcp", "cab"] }];
+pub const FILTERS: &[FileFilter] = &[FileFilter { name: "XCP downloads", extensions: &["xcp", "cab"] }];
 
 #[derive(Debug, thiserror::Error)]
 enum OpenError {
@@ -197,7 +200,7 @@ impl XcpTool {
 		}
 		let name = locked.file.name();
 		let busy = self.opening.is_running();
-		empty_state(ui, icons::LOCK, &name, "Encrypted. Enter the package key from the content license.", |ui| {
+		empty_state(ui, icons::LOCK, &name, "Encrypted package", |ui| {
 			let field = egui::TextEdit::singleline(&mut locked.key)
 				.font(egui::TextStyle::Monospace)
 				.hint_text("Package key (hex)")
@@ -554,19 +557,20 @@ impl Document {
 		let mut extract_all = false;
 		let mut open_package = false;
 		toolbar(ui, |ui| {
-			ui.add_enabled_ui(!busy, |ui| {
-				extract_all = tool_button(ui, icons::DOWNLOAD_SIMPLE, "Extract all").clicked();
-				open_package = tool_button(ui, icons::PACKAGE, "Open package").clicked();
-			});
+			let colors = theme::colors(ui);
+			let files = match self.xcp.entries().len() {
+				1 => "1 file".to_owned(),
+				count => format!("{count} files"),
+			};
+			let summary = format!("{}, {files}, {}", kind_label(self.xcp.kind()), format_size(self.xcp.total_len()));
+			ui.label(RichText::new(summary).color(colors.dim));
 			ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-				let colors = theme::colors(ui);
-				let files = match self.xcp.entries().len() {
-					1 => "1 file".to_owned(),
-					count => format!("{count} files"),
-				};
-				let summary =
-					format!("{}  ·  {files}  ·  {}", kind_label(self.xcp.kind()), format_size(self.xcp.total_len()));
-				ui.label(RichText::new(summary).color(colors.dim));
+				ui.add_enabled_ui(!busy, |ui| {
+					open_package = tool_button(ui, icons::PACKAGE, "Open package").clicked();
+					overflow_menu(ui, |ui| {
+						extract_all = menu_item(ui, icons::DOWNLOAD_SIMPLE, "Extract all");
+					});
+				});
 			});
 		});
 
@@ -580,7 +584,7 @@ impl Document {
 				if let Some(fraction) = progress.fraction() {
 					ui.add(egui::ProgressBar::new(fraction).desired_width(200.0).show_percentage());
 				}
-				cancel = ui.button("Cancel").clicked();
+				cancel = quiet_button(ui, icons::X, "Cancel").clicked();
 			});
 			if cancel {
 				job.cancel.cancel();
@@ -593,7 +597,10 @@ impl Document {
 			detail_column: matches!(self.xcp.kind(), XcpKind::Cabinet { .. }).then_some("Compression"),
 			..ExplorerConfig::default()
 		};
-		let actions = self.explorer.show(ui, &self.cache, &config);
+		let actions = egui::Frame::new()
+			.inner_margin(egui::Margin::symmetric(10, 4))
+			.show(ui, |ui| self.explorer.show(ui, &self.cache, &config))
+			.inner;
 		for action in actions {
 			match action {
 				ExplorerAction::Extract(paths) => {

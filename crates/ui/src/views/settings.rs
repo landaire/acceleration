@@ -1,4 +1,3 @@
-use egui::RichText;
 use egui::Ui;
 use egui_phosphor::regular as icons;
 
@@ -65,28 +64,30 @@ impl SettingsView {
 
 		egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
 			page(ui, |ui| {
-				ui.set_max_width(720.0);
+				ui.set_max_width(640.0);
 				card(ui, Some("Appearance"), |ui| {
-					ui.horizontal(|ui| {
-						for choice in ThemeChoice::ALL {
-							if ui.selectable_label(settings.theme == choice, choice.label()).clicked() {
-								settings.theme = choice;
-								theme::apply(ui.ctx(), choice);
-							}
-						}
+					PropertyGrid::show(ui, "appearance", |grid| {
+						grid.row("Theme", |ui| {
+							egui::ComboBox::from_id_salt("settings_theme")
+								.selected_text(settings.theme.label())
+								.show_ui(ui, |ui| {
+									for choice in ThemeChoice::ALL {
+										if ui.selectable_label(settings.theme == choice, choice.label()).clicked() {
+											settings.theme = choice;
+											theme::apply(ui.ctx(), choice);
+										}
+									}
+								});
+						});
 					});
 				});
-				ui.add_space(10.0);
+				ui.add_space(8.0);
 				card(ui, Some("Package signing"), |ui| self.keyvault(ui, settings));
 			});
 		});
 	}
 
 	fn keyvault(&mut self, ui: &mut Ui, settings: &mut Settings) {
-		let colors = theme::colors(ui);
-		ui.label(RichText::new("CON packages are signed with this keyvault's console key.").color(colors.dim));
-		ui.add_space(6.0);
-
 		let fingerprint = KeyVaultSummary::fingerprint(&settings.keyvault);
 		if self.summary.as_ref().is_none_or(|summary| summary.fingerprint != fingerprint) {
 			self.summary = Some(KeyVaultSummary::of(&settings.keyvault));
@@ -95,8 +96,32 @@ impl SettingsView {
 			return;
 		};
 
+		let busy = self.picking.is_running() || self.loading.is_running();
+		let mut pick = false;
 		PropertyGrid::show(ui, "keyvault", |grid| {
-			grid.text("Keyvault", settings.keyvault.label());
+			grid.row("Keyvault", |ui| {
+				ui.horizontal(|ui| {
+					egui::ComboBox::from_id_salt("settings_keyvault")
+						.selected_text(settings.keyvault.label())
+						.width(220.0)
+						.show_ui(ui, |ui| {
+							let bundled = matches!(settings.keyvault, KeyVaultChoice::Bundled);
+							if ui.selectable_label(bundled, KeyVaultChoice::Bundled.label()).clicked() {
+								settings.keyvault = KeyVaultChoice::Bundled;
+							}
+							if let KeyVaultChoice::Custom { name, .. } = &settings.keyvault {
+								let _ = ui.selectable_label(true, name);
+							}
+							ui.separator();
+							if ui.button(format!("{}  Choose file...", icons::FOLDER_OPEN)).clicked() {
+								pick = true;
+							}
+						});
+					if busy {
+						ui.spinner();
+					}
+				});
+			});
 			match &summary.details {
 				Ok(details) => {
 					grid.mono("Console ID", details.console_id.clone());
@@ -114,16 +139,9 @@ impl SettingsView {
 			}
 		});
 
-		ui.add_space(6.0);
-		ui.horizontal(|ui| {
-			if ui.button(format!("{}  Choose keyvault", icons::FOLDER_OPEN)).clicked() {
-				self.picking.set(crate::io::pick_file(ui.ctx(), &[]));
-			}
-			let custom = matches!(settings.keyvault, KeyVaultChoice::Custom { .. });
-			if ui.add_enabled(custom, egui::Button::new("Use bundled")).clicked() {
-				settings.keyvault = KeyVaultChoice::Bundled;
-			}
-		});
+		if pick && !busy {
+			self.picking.set(crate::io::pick_file(ui.ctx(), &[]));
+		}
 	}
 
 	fn poll(&mut self, ctx: &egui::Context, settings: &mut Settings, notify: &mut Notifier) {

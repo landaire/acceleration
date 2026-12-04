@@ -42,8 +42,10 @@ use crate::tools::disc::title::SpaTitle;
 use crate::tools::disc::title::TitleInfo;
 use crate::widgets::common::card;
 use crate::widgets::common::format_size;
+use crate::widgets::common::overflow_menu;
 use crate::widgets::common::page;
-use crate::widgets::common::tool_button;
+use crate::widgets::common::quiet_button;
+use crate::widgets::common::view_bar;
 use crate::widgets::copy::ImageAction;
 use crate::widgets::explorer::DirCache;
 use crate::widgets::explorer::DirState;
@@ -53,6 +55,8 @@ use crate::widgets::explorer::ExplorerConfig;
 use crate::widgets::explorer::ExplorerEntry;
 use crate::widgets::explorer::ExplorerMenuItem;
 use crate::widgets::explorer::join_path;
+use crate::widgets::props::InfoGrid;
+use crate::widgets::props::InfoView;
 use crate::widgets::props::PropertyGrid;
 
 const OPEN_IN_EXECUTABLE: ExplorerMenuItem =
@@ -566,27 +570,40 @@ impl Document {
 
 	fn toolbar(&mut self, ui: &mut Ui) {
 		let busy = self.is_busy();
-		crate::widgets::common::toolbar(ui, |ui| {
-			for (section, label) in
-				[(Section::Info, "Info"), (Section::Files, "Files"), (Section::Convert, "Games on Demand")]
-			{
-				ui.selectable_value(&mut self.section, section, label);
-			}
-			ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-				if ui.add_enabled(!busy, egui::Button::new(format!("{}  Export as zip", icons::FILE_ZIP))).clicked() {
-					self.export_zip(ui.ctx());
-				}
-				if ui
-					.add_enabled(!busy, egui::Button::new(format!("{}  Extract all", icons::DOWNLOAD_SIMPLE)))
-					.clicked()
-				{
-					self.extract_all(ui.ctx());
-				}
-				if self.picking_folder.is_running() || self.picking_file.is_running() || self.saving.is_running() {
-					ui.spinner();
-				}
-			});
-		});
+		let mut section = self.section;
+		let mut extract_all = false;
+		let mut export_zip = false;
+		let extract_button = || egui::Button::new(format!("{}  Extract all", icons::DOWNLOAD_SIMPLE));
+		view_bar(
+			ui,
+			&mut section,
+			&[(Section::Info, "Info"), (Section::Files, "Files"), (Section::Convert, "Games on Demand")],
+			|ui| {
+				ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+					if self.section != Section::Convert {
+						extract_all |= ui.add_enabled(!busy, extract_button()).clicked();
+					}
+					overflow_menu(ui, |ui| {
+						if self.section == Section::Convert {
+							extract_all |= ui.add_enabled(!busy, extract_button()).clicked();
+						}
+						let zip = egui::Button::new(format!("{}  Export as zip", icons::FILE_ZIP));
+						export_zip = ui.add_enabled(!busy, zip).clicked();
+					});
+					if self.picking_folder.is_running() || self.picking_file.is_running() || self.saving.is_running() {
+						ui.spinner();
+					}
+				});
+			},
+		);
+		self.section = section;
+
+		if extract_all {
+			self.extract_all(ui.ctx());
+		}
+		if export_zip {
+			self.export_zip(ui.ctx());
+		}
 	}
 
 	fn job_bar(&mut self, ui: &mut Ui) {
@@ -605,7 +622,7 @@ impl Document {
 				ui.label(RichText::new(job.label).strong().color(colors.strong));
 				ui.add(egui::Label::new(RichText::new(&status).color(colors.dim)).truncate());
 				ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-					if ui.button("Cancel").clicked() {
+					if quiet_button(ui, icons::X, "Cancel").clicked() {
 						cancel = true;
 					}
 					if let Some(total) = total.filter(|total| *total > 0) {
@@ -633,108 +650,81 @@ impl Document {
 	}
 
 	fn info(&mut self, ui: &mut Ui, cx: &mut ToolContext<'_>) {
-		let wide = ui.available_width() >= 900.0;
-		if wide {
-			ui.columns(2, |columns| {
-				self.title_card(&mut columns[0], cx);
-				self.disc_card(&mut columns[1]);
-			});
-		} else {
-			self.title_card(ui, cx);
-			ui.add_space(10.0);
-			self.disc_card(ui);
-		}
-	}
-
-	fn title_card(&mut self, ui: &mut Ui, cx: &mut ToolContext<'_>) {
-		let colors = theme::colors(ui);
-		let title = match &self.title {
-			Ok(Some(title)) => title.clone(),
-			Ok(None) => {
-				card(ui, Some("Title"), |ui| {
-					ui.label(RichText::new("No default.xex or default.xbe in the root folder").color(colors.dim));
-				});
-				return;
-			}
-			Err(error) => {
-				let error = error.clone();
-				card(ui, Some("Title"), |ui| {
-					ui.add(egui::Label::new(RichText::new(error).color(colors.error)).wrap());
-				});
-				return;
-			}
-		};
-
+		let title = self.title.clone();
 		let mut open_executable = false;
 		let mut save_image = false;
-		card(ui, Some("Title"), |ui| {
-			ui.horizontal_top(|ui| {
-				if let Some(image) = &title.image {
-					match self.texture(ui.ctx(), &title, image) {
-						Some(Ok((texture, pixels))) => {
-							let source = egui::ImageSource::Texture((texture.id(), egui::vec2(64.0, 64.0)).into());
-							if crate::widgets::copy::image(
-								ui,
-								source,
-								Some(pixels),
-								egui::vec2(64.0, 64.0),
-								&[ImageAction::Save],
-							) == Some(ImageAction::Save)
-							{
-								save_image = true;
-							}
-						}
-						Some(Err(error)) => {
-							ui.label(RichText::new(icons::IMAGE_BROKEN).size(40.0).color(colors.dim))
-								.on_hover_text(error.clone());
-						}
-						None => {}
-					}
-					ui.add_space(8.0);
-				}
-				ui.vertical(|ui| {
-					PropertyGrid::show(ui, "disc_title", |grid| {
-						match &title.name {
-							Some(name) => grid.text("Name", name.clone()),
-							None if self.spa.is_running() => {
-								grid.row("Name", |ui| {
-									ui.spinner();
-								});
-							}
-							None => grid.optional("Name", None::<String>),
-						}
-						grid.mono("Title ID", format!("{:08X}", title.title_id.0));
-						if let Some(media_id) = title.media_id {
-							grid.mono("Media ID", format!("{:08X}", media_id.0));
-						}
-						grid.text("Version", title.version.to_string());
-						if let Some(base_version) = title.base_version {
-							grid.text("Base version", base_version.to_string());
-						}
-						grid.text("Disc", format!("{} of {}", title.disc_number, title.disc_count));
-						grid.row("Executable", |ui| {
-							ui.label(RichText::new(title.executable.file_name()).monospace());
-							if title.executable == Executable::Xex
-								&& ui
-									.small_button(format!("{}  Open", icons::ARROW_SQUARE_OUT))
-									.on_hover_text("Open in Executable")
-									.clicked()
-							{
-								open_executable = true;
-							}
-						});
-					});
-				});
+		InfoView::new("disc_info").show(ui, |view| {
+			view.section("Title", |grid| match &title {
+				Ok(Some(title)) => self.title_rows(grid, title, &mut open_executable, &mut save_image),
+				Ok(None) => grid.status("Executable", false, "No default.xex or default.xbe in the root folder"),
+				Err(error) => grid.status("Executable", false, error.clone()),
 			});
+			view.section("Disc", |grid| self.disc_rows(grid));
 		});
 
 		if open_executable && let Some(path) = self.executable_path.clone() {
 			self.open_entry(&path, Some(ToolKind::Xex), cx);
 		}
-		if save_image && let Some(image) = &title.image {
+		if save_image
+			&& let Ok(Some(title)) = &title
+			&& let Some(image) = &title.image
+		{
 			let task = crate::io::save_file(ui.ctx(), format!("{:08X}.png", title.title_id.0), image.clone());
 			self.saving.set(task);
 		}
+	}
+
+	fn title_rows(
+		&mut self,
+		grid: &mut InfoGrid<'_>,
+		title: &TitleInfo,
+		open_executable: &mut bool,
+		save_image: &mut bool,
+	) {
+		if let Some(image) = &title.image {
+			grid.row("Icon", |ui| {
+				let colors = theme::colors(ui);
+				match self.texture(ui.ctx(), title, image) {
+					Some(Ok((texture, pixels))) => {
+						let size = egui::vec2(64.0, 64.0);
+						let source = egui::ImageSource::Texture((texture.id(), size).into());
+						let chosen = crate::widgets::copy::image(ui, source, Some(pixels), size, &[ImageAction::Save]);
+						*save_image |= chosen == Some(ImageAction::Save);
+					}
+					Some(Err(error)) => {
+						ui.label(RichText::new(icons::IMAGE_BROKEN).size(40.0).color(colors.dim))
+							.on_hover_text(error.clone());
+					}
+					None => {}
+				}
+			});
+		}
+		match &title.name {
+			Some(name) => grid.text("Name", name.clone()),
+			None if self.spa.is_running() => {
+				grid.row("Name", |ui| {
+					ui.spinner();
+				});
+			}
+			None => grid.optional("Name", None::<String>),
+		}
+		grid.mono("Title ID", format!("{:08X}", title.title_id.0));
+		if let Some(media_id) = title.media_id {
+			grid.mono("Media ID", format!("{:08X}", media_id.0));
+		}
+		grid.text("Version", title.version.to_string());
+		if let Some(base_version) = title.base_version {
+			grid.text("Base version", base_version.to_string());
+		}
+		grid.text("Disc", format!("{} of {}", title.disc_number, title.disc_count));
+		grid.row("Executable", |ui| {
+			let name = RichText::new(title.executable.file_name()).monospace();
+			if title.executable == Executable::Xex {
+				*open_executable |= ui.link(name).on_hover_text("Open in Executable").clicked();
+			} else {
+				ui.label(name);
+			}
+		});
 	}
 
 	fn texture(
@@ -761,41 +751,33 @@ impl Document {
 		self.texture.as_ref()
 	}
 
-	fn disc_card(&self, ui: &mut Ui) {
+	fn disc_rows(&self, grid: &mut InfoGrid<'_>) {
 		let volume = &self.image.volume;
-		card(ui, Some("Disc"), |ui| {
-			PropertyGrid::show(ui, "disc_volume", |grid| {
-				grid.text("Layout", layout_name(volume.layout()));
-				grid.mono("Partition offset", format!("{:#X}", volume.layout().partition_offset()));
-				grid.text(
-					"Partition size",
-					format!("{} ({} sectors)", format_size(self.image.partition_len()), volume.sector_count()),
-				);
-				grid.text("Image size", format_size(self.image.len));
-				grid.optional("Created", creation_time(volume.creation_time()));
-				grid.mono(
-					"Root table",
-					format!(
-						"sector {:#X}, {:#X} bytes",
-						volume.root_directory().sector.0,
-						volume.root_directory().size
-					),
-				);
-				match &self.usage {
-					Some(Ok(usage)) => {
-						let share = usage.used as f64 / self.image.partition_len().max(1) as f64 * 100.0;
-						grid.text("Used", format!("{} ({share:.0}%)", format_size(usage.used)));
-						grid.text("Contents", format!("{} files in {} folders", usage.files, usage.folders));
-					}
-					Some(Err(error)) => grid.status("Contents", false, error.clone()),
-					None => {
-						grid.row("Used", |ui| {
-							ui.spinner();
-						});
-					}
-				}
-			});
-		});
+		grid.text("Layout", layout_name(volume.layout()));
+		grid.mono("Partition offset", format!("{:#X}", volume.layout().partition_offset()));
+		grid.text(
+			"Partition size",
+			format!("{} ({} sectors)", format_size(self.image.partition_len()), volume.sector_count()),
+		);
+		grid.text("Image size", format_size(self.image.len));
+		grid.optional("Created", creation_time(volume.creation_time()));
+		grid.mono(
+			"Root table",
+			format!("sector {:#X}, {:#X} bytes", volume.root_directory().sector.0, volume.root_directory().size),
+		);
+		match &self.usage {
+			Some(Ok(usage)) => {
+				let share = usage.used as f64 / self.image.partition_len().max(1) as f64 * 100.0;
+				grid.text("Used", format!("{} ({share:.0}%)", format_size(usage.used)));
+				grid.text("Contents", format!("{} files in {} folders", usage.files, usage.folders));
+			}
+			Some(Err(error)) => grid.status("Contents", false, error.clone()),
+			None => {
+				grid.row("Used", |ui| {
+					ui.spinner();
+				});
+			}
+		}
 	}
 
 	fn files(&mut self, ui: &mut Ui, cx: &mut ToolContext<'_>) {
@@ -854,9 +836,7 @@ impl Document {
 	fn convert_section(&mut self, ui: &mut Ui, cx: &mut ToolContext<'_>) {
 		let colors = theme::colors(ui);
 		let Some(title) = self.title().cloned() else {
-			card(ui, Some("Games on Demand"), |ui| {
-				ui.label(RichText::new("Converting needs the title's default.xex or default.xbe").color(colors.dim));
-			});
+			ui.label(RichText::new("Converting needs the title's default.xex or default.xbe").color(colors.dim));
 			return;
 		};
 		let paths = GodPaths::of(&title);
@@ -869,63 +849,52 @@ impl Document {
 		let mut start = false;
 		let busy = self.is_busy();
 
-		card(ui, Some("Games on Demand"), |ui| {
-			PropertyGrid::show(ui, "disc_god", |grid| {
-				grid.row("Output folder", |ui| {
-					match &self.convert.folder {
-						Some(folder) => ui.label(RichText::new(folder_location(folder)).monospace()),
-						None => ui.label(RichText::new("None").color(colors.dim)),
-					};
-					if ui.add_enabled(!busy, egui::Button::new(format!("{}  Choose", icons::FOLDER_OPEN))).clicked() {
-						choose_folder = true;
-					}
-				});
-				grid.row("Name", |ui| {
-					ui.add_enabled(
-						!busy,
-						egui::TextEdit::singleline(&mut self.convert.display_name).desired_width(320.0).char_limit(127),
-					);
-				});
-				grid.row("Trim", |ui| {
-					ui.add_enabled(
-						!busy,
-						egui::Checkbox::new(&mut self.convert.trim, "Leave out the unused end of the partition"),
-					);
-				});
-				grid.row("Check", |ui| {
-					ui.add_enabled(
-						!busy,
-						egui::Checkbox::new(&mut self.convert.verify, "Read back the package and check its hashes"),
-					);
-				});
-				grid.text("Signature", format!("CON, keyvault {}", cx.settings.keyvault.label()));
-				grid.mono("Header", paths.header.clone());
-				match stored {
-					Some(stored) => {
-						let blocks = stored.div_ceil(svod::layout::BLOCK_SIZE);
-						let files = blocks.div_ceil(svod::layout::DATA_BLOCK_CAPACITY);
-						let data_files =
-							if files == 1 { "1 data file".to_owned() } else { format!("{files} data files") };
-						grid.text("Data", format!("{data_files}, {} of image", format_size(stored)));
-					}
-					None => {
-						grid.row("Data", |ui| {
-							ui.spinner();
-						});
-					}
+		PropertyGrid::show(ui, "disc_god", |grid| {
+			grid.row("Output folder", |ui| {
+				match &self.convert.folder {
+					Some(folder) => ui.label(RichText::new(folder_location(folder)).monospace()),
+					None => ui.label(RichText::new("None").color(colors.dim)),
+				};
+				if ui.add_enabled_ui(!busy, |ui| quiet_button(ui, icons::FOLDER_OPEN, "Choose")).inner.clicked() {
+					choose_folder = true;
 				}
 			});
-			ui.add_space(8.0);
-			ui.horizontal(|ui| {
-				let ready = self.convert.folder.is_some() && !self.convert.display_name.trim().is_empty() && !busy;
-				let button = ui.add_enabled(ready, egui::Button::new(format!("{}  Convert", icons::DISC)));
-				if self.convert.folder.is_none() {
-					button.on_disabled_hover_text("Choose an output folder");
-				} else if button.clicked() {
-					start = true;
-				}
+			grid.row("Name", |ui| {
+				ui.add_enabled(
+					!busy,
+					egui::TextEdit::singleline(&mut self.convert.display_name).desired_width(320.0).char_limit(127),
+				);
 			});
+			grid.row("Trim", |ui| {
+				ui.add_enabled(!busy, egui::Checkbox::new(&mut self.convert.trim, "Unused end of the partition"));
+			});
+			grid.row("Verify", |ui| {
+				ui.add_enabled(!busy, egui::Checkbox::new(&mut self.convert.verify, "Read back and check hashes"));
+			});
+			grid.text("Signature", format!("CON, keyvault {}", cx.settings.keyvault.label()));
+			grid.mono("Header", paths.header.clone());
+			match stored {
+				Some(stored) => {
+					let blocks = stored.div_ceil(svod::layout::BLOCK_SIZE);
+					let files = blocks.div_ceil(svod::layout::DATA_BLOCK_CAPACITY);
+					let data_files = if files == 1 { "1 data file".to_owned() } else { format!("{files} data files") };
+					grid.text("Data", format!("{data_files}, {} of image", format_size(stored)));
+				}
+				None => {
+					grid.row("Data", |ui| {
+						ui.spinner();
+					});
+				}
+			}
 		});
+		ui.add_space(8.0);
+		let ready = self.convert.folder.is_some() && !self.convert.display_name.trim().is_empty() && !busy;
+		let button = ui.add_enabled(ready, egui::Button::new(format!("{}  Convert", icons::DISC)));
+		if self.convert.folder.is_none() {
+			button.on_disabled_hover_text("Choose an output folder");
+		} else if button.clicked() {
+			start = true;
+		}
 
 		if let Some(outcome) = self.convert.outcome.clone() {
 			ui.add_space(10.0);
@@ -948,7 +917,7 @@ impl Document {
 					}
 				});
 				ui.add_space(6.0);
-				if tool_button(ui, icons::PACKAGE, "Open header in Package").clicked() {
+				if quiet_button(ui, icons::PACKAGE, "Open in Package").clicked() {
 					open_header = true;
 				}
 			});

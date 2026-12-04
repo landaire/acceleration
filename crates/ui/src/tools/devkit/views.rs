@@ -23,19 +23,23 @@ use super::session::LogHandle;
 use super::session::MemoryRead;
 use super::session::ProcessInfo;
 use crate::theme;
+use crate::widgets::common::empty_state;
 use crate::widgets::common::format_size;
+use crate::widgets::common::icon_button;
+use crate::widgets::common::progress_view;
 use crate::widgets::common::tool_button;
 use crate::widgets::common::toolbar;
 use crate::widgets::copy::ImageAction;
 use crate::widgets::copy::menu_item;
-use crate::widgets::copy::value_menu;
 use crate::widgets::hex::HexPanel;
 use crate::widgets::hex::Highlight;
-use crate::widgets::props::PropertyGrid;
+use crate::widgets::props::InfoView;
 
 const ROW_HEIGHT: f32 = 22.0;
 /// The largest memory read shown at once.
 pub const MEMORY_VIEW_LIMIT: u32 = 16 * 1024 * 1024;
+/// Width of the region list beside the memory view.
+const REGIONS_WIDTH: f32 = 300.0;
 /// Notification lines kept in the log; older lines are dropped.
 const LOG_LIMIT: usize = 20_000;
 
@@ -54,44 +58,43 @@ pub fn info_panel(ui: &mut Ui, info: &ConsoleInfo) {
 	let system = info.system.as_ref();
 	let field = |pick: fn(&SystemInfo) -> &Option<String>| system.and_then(|system| pick(system).as_deref());
 
-	PropertyGrid::show(ui, "devkit_info", |grid| {
-		grid.text("Name", &info.name);
-		grid.mono("Address", &info.address);
-		grid.optional("Type", info.console_type.map(console_type_label));
-		grid.optional("Platform", field(|system| &system.platform));
-		grid.optional("Kernel", field(|system| &system.kernel));
-		grid.optional("Base kernel", field(|system| &system.base_kernel));
-		grid.optional("XDK", field(|system| &system.xdk));
-		grid.optional("XBDM", info.xbdm_version.as_deref());
-		grid.optional("Memory", info.memory.map(memory_label));
-		grid.optional("HDD", field(|system| &system.hdd));
-		grid.optional("Title IP", info.title_address.map(|address| address.to_string()));
-		grid.heading("Running");
-		grid.optional("Title", info.running_title.as_deref());
-	});
-
-	ui.add_space(10.0);
-	ui.label(RichText::new("Drives").strong().color(colors.strong));
-	ui.add_space(4.0);
-	egui::Grid::new("devkit_drives").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-		for drive in &info.drives {
-			let name = format!("{}:", drive.name);
-			let response = ui.add(egui::Label::new(RichText::new(&name).monospace()).sense(egui::Sense::click()));
-			value_menu(&response, None, &name);
-			match drive.space.filter(|space| space.total_bytes > 0) {
-				Some(space) => {
-					let used = space.total_bytes.saturating_sub(space.total_free_bytes);
-					let fraction = used as f32 / space.total_bytes as f32;
-					let text = format!("{} free", format_size(space.free_to_caller_bytes));
-					ui.add(egui::ProgressBar::new(fraction).text(RichText::new(text).size(11.0)).desired_height(16.0))
-						.on_hover_text(format!("{} used of {}", format_size(used), format_size(space.total_bytes)));
-				}
-				None => {
-					ui.label(RichText::new("No size").color(colors.dim));
-				}
+	InfoView::new("devkit_info").show(ui, |view| {
+		view.section("Console", |grid| {
+			grid.text("Name", &info.name);
+			grid.mono("Address", &info.address);
+			grid.optional("Type", info.console_type.map(console_type_label));
+			grid.optional("Platform", field(|system| &system.platform));
+			grid.optional("Kernel", field(|system| &system.kernel));
+			grid.optional("Base kernel", field(|system| &system.base_kernel));
+			grid.optional("XDK", field(|system| &system.xdk));
+			grid.optional("XBDM", info.xbdm_version.as_deref());
+			grid.optional("Memory", info.memory.map(memory_label));
+			grid.optional("HDD", field(|system| &system.hdd));
+			grid.optional("Title IP", info.title_address.map(|address| address.to_string()));
+			grid.optional("Running", info.running_title.as_deref());
+		});
+		view.section("Drives", |grid| {
+			for drive in &info.drives {
+				grid.row(&format!("{}:", drive.name), |ui| match drive.space.filter(|space| space.total_bytes > 0) {
+					Some(space) => {
+						let used = space.total_bytes.saturating_sub(space.total_free_bytes);
+						let fraction = used as f32 / space.total_bytes as f32;
+						let text = format!("{} free", format_size(space.free_to_caller_bytes));
+						ui.add(
+							egui::ProgressBar::new(fraction).text(RichText::new(text).size(11.0)).desired_height(16.0),
+						)
+						.on_hover_text(format!(
+							"{} used of {}",
+							format_size(used),
+							format_size(space.total_bytes)
+						));
+					}
+					None => {
+						ui.label(RichText::new("No size").color(colors.dim));
+					}
+				});
 			}
-			ui.end_row();
-		}
+		});
 	});
 }
 
@@ -152,71 +155,82 @@ impl ScreenshotView {
 	}
 }
 
-pub fn screenshot_view(
-	ui: &mut Ui,
-	view: Option<&ScreenshotView>,
-	console: &str,
-	busy: bool,
-	actions: &mut Vec<ViewAction>,
-) {
-	toolbar(ui, |ui| {
-		if ui.add_enabled(!busy, egui::Button::new(format!("{}  Capture", icons::CAMERA))).clicked() {
-			actions.push(ViewAction::Screenshot);
-		}
-		if busy {
-			ui.spinner();
-		}
-		if let Some(view) = view {
-			if tool_button(ui, icons::DOWNLOAD_SIMPLE, "Save as PNG").clicked() {
-				actions.push(ViewAction::SaveFile { name: format!("{console}.png"), bytes: view.png.clone() });
-			}
-			if tool_button(ui, icons::COPY, "Copy image").clicked() {
-				ui.ctx().copy_image(view.image.clone());
-			}
-			let [width, height] = view.texture.size();
-			ui.label(RichText::new(format!("{width} x {height}")).color(theme::colors(ui).dim));
-		}
-	});
-
-	let Some(view) = view else {
-		return;
-	};
-	egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-		let natural = view.texture.size_vec2();
-		let scale = (ui.available_width() / natural.x).min(ui.available_height() / natural.y).min(1.0);
-		let source = egui::ImageSource::Texture((view.texture.id(), natural).into());
-		let chosen = crate::widgets::copy::image(ui, source, Some(&view.image), natural * scale, &[ImageAction::Save]);
-		if chosen == Some(ImageAction::Save) {
-			actions.push(ViewAction::SaveFile { name: format!("{console}.png"), bytes: view.png.clone() });
-		}
+/// A small dim title over a table, indented to the table's text.
+fn section_label(ui: &mut Ui, text: &str) {
+	ui.horizontal(|ui| {
+		ui.add_space(6.0);
+		ui.label(RichText::new(text).small().strong().color(theme::colors(ui).dim));
 	});
 }
 
-pub fn process_view(ui: &mut Ui, process: Option<&ProcessInfo>, busy: bool, actions: &mut Vec<ViewAction>) {
-	let colors = theme::colors(ui);
-	toolbar(ui, |ui| {
-		if ui.add_enabled(!busy, egui::Button::new(format!("{}  Refresh", icons::ARROW_CLOCKWISE))).clicked() {
-			actions.push(ViewAction::RefreshProcess);
-		}
-		if busy {
-			ui.spinner();
-		}
-		if let Some(process) = process {
-			if let Some(pid) = process.pid {
-				ui.label(RichText::new(format!("PID {pid:#x}")).monospace().color(colors.dim));
-			}
-			if let Some(executable) = &process.executable {
-				ui.label(RichText::new(executable).monospace().color(colors.dim));
-			}
-		}
-	});
+/// The screenshot view's part of the view bar: capture and the size of the last capture.
+pub fn screenshot_bar(ui: &mut Ui, view: Option<&ScreenshotView>, busy: bool, actions: &mut Vec<ViewAction>) {
+	if ui.add_enabled(!busy, egui::Button::new(format!("{}  Capture", icons::CAMERA))).clicked() {
+		actions.push(ViewAction::Screenshot);
+	}
+	if busy {
+		ui.spinner();
+	} else if let Some(view) = view {
+		let [width, height] = view.texture.size();
+		ui.label(RichText::new(format!("{width} x {height}")).color(theme::colors(ui).dim));
+	}
+}
 
+pub fn screenshot_view(ui: &mut Ui, view: Option<&ScreenshotView>, console: &str, actions: &mut Vec<ViewAction>) {
+	let Some(view) = view else {
+		empty_state(ui, icons::CAMERA, "No screenshot", &format!("Capture the screen of {console}"), |_| {});
+		return;
+	};
+
+	egui::Frame::new().inner_margin(egui::Margin::same(12)).show(ui, |ui| {
+		let natural = view.texture.size_vec2();
+		let available = ui.available_size();
+		let scale = (available.x / natural.x).min(available.y / natural.y).min(1.0);
+		let source = egui::ImageSource::Texture((view.texture.id(), natural).into());
+		ui.vertical_centered(|ui| {
+			let chosen =
+				crate::widgets::copy::image(ui, source, Some(&view.image), natural * scale, &[ImageAction::Save]);
+			if chosen == Some(ImageAction::Save) {
+				actions.push(ViewAction::SaveFile { name: format!("{console}.png"), bytes: view.png.clone() });
+			}
+		});
+	});
+}
+
+/// The process view's part of the view bar: refresh, then the process ID and executable.
+pub fn process_bar(ui: &mut Ui, process: Option<&ProcessInfo>, busy: bool, actions: &mut Vec<ViewAction>) {
+	let colors = theme::colors(ui);
+	if busy {
+		ui.spinner();
+	} else if icon_button(ui, icons::ARROW_CLOCKWISE, "Refresh").clicked() {
+		actions.push(ViewAction::RefreshProcess);
+	}
 	let Some(process) = process else {
+		return;
+	};
+	if let Some(pid) = process.pid {
+		ui.label(RichText::new(format!("PID {pid:#x}")).monospace().color(colors.dim));
+	}
+	if let Some(executable) = &process.executable {
+		let name = executable.rsplit('\\').next().unwrap_or(executable);
+		ui.label(RichText::new(name).monospace().color(colors.dim)).on_hover_text(executable);
+	}
+}
+
+pub fn process_view(ui: &mut Ui, process: Option<&ProcessInfo>, busy: bool) {
+	let colors = theme::colors(ui);
+	let Some(process) = process else {
+		if busy {
+			progress_view(ui, "Reading process", None);
+		} else {
+			empty_state(ui, icons::CPU, "No process", "The console did not report one", |_| {});
+		}
 		return;
 	};
 	let half = ((ui.available_height() - 40.0) / 2.0).max(120.0);
 
-	ui.label(RichText::new(format!("Modules ({})", process.modules.len())).strong().color(colors.strong));
+	ui.add_space(6.0);
+	section_label(ui, &format!("Modules  {}", process.modules.len()));
 	ui.push_id("devkit_modules", |ui| {
 		TableBuilder::new(ui)
 			.striped(true)
@@ -268,7 +282,7 @@ pub fn process_view(ui: &mut Ui, process: Option<&ProcessInfo>, busy: bool, acti
 	});
 
 	ui.add_space(8.0);
-	ui.label(RichText::new(format!("Threads ({})", process.threads.len())).strong().color(colors.strong));
+	section_label(ui, &format!("Threads  {}", process.threads.len()));
 	ui.push_id("devkit_threads", |ui| {
 		TableBuilder::new(ui)
 			.striped(true)
@@ -342,56 +356,16 @@ impl MemoryView {
 		let colors = theme::colors(ui);
 		let mut read_request = None;
 
-		egui::Panel::left("devkit_regions").resizable(true).default_size(300.0).show(ui, |ui| {
+		egui::Panel::left("devkit_regions").resizable(true).default_size(REGIONS_WIDTH).show(ui, |ui| {
 			ui.horizontal(|ui| {
-				ui.label(RichText::new("Regions").strong().color(colors.strong));
-				if ui.add(egui::Button::new(icons::ARROW_CLOCKWISE).frame(false)).on_hover_text("Refresh").clicked() {
+				ui.label(RichText::new("Regions").small().strong().color(colors.dim));
+				if icon_button(ui, icons::ARROW_CLOCKWISE, "Refresh").clicked() {
 					actions.push(ViewAction::RefreshRegions);
 				}
 			});
-			let Some(regions) = &self.regions else {
-				return;
-			};
-			TableBuilder::new(ui)
-				.id_salt("devkit_region_table")
-				.striped(true)
-				.sense(egui::Sense::click())
-				.auto_shrink([false, false])
-				.column(Column::initial(90.0))
-				.column(Column::initial(90.0))
-				.column(Column::remainder().at_least(60.0))
-				.header(ROW_HEIGHT, |mut header| {
-					for title in ["Base", "Size", "Protect"] {
-						header.col(|ui| {
-							ui.strong(title);
-						});
-					}
-				})
-				.body(|body| {
-					body.rows(ROW_HEIGHT, regions.len(), |mut row| {
-						let region = regions[row.index()];
-						row.col(|ui| {
-							ui.label(RichText::new(format!("{:08X}", region.base)).monospace());
-						});
-						row.col(|ui| {
-							ui.label(RichText::new(format!("{:X}", region.size)).monospace());
-						});
-						row.col(|ui| {
-							ui.label(protection_label(region.protect))
-								.on_hover_text(format!("{:#010x}", region.protect));
-						});
-						let response = row.response();
-						if response.clicked() {
-							read_request = Some((region.base, region.size.min(MEMORY_VIEW_LIMIT)));
-						}
-						let cells = [
-							format!("{:08X}", region.base),
-							format!("{:X}", region.size),
-							protection_label(region.protect),
-						];
-						row_menu(&response, &cells, &[("Copy base", &cells[0])]);
-					});
-				});
+			if let Some(regions) = &self.regions {
+				regions_table(ui, regions, &mut read_request);
+			}
 		});
 
 		toolbar(ui, |ui| {
@@ -432,6 +406,46 @@ impl MemoryView {
 			hex.show(ui);
 		}
 	}
+}
+
+/// The console's virtual regions; clicking one asks to read it into `read_request`.
+fn regions_table(ui: &mut Ui, regions: &[VirtualRegion], read_request: &mut Option<(u32, u32)>) {
+	TableBuilder::new(ui)
+		.id_salt("devkit_region_table")
+		.striped(true)
+		.sense(egui::Sense::click())
+		.auto_shrink([false, false])
+		.column(Column::initial(90.0))
+		.column(Column::initial(90.0))
+		.column(Column::remainder().at_least(60.0))
+		.header(ROW_HEIGHT, |mut header| {
+			for title in ["Base", "Size", "Protect"] {
+				header.col(|ui| {
+					ui.strong(title);
+				});
+			}
+		})
+		.body(|body| {
+			body.rows(ROW_HEIGHT, regions.len(), |mut row| {
+				let region = regions[row.index()];
+				let cells =
+					[format!("{:08X}", region.base), format!("{:X}", region.size), protection_label(region.protect)];
+				row.col(|ui| {
+					ui.label(RichText::new(&cells[0]).monospace());
+				});
+				row.col(|ui| {
+					ui.label(RichText::new(&cells[1]).monospace());
+				});
+				row.col(|ui| {
+					ui.label(&cells[2]).on_hover_text(format!("{:#010x}", region.protect));
+				});
+				let response = row.response();
+				if response.clicked() {
+					*read_request = Some((region.base, region.size.min(MEMORY_VIEW_LIMIT)));
+				}
+				row_menu(&response, &cells, &[("Copy base", &cells[0])]);
+			});
+		});
 }
 
 /// Contiguous runs of unreadable offsets, for highlighting.
@@ -528,63 +542,70 @@ impl LogView {
 		self.lines.push_back(notification);
 	}
 
-	pub fn show(&mut self, ui: &mut Ui, console: &str, actions: &mut Vec<ViewAction>) {
+	/// The log's part of the view bar: start or stop, the filter, and the console's state.
+	pub fn bar(&mut self, ui: &mut Ui, console: &str, actions: &mut Vec<ViewAction>) {
 		let colors = theme::colors(ui);
-		toolbar(ui, |ui| {
-			if self.handle.is_some() {
-				if tool_button(ui, icons::STOP, "Stop").clicked() {
-					self.stop();
-				}
-			} else if tool_button(ui, icons::PLAY, "Start").clicked() {
-				actions.push(ViewAction::StartLog);
+		if self.handle.is_some() {
+			if tool_button(ui, icons::STOP, "Stop").clicked() {
+				self.stop();
 			}
-			ui.checkbox(&mut self.debug_only, "Debug output only");
-			if tool_button(ui, icons::BROOM, "Clear").clicked() {
+		} else if tool_button(ui, icons::PLAY, "Start").clicked() {
+			actions.push(ViewAction::StartLog);
+		}
+		ui.checkbox(&mut self.debug_only, "Debug output only");
+		ui.add_enabled_ui(!self.lines.is_empty(), |ui| {
+			if icon_button(ui, icons::FLOPPY_DISK, "Save").clicked() {
+				actions.push(ViewAction::SaveFile { name: format!("{console}.log"), bytes: self.text().into_bytes() });
+			}
+			if icon_button(ui, icons::BROOM, "Clear").clicked() {
 				self.lines.clear();
 				self.debug.clear();
 			}
-			if ui
-				.add_enabled(!self.lines.is_empty(), egui::Button::new(format!("{}  Save", icons::FLOPPY_DISK)))
-				.clicked()
-			{
-				actions.push(ViewAction::SaveFile { name: format!("{console}.log"), bytes: self.text().into_bytes() });
-			}
-			if let Some(state) = self.state {
-				ui.label(RichText::new(execution_label(state)).color(colors.dim));
-			}
-			if let Some(error) = &self.error {
-				ui.label(RichText::new(error).color(colors.error));
-			}
 		});
+		if let Some(error) = &self.error {
+			ui.label(RichText::new(error).color(colors.error));
+		} else if let Some(state) = self.state {
+			ui.label(RichText::new(execution_label(state)).color(colors.dim));
+		}
+	}
 
+	pub fn show(&mut self, ui: &mut Ui) {
+		let colors = theme::colors(ui);
 		let count = if self.debug_only { self.debug.len() } else { self.lines.len() };
-		egui::ScrollArea::both().auto_shrink(false).stick_to_bottom(true).show_rows(
-			ui,
-			ROW_HEIGHT - 4.0,
-			count,
-			|ui, range| {
-				for row in range {
-					let index = if self.debug_only { (self.debug[row] - self.first) as usize } else { row };
-					let line = &self.lines[index];
-					let text = match line {
-						Notification::DebugString(text) => RichText::new(text.trim_end()).monospace(),
-						Notification::Execution(state) => {
-							RichText::new(format!("execution {}", state.name())).monospace().color(colors.accent)
-						}
-						Notification::Other(text) => RichText::new(text).monospace().color(colors.dim),
-					};
-					let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
-					response.context_menu(|ui| {
-						if menu_item(ui, icons::COPY, "Copy") {
-							ui.ctx().copy_text(line_text(line));
-						}
-						if menu_item(ui, icons::COPY_SIMPLE, "Copy all") {
-							ui.ctx().copy_text(self.text());
-						}
-					});
-				}
-			},
-		);
+		if count == 0 && self.handle.is_none() {
+			empty_state(ui, icons::TERMINAL_WINDOW, "Not listening", "Start shows the console's debug output", |_| {});
+			return;
+		}
+		let frame = egui::Frame::new().inner_margin(egui::Margin { left: 10, right: 0, top: 4, bottom: 0 });
+		frame.show(ui, |ui| {
+			egui::ScrollArea::both().auto_shrink(false).stick_to_bottom(true).show_rows(
+				ui,
+				ROW_HEIGHT - 4.0,
+				count,
+				|ui, range| {
+					for row in range {
+						let index = if self.debug_only { (self.debug[row] - self.first) as usize } else { row };
+						let line = &self.lines[index];
+						let text = match line {
+							Notification::DebugString(text) => RichText::new(text.trim_end()).monospace(),
+							Notification::Execution(state) => {
+								RichText::new(format!("execution {}", state.name())).monospace().color(colors.accent)
+							}
+							Notification::Other(text) => RichText::new(text).monospace().color(colors.dim),
+						};
+						let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
+						response.context_menu(|ui| {
+							if menu_item(ui, icons::COPY, "Copy") {
+								ui.ctx().copy_text(line_text(line));
+							}
+							if menu_item(ui, icons::COPY_SIMPLE, "Copy all") {
+								ui.ctx().copy_text(self.text());
+							}
+						});
+					}
+				},
+			);
+		});
 	}
 
 	fn text(&self) -> String {

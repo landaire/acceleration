@@ -36,7 +36,6 @@ pub struct Colors {
 	pub accent: Color32,
 	pub folder: Color32,
 	pub border: Color32,
-	pub card: Color32,
 }
 
 const DARK: Colors = Colors {
@@ -48,7 +47,6 @@ const DARK: Colors = Colors {
 	accent: palette::dark::ACCENT,
 	folder: palette::dark::FOLDER,
 	border: palette::dark::BORDER,
-	card: palette::dark::CARD,
 };
 
 const LIGHT: Colors = Colors {
@@ -60,7 +58,6 @@ const LIGHT: Colors = Colors {
 	accent: palette::light::ACCENT,
 	folder: palette::light::FOLDER,
 	border: palette::light::BORDER,
-	card: palette::light::CARD,
 };
 
 /// Registers both themes and the icon font. Call once before the first frame.

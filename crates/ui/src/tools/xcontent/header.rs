@@ -30,7 +30,12 @@ use crate::widgets::common::card;
 use crate::widgets::common::format_size;
 use crate::widgets::common::hex_string;
 use crate::widgets::common::parse_hex;
+use crate::widgets::common::quiet_button;
+use crate::widgets::copy::ImageAction;
+use crate::widgets::copy::image_menu;
 use crate::widgets::copy::menu_item;
+use crate::widgets::props::InfoGrid;
+use crate::widgets::props::InfoSections;
 use crate::widgets::props::PropertyGrid;
 
 /// Thumbnails are 64 by 64 pixels.
@@ -568,17 +573,12 @@ impl HeaderEditor {
 		actions
 	}
 
-	/// What the committed header records: signature, metadata and licenses.
-	pub fn info(ui: &mut Ui, info: Option<&HeaderInfo>) {
-		let Some(info) = info else {
-			return;
-		};
-
-		card(ui, Some("Signature"), |ui| signature_info(ui, info));
-		ui.add_space(10.0);
-		card(ui, Some("Metadata"), |ui| metadata_info(ui, info));
-		ui.add_space(10.0);
-		card(ui, Some("Licenses"), |ui| licenses(ui, &info.header.license_data));
+	/// What the committed header records, as sections of an info view: signature, metadata and
+	/// licenses.
+	pub fn info_sections(view: &mut InfoSections<'_>, info: &HeaderInfo) {
+		view.section("Signature", |grid| signature_info(grid, info));
+		view.section("Metadata", |grid| metadata_info(grid, info));
+		view.section("Licenses", |grid| licenses(grid, &info.header.license_data));
 	}
 
 	fn image_slot(&mut self, ui: &mut Ui, kind: ImageKind, actions: &mut Vec<HeaderAction>) {
@@ -594,25 +594,7 @@ impl HeaderEditor {
 		self.slots.retain(|(slot, _)| *slot != kind);
 		self.slots.push((kind, rect));
 		ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.0, colors.border), egui::StrokeKind::Inside);
-		let has_image = !bytes.is_empty();
 		let texture = view.texture(ui.ctx(), kind.file_name(), bytes);
-		let pixels = match texture {
-			Some(Ok((_, pixels))) => Some(pixels),
-			_ => None,
-		};
-		response.context_menu(|ui| {
-			if let Some(pixels) = pixels
-				&& menu_item(ui, icons::COPY, "Copy image")
-			{
-				ui.ctx().copy_image(pixels.clone());
-			}
-			if has_image && menu_item(ui, icons::DOWNLOAD_SIMPLE, "Save as PNG") {
-				actions.push(HeaderAction::ExtractImage(kind));
-			}
-			if menu_item(ui, icons::IMAGE_SQUARE, "Replace") {
-				actions.push(HeaderAction::ReplaceImage(kind));
-			}
-		});
 		match texture {
 			Some(Ok((texture, _))) => {
 				let image = egui::Image::new((texture.id(), egui::vec2(SIDE, SIDE)));
@@ -637,14 +619,18 @@ impl HeaderEditor {
 				);
 			}
 		}
-		ui.horizontal(|ui| {
-			if ui.small_button("Replace").clicked() {
-				actions.push(HeaderAction::ReplaceImage(kind));
-			}
-			if ui.add_enabled(has_image, egui::Button::new("Extract").small()).clicked() {
-				actions.push(HeaderAction::ExtractImage(kind));
-			}
-		});
+
+		let pixels = match texture {
+			Some(Ok((_, pixels))) => Some(pixels),
+			_ => None,
+		};
+		let offers: &[ImageAction] =
+			if bytes.is_empty() { &[ImageAction::Replace] } else { &[ImageAction::Replace, ImageAction::Save] };
+		match image_menu(ui, &response, pixels, offers) {
+			Some(ImageAction::Replace) => actions.push(HeaderAction::ReplaceImage(kind)),
+			Some(ImageAction::Save) => actions.push(HeaderAction::ExtractImage(kind)),
+			None => {}
+		}
 	}
 
 	fn content_fields(&mut self, ui: &mut Ui) {
@@ -666,8 +652,7 @@ impl HeaderEditor {
 							}
 						},
 					);
-					if ui
-						.button("Copy to all")
+					if quiet_button(ui, icons::COPY, "Copy to all")
 						.on_hover_text("Use this name and description for every language")
 						.clicked()
 					{
@@ -752,59 +737,83 @@ impl HeaderEditor {
 			});
 		});
 
-		ui.add_space(8.0);
-		ui.horizontal(|ui| {
-			let selected = settings.active_id_set.and_then(|index| settings.id_sets.get(index));
-			let selected_text = selected.map_or("ID set", |set| set.name.as_str());
-			egui::ComboBox::from_id_salt("xcontent_id_set").width(180.0).selected_text(selected_text).show_ui(
-				ui,
-				|ui| {
-					for (index, set) in settings.id_sets.iter().enumerate() {
-						ui.selectable_value(&mut settings.active_id_set, Some(index), &set.name);
-					}
-				},
-			);
-			let active = settings.active_id_set.and_then(|index| settings.id_sets.get(index)).cloned();
-			if ui.add_enabled(active.is_some(), egui::Button::new("Apply")).clicked()
-				&& let Some(set) = &active
-			{
-				form.apply_id_set(set);
-			}
-			if ui
-				.add_enabled(active.is_some(), egui::Button::new(icons::TRASH))
-				.on_hover_text("Delete this ID set")
-				.clicked()
-				&& let Some(index) = settings.active_id_set
-			{
-				settings.id_sets.remove(index);
-				settings.active_id_set = None;
-			}
-			ui.separator();
-			if ui.button("Null IDs").on_hover_text("Zero the profile, device and console IDs").clicked() {
-				form.null_ids();
-			}
-		});
-		ui.horizontal(|ui| {
-			let form = &mut self.form;
-			ui.add(egui::TextEdit::singleline(&mut self.set_name).hint_text("Set name").desired_width(180.0));
-			let ids = form.profile().zip(form.device()).zip(form.console());
-			let can_save = ids.is_some() && !self.set_name.trim().is_empty();
-			if ui.add_enabled(can_save, egui::Button::new("Save as set")).clicked()
-				&& let Some(((profile_id, device_id), console_id)) = ids
-			{
-				let name = self.set_name.trim().to_owned();
-				let set = IdSet { name: name.clone(), profile_id, device_id, console_id };
-				match settings.id_sets.iter().position(|existing| existing.name == name) {
-					Some(index) => {
-						settings.id_sets[index] = set;
+		ui.add_space(4.0);
+		ui.horizontal(|ui| self.id_set_menu(ui, settings));
+	}
+
+	/// The saved ID sets, to apply, delete or add the current IDs to, and Null IDs, behind one
+	/// quiet menu button under the IDs.
+	fn id_set_menu(&mut self, ui: &mut Ui, settings: &mut XContentSettings) {
+		let form = &mut self.form;
+		let ids = form.profile().zip(form.device()).zip(form.console());
+		let current = ids.map(|((profile_id, device_id), console_id)| (profile_id, device_id, console_id));
+		let button = egui::Button::new(format!("{}  ID sets", icons::IDENTIFICATION_CARD)).frame_when_inactive(false);
+		// Stays open on clicks inside, so the name field can be typed in.
+		let config =
+			egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+		egui::containers::menu::MenuButton::from_button(button).config(config).ui(ui, |ui| {
+			// A fixed width: the right-aligned delete buttons would otherwise widen it every frame.
+			ui.set_width(220.0);
+			let mut removed = None;
+			for (index, set) in settings.id_sets.iter().enumerate() {
+				ui.horizontal(|ui| {
+					let matches = current == Some((set.profile_id, set.device_id, set.console_id));
+					if ui.selectable_label(matches, &set.name).on_hover_text("Apply").clicked() {
+						form.apply_id_set(set);
 						settings.active_id_set = Some(index);
+						ui.close();
 					}
-					None => {
-						settings.id_sets.push(set);
-						settings.active_id_set = Some(settings.id_sets.len() - 1);
+					ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+						if ui.add(egui::Button::new(icons::TRASH).frame(false)).on_hover_text("Delete").clicked() {
+							removed = Some(index);
+						}
+					});
+				});
+			}
+			if let Some(index) = removed {
+				settings.id_sets.remove(index);
+				settings.active_id_set = match settings.active_id_set {
+					Some(active) if active == index => None,
+					Some(active) if active > index => Some(active - 1),
+					active => active,
+				};
+			}
+			if !settings.id_sets.is_empty() {
+				ui.separator();
+			}
+
+			ui.horizontal(|ui| {
+				let response =
+					ui.add(egui::TextEdit::singleline(&mut self.set_name).hint_text("Name").desired_width(140.0));
+				let can_save = current.is_some() && !self.set_name.trim().is_empty();
+				let entered = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+				let save = ui
+					.add_enabled(can_save, egui::Button::new("Save"))
+					.on_hover_text("Save the IDs above as a set")
+					.clicked();
+				if (save || entered)
+					&& can_save
+					&& let Some((profile_id, device_id, console_id)) = current
+				{
+					let name = self.set_name.trim().to_owned();
+					let set = IdSet { name: name.clone(), profile_id, device_id, console_id };
+					match settings.id_sets.iter().position(|existing| existing.name == name) {
+						Some(index) => {
+							settings.id_sets[index] = set;
+							settings.active_id_set = Some(index);
+						}
+						None => {
+							settings.id_sets.push(set);
+							settings.active_id_set = Some(settings.id_sets.len() - 1);
+						}
 					}
+					self.set_name.clear();
 				}
-				self.set_name.clear();
+			});
+			ui.separator();
+			if menu_item(ui, icons::PROHIBIT, "Null IDs") {
+				form.null_ids();
+				ui.close();
 			}
 		});
 	}
@@ -816,7 +825,7 @@ fn hex_field(ui: &mut Ui, text: &mut String, digits: usize, valid: bool) -> egui
 
 fn text_field(ui: &mut Ui, text: &mut String, chars: usize, valid: bool) -> egui::Response {
 	let colors = theme::colors(ui);
-	let width = chars as f32 * 8.0 + 16.0;
+	let width = chars as f32 * 8.0 + 24.0;
 	let mut edit = egui::TextEdit::singleline(text).font(TextStyle::Monospace).desired_width(width);
 	if !valid {
 		edit = edit.text_color(colors.error);
@@ -825,137 +834,122 @@ fn text_field(ui: &mut Ui, text: &mut String, chars: usize, valid: bool) -> egui
 	ui.add(edit)
 }
 
-fn signature_info(ui: &mut Ui, info: &HeaderInfo) {
+fn signature_info(grid: &mut InfoGrid<'_>, info: &HeaderInfo) {
 	let header = &info.header;
-	PropertyGrid::show(ui, "xcontent_signature", |grid| {
-		grid.text("Signature type", header.signature_type.to_string());
-		match &info.checks {
-			None => {
-				grid.row("Signature", |ui| {
-					ui.horizontal(|ui| {
-						ui.spinner();
-						ui.label("Checking");
-					});
+	grid.text("Signature type", header.signature_type.to_string());
+	match &info.checks {
+		None => {
+			grid.row("Signature", |ui| {
+				ui.horizontal(|ui| {
+					ui.spinner();
+					ui.label("Checking");
 				});
-			}
-			Some(Err(error)) => grid.status("Signature", false, format!("Not checked: {error}")),
-			Some(Ok(checks)) => {
-				match &checks.signature {
-					SignatureCheck::Strong { retail } => {
-						let key = if *retail { "retail" } else { "devkit" };
-						grid.status("Signature", true, format!("Valid, {key} key"));
-					}
-					SignatureCheck::Console { certificate, certificate_valid, signature } => {
-						grid.status("Certificate", *certificate_valid, certificate.clone());
-						match signature {
-							Ok(()) => grid.status("Signature", true, "Valid"),
-							Err(error) => grid.status("Signature", false, error.clone()),
-						}
-					}
-					SignatureCheck::Invalid(error) => grid.status("Signature", false, error.clone()),
+			});
+		}
+		Some(Err(error)) => grid.status("Signature", false, format!("Not checked: {error}")),
+		Some(Ok(checks)) => {
+			match &checks.signature {
+				SignatureCheck::Strong { retail } => {
+					let key = if *retail { "retail" } else { "devkit" };
+					grid.status("Signature", true, format!("Valid, {key} key"));
 				}
-				let valid = checks.content_id_valid;
-				grid.status(
-					"Content hash",
-					valid,
-					if valid { "Matches the metadata" } else { "Does not match the metadata" },
-				);
-				grid.mono("Header hash", hex_string(&checks.header_hash));
+				SignatureCheck::Console { certificate, certificate_valid, signature } => {
+					grid.status("Certificate", *certificate_valid, certificate.clone());
+					match signature {
+						Ok(()) => grid.status("Signature", true, "Valid"),
+						Err(error) => grid.status("Signature", false, error.clone()),
+					}
+				}
+				SignatureCheck::Invalid(error) => grid.status("Signature", false, error.clone()),
 			}
+			let valid = checks.content_id_valid;
+			grid.status(
+				"Content hash",
+				valid,
+				if valid { "Matches the metadata" } else { "Does not match the metadata" },
+			);
+			grid.mono("Header hash", hex_string(&checks.header_hash));
 		}
-		grid.mono("Content ID", header.content_id.to_string());
+	}
+	grid.mono("Content ID", header.content_id.to_string());
 
-		if let Some(certificate) = info.console_certificate() {
-			grid.heading("Console certificate");
-			grid.mono("Console ID", hex_string(&certificate.console_id.0));
-			grid.text("Part number", certificate.console_part_number.to_string());
-			let kind = match certificate.console_type.kind() {
-				CertificateConsoleKind::Devkit => "Devkit",
-				CertificateConsoleKind::Retail => "Retail",
-				CertificateConsoleKind::Unknown => "Unknown",
-			};
-			let testkit = if certificate.console_type.is_testkit() { ", testkit" } else { "" };
-			grid.text("Console type", format!("{kind}{testkit} ({:08X})", certificate.console_type.0));
-			grid.text("Revision", format!("{:?}", certificate.revision()));
-			grid.text("Manufactured", certificate.manufacturing_date.to_string());
-			grid.mono("Privileges", format!("{:04X}", certificate.privileges.bits()));
-			grid.mono("Public exponent", format!("{:08X}", certificate.public_exponent));
-		}
-	});
+	if let Some(certificate) = info.console_certificate() {
+		grid.heading("Console certificate");
+		grid.mono("Console ID", hex_string(&certificate.console_id.0));
+		grid.text("Part number", certificate.console_part_number.to_string());
+		let kind = match certificate.console_type.kind() {
+			CertificateConsoleKind::Devkit => "Devkit",
+			CertificateConsoleKind::Retail => "Retail",
+			CertificateConsoleKind::Unknown => "Unknown",
+		};
+		let testkit = if certificate.console_type.is_testkit() { ", testkit" } else { "" };
+		grid.text("Console type", format!("{kind}{testkit} ({:08X})", certificate.console_type.0));
+		grid.text("Revision", format!("{:?}", certificate.revision()));
+		grid.text("Manufactured", certificate.manufacturing_date.to_string());
+		grid.mono("Privileges", format!("{:04X}", certificate.privileges.bits()));
+		grid.mono("Public exponent", format!("{:08X}", certificate.public_exponent));
+	}
 }
 
-fn metadata_info(ui: &mut Ui, info: &HeaderInfo) {
+fn metadata_info(grid: &mut InfoGrid<'_>, info: &HeaderInfo) {
 	let metadata = &info.header.metadata;
-	PropertyGrid::show(ui, "xcontent_metadata", |grid| {
-		grid.text("Metadata version", metadata.metadata_version.to_string());
-		grid.text("Header size", format!("{:#X}", info.header.header_size));
-		grid.text("Content size", format!("{} ({:#X})", format_size(metadata.content_size), metadata.content_size));
-		let volume = match metadata.volume_kind {
-			xcontent::FileSystemKind::Stfs => "STFS",
-			xcontent::FileSystemKind::Svod => "SVOD",
-			xcontent::FileSystemKind::Fatx => "FATX",
-		};
-		grid.text("Volume", volume);
-		let platform = match metadata.platform {
-			2 => "Xbox 360",
-			4 => "PC",
-			_ => "Unknown",
-		};
-		grid.text("Platform", format!("{platform} ({})", metadata.platform));
-		grid.text("Executable type", metadata.executable_type.to_string());
-		grid.text("Disc", format!("{} of {}", metadata.disc_number, metadata.disc_in_set));
-		grid.text("Data files", metadata.data_file_count.to_string());
-		grid.text(
-			"Data file size",
-			format!("{} ({:#X})", format_size(metadata.data_file_combined_size), metadata.data_file_combined_size),
-		);
-		let installer = metadata.installer_type.map(|installer| match installer {
-			xcontent::InstallerType::None => "None",
-			xcontent::InstallerType::SystemUpdate => "System update",
-			xcontent::InstallerType::TitleUpdate => "Title update",
-			xcontent::InstallerType::SystemUpdateProgressCache => "System update, partial",
-			xcontent::InstallerType::TitleUpdateProgressCache => "Title update, partial",
-			xcontent::InstallerType::TitleContentProgressCache => "Title content, partial",
-		});
-		grid.optional("Installer type", installer);
+	grid.text("Metadata version", metadata.metadata_version.to_string());
+	grid.text("Header size", format!("{:#X}", info.header.header_size));
+	grid.text("Content size", format!("{} ({:#X})", format_size(metadata.content_size), metadata.content_size));
+	let volume = match metadata.volume_kind {
+		xcontent::FileSystemKind::Stfs => "STFS",
+		xcontent::FileSystemKind::Svod => "SVOD",
+		xcontent::FileSystemKind::Fatx => "FATX",
+	};
+	grid.text("Volume", volume);
+	let platform = match metadata.platform {
+		2 => "Xbox 360",
+		4 => "PC",
+		_ => "Unknown",
+	};
+	grid.text("Platform", format!("{platform} ({})", metadata.platform));
+	grid.text("Executable type", metadata.executable_type.to_string());
+	grid.text("Disc", format!("{} of {}", metadata.disc_number, metadata.disc_in_set));
+	grid.text("Data files", metadata.data_file_count.to_string());
+	grid.text(
+		"Data file size",
+		format!("{} ({:#X})", format_size(metadata.data_file_combined_size), metadata.data_file_combined_size),
+	);
+	let installer = metadata.installer_type.map(|installer| match installer {
+		xcontent::InstallerType::None => "None",
+		xcontent::InstallerType::SystemUpdate => "System update",
+		xcontent::InstallerType::TitleUpdate => "Title update",
+		xcontent::InstallerType::SystemUpdateProgressCache => "System update, partial",
+		xcontent::InstallerType::TitleUpdateProgressCache => "Title update, partial",
+		xcontent::InstallerType::TitleContentProgressCache => "Title content, partial",
 	});
-	let colors = theme::colors(ui);
-	ui.add_space(6.0);
-	ui.label(RichText::new("Storage path").color(colors.dim));
+	grid.optional("Installer type", installer);
+
 	let path = format!(
 		"Content/{:016X}/{:08X}/{:08X}/{}",
 		metadata.creator_xuid, metadata.title_id.0, metadata.content_type as u32, info.header.content_id
 	);
-	// Left-aligned so the wrapped path is not justified across the card.
-	ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-		ui.add(egui::Label::new(RichText::new(path).monospace()).wrap());
+	// Wrapped: the path is wider than the column. The filter matches its label only.
+	grid.row("Storage path", |ui| {
+		let response = ui.add(egui::Label::new(RichText::new(&path).monospace()).wrap());
+		crate::widgets::copy::value_menu(&response, Some("Storage path"), &path);
 	});
 }
 
-fn licenses(ui: &mut Ui, entries: &[LicenseEntry]) {
-	let colors = theme::colors(ui);
-	let used: Vec<(usize, &LicenseEntry)> = entries.iter().enumerate().filter(|(_, entry)| entry.ty_raw != 0).collect();
-	if used.is_empty() {
-		ui.label(RichText::new("None").color(colors.dim));
+fn licenses(grid: &mut InfoGrid<'_>, entries: &[LicenseEntry]) {
+	let mut used = entries.iter().enumerate().filter(|(_, entry)| entry.ty_raw != 0).peekable();
+	if used.peek().is_none() {
+		grid.optional("Entries", None::<String>);
 		return;
 	}
 
-	egui::Grid::new("xcontent_licenses").num_columns(5).spacing([18.0, 4.0]).striped(true).show(ui, |ui| {
-		for title in ["#", "Type", "Data", "Bits", "Flags"] {
-			ui.label(RichText::new(title).color(colors.dim));
-		}
-		ui.end_row();
-		for (index, entry) in used {
-			ui.label(index.to_string());
-			ui.label(format!("{} ({:04X})", license_type(entry.ty_raw), entry.ty_raw));
-			let data = hex_string(&entry.data);
-			let response = ui.label(RichText::new(&data).monospace());
-			crate::widgets::copy::value_menu(&response, Some("License data"), &data);
-			ui.label(RichText::new(format!("{:08X}", entry.bits)).monospace());
-			ui.label(RichText::new(format!("{:08X}", entry.flags)).monospace());
-			ui.end_row();
-		}
-	});
+	for (index, entry) in used {
+		grid.heading(&format!("License {index}"));
+		grid.text("Type", format!("{} ({:04X})", license_type(entry.ty_raw), entry.ty_raw));
+		grid.mono("Data", hex_string(&entry.data));
+		grid.mono("Bits", format!("{:08X}", entry.bits));
+		grid.mono("Flags", format!("{:08X}", entry.flags));
+	}
 }
 
 fn license_type(raw: u16) -> &'static str {

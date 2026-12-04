@@ -16,19 +16,17 @@ pub fn page<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
 	egui::Frame::new().inner_margin(PAGE_MARGIN).show(ui, add_contents).inner
 }
 
-/// A bordered card with an optional title.
+/// A titled group of content. It has no frame: the title and spacing set it apart, so a page
+/// of groups reads as one surface.
 pub fn card<R>(ui: &mut Ui, title: Option<&str>, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
 	let colors = theme::colors(ui);
 	egui::Frame::new()
-		.fill(colors.card)
-		.stroke(egui::Stroke::new(1.0, colors.border))
-		.corner_radius(6)
-		.inner_margin(Margin::same(12))
+		.inner_margin(Margin { left: 2, right: 2, top: 4, bottom: 10 })
 		.show(ui, |ui| {
 			ui.set_width(ui.available_width());
 			if let Some(title) = title {
-				ui.label(RichText::new(title).strong().color(colors.strong));
-				ui.add_space(4.0);
+				ui.label(RichText::new(title).small().strong().color(colors.dim));
+				ui.add_space(6.0);
 			}
 			add_contents(ui)
 		})
@@ -44,6 +42,76 @@ pub fn toolbar<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R {
 	ui.separator();
 
 	inner
+}
+
+/// A secondary action: an icon and a label without a frame, shown as a button on hover.
+pub fn quiet_button(ui: &mut Ui, icon: &str, label: &str) -> egui::Response {
+	ui.add(egui::Button::new(format!("{icon}  {label}")).frame_when_inactive(false))
+}
+
+/// The "More" menu of a toolbar: a frameless three-dot button holding rarely used actions.
+pub fn overflow_menu<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+	let button = egui::Button::new(RichText::new(icons::DOTS_THREE).size(16.0)).frame_when_inactive(false);
+	let (response, inner) = egui::containers::menu::MenuButton::from_button(button).ui(ui, add_contents);
+	response.on_hover_text("More");
+
+	inner.map(|inner| inner.inner)
+}
+
+/// Height of a [`view_bar`].
+const VIEW_BAR_HEIGHT: f32 = 34.0;
+
+/// A tab strip switching between the views of a tool, with `actions` to its right. The active
+/// tab is underlined where the strip meets the view. Returns what `actions` returns.
+pub fn view_bar<T, R>(ui: &mut Ui, current: &mut T, views: &[(T, &str)], actions: impl FnOnce(&mut Ui) -> R) -> R
+where
+	T: Copy + PartialEq,
+{
+	let colors = theme::colors(ui);
+	let inner = egui::Frame::new().inner_margin(Margin { left: 6, right: 10, top: 0, bottom: 0 }).show(ui, |ui| {
+		ui.horizontal(|ui| {
+			ui.set_height(VIEW_BAR_HEIGHT);
+			ui.spacing_mut().item_spacing.x = 0.0;
+			for (value, label) in views {
+				if view_tab(ui, colors, label, *current == *value).clicked() {
+					*current = *value;
+				}
+			}
+			ui.spacing_mut().item_spacing.x = 8.0;
+			ui.add_space(12.0);
+			actions(ui)
+		})
+		.inner
+	});
+
+	// The border spans the whole view, however little of it the tabs and actions fill.
+	let bottom = inner.response.rect.bottom();
+	ui.painter().hline(ui.max_rect().x_range(), bottom, egui::Stroke::new(1.0, colors.border));
+
+	inner.inner
+}
+
+fn view_tab(ui: &mut Ui, colors: &theme::Colors, label: &str, active: bool) -> egui::Response {
+	const PADDING_X: f32 = 12.0;
+	const UNDERLINE: f32 = 2.0;
+
+	let font = egui::TextStyle::Button.resolve(ui.style());
+	let galley = ui.painter().layout_no_wrap(label.to_owned(), font, colors.strong);
+	let size = egui::vec2(galley.size().x + PADDING_X * 2.0, VIEW_BAR_HEIGHT);
+	let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+
+	let text_color = if active || response.hovered() { colors.strong } else { colors.dim };
+	let text_pos = egui::pos2(rect.left() + PADDING_X, rect.center().y - galley.size().y / 2.0);
+	ui.painter().galley_with_override_text_color(text_pos, galley, text_color);
+	if active {
+		let underline = egui::Rect::from_min_max(
+			egui::pos2(rect.left() + 4.0, rect.bottom() - UNDERLINE),
+			egui::pos2(rect.right() - 4.0, rect.bottom()),
+		);
+		ui.painter().rect_filled(underline, 1.0, colors.accent);
+	}
+
+	response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// A toolbar button: an icon and a short label.

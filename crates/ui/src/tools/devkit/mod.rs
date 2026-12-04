@@ -56,7 +56,9 @@ use crate::tools::Dropped;
 use crate::tools::Tool;
 use crate::tools::ToolContext;
 use crate::tools::ToolKind;
-use crate::widgets::common::tool_button;
+use crate::widgets::common::overflow_menu;
+use crate::widgets::common::quiet_button;
+use crate::widgets::common::view_bar;
 use crate::widgets::copy::menu_item;
 use crate::widgets::explorer::DirCache;
 use crate::widgets::explorer::DirState;
@@ -156,6 +158,15 @@ enum Connection {
 		retry_at: f64,
 		until: f64,
 	},
+}
+
+/// An action on the console from the view bar.
+enum ConsoleAction {
+	Launch,
+	Reboot(RebootKind),
+	RestartTitle(String),
+	Refresh,
+	Disconnect,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -694,51 +705,69 @@ impl DevkitTool {
 		};
 		let info = Arc::clone(info);
 
-		egui::Panel::top("devkit_toolbar").show(ui, |ui| {
-			ui.add_space(4.0);
-			ui.horizontal(|ui| {
-				let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-				ui.painter().circle_filled(dot.center(), 4.0, colors.ok);
-				ui.label(RichText::new(&info.name).strong().color(colors.strong));
-				ui.label(RichText::new(&info.address).monospace().color(colors.dim));
-				ui.separator();
-				for view in View::ALL {
-					if ui.selectable_label(self.view == view, view.label()).clicked() {
-						self.view = view;
-					}
+		let mut console_actions = Vec::new();
+		let mut view_actions = Vec::new();
+		let mut disk_actions = Vec::new();
+		let shown = self.view;
+		let views = View::ALL.map(|view| (view, view.label()));
+		view_bar(ui, &mut self.view, &views, |ui| {
+			match shown {
+				View::Files | View::Memory => {}
+				View::Disks => self.disks.bar(ui, &mut disk_actions),
+				View::Screenshot => {
+					views::screenshot_bar(ui, self.screenshot.as_ref(), self.screenshot_pending, &mut view_actions)
 				}
+				View::Process => views::process_bar(ui, self.process.as_ref(), self.process_pending, &mut view_actions),
+				View::Log => self.log.bar(ui, &info.name, &mut view_actions),
+			}
 
-				ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-					if tool_button(ui, icons::PLUGS, "Disconnect").clicked() {
-						self.disconnect();
+			ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+				overflow_menu(ui, |ui| {
+					if menu_item(ui, icons::ARROW_CLOCKWISE, "Refresh") {
+						console_actions.push(ConsoleAction::Refresh);
 					}
-					ui.menu_button(format!("{}  Reboot", icons::POWER), |ui| {
-						if menu_item(ui, icons::ARROW_CLOCKWISE, "Reboot") {
-							self.reboot(RebootKind::Warm);
-						}
-						if menu_item(ui, icons::SNOWFLAKE, "Cold reboot") {
-							self.reboot(RebootKind::Cold);
-						}
-						if let Some(title) = &info.running_title
-							&& menu_item(ui, icons::ARROW_COUNTER_CLOCKWISE, "Restart title")
-						{
-							self.send(Request::Launch(Launch { path: title.clone(), command_line: None, cold: false }));
-						}
-					});
-					if tool_button(ui, icons::ROCKET_LAUNCH, "Launch").clicked() {
-						self.open_launch();
-					}
-					if tool_button(ui, icons::CAMERA, "Screenshot").clicked() {
-						self.request_screenshot();
-					}
-					if ui.add(egui::Button::new(icons::ARROW_CLOCKWISE)).on_hover_text("Refresh").clicked() {
-						self.send(Request::RefreshInfo);
-						self.cache.clear();
+					ui.separator();
+					if menu_item(ui, icons::PLUGS, "Disconnect") {
+						console_actions.push(ConsoleAction::Disconnect);
 					}
 				});
+				let power = egui::Button::new(RichText::new(icons::POWER).size(16.0)).frame_when_inactive(false);
+				let (power, _) = egui::containers::menu::MenuButton::from_button(power).ui(ui, |ui| {
+					if menu_item(ui, icons::ARROW_CLOCKWISE, "Reboot") {
+						console_actions.push(ConsoleAction::Reboot(RebootKind::Warm));
+					}
+					if menu_item(ui, icons::SNOWFLAKE, "Cold reboot") {
+						console_actions.push(ConsoleAction::Reboot(RebootKind::Cold));
+					}
+					if let Some(title) = &info.running_title
+						&& menu_item(ui, icons::ARROW_COUNTER_CLOCKWISE, "Restart title")
+					{
+						console_actions.push(ConsoleAction::RestartTitle(title.clone()));
+					}
+				});
+				power.on_hover_text("Reboot");
+				if quiet_button(ui, icons::ROCKET_LAUNCH, "Launch").clicked() {
+					console_actions.push(ConsoleAction::Launch);
+				}
 			});
-			ui.add_space(4.0);
 		});
+		for action in console_actions {
+			match action {
+				ConsoleAction::Launch => self.open_launch(),
+				ConsoleAction::Reboot(kind) => self.reboot(kind),
+				ConsoleAction::RestartTitle(path) => {
+					self.send(Request::Launch(Launch { path, command_line: None, cold: false }))
+				}
+				ConsoleAction::Refresh => {
+					self.send(Request::RefreshInfo);
+					self.cache.clear();
+				}
+				ConsoleAction::Disconnect => {
+					self.disconnect();
+					return;
+				}
+			}
+		}
 
 		egui::Panel::left("devkit_side").resizable(true).default_size(290.0).show(ui, |ui| {
 			egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -767,7 +796,6 @@ impl DevkitTool {
 			});
 		}
 
-		let mut view_actions = Vec::new();
 		egui::CentralPanel::no_frame().show(ui, |ui| match self.view {
 			View::Files => {
 				let config = ExplorerConfig {
@@ -792,24 +820,14 @@ impl DevkitTool {
 				let Connection::Connected { endpoint, .. } = &self.connection else {
 					return;
 				};
-				let mut actions = Vec::new();
-				self.disks.show(ui, endpoint, &info.name, &mut actions);
-				for action in actions {
-					self.disk_action(action, cx);
-				}
+				self.disks.show(ui, endpoint, &info.name, &mut disk_actions);
 			}
-			View::Screenshot => views::screenshot_view(
-				ui,
-				self.screenshot.as_ref(),
-				&info.name,
-				self.screenshot_pending,
-				&mut view_actions,
-			),
+			View::Screenshot => views::screenshot_view(ui, self.screenshot.as_ref(), &info.name, &mut view_actions),
 			View::Process => {
 				if !self.process_requested {
 					view_actions.push(ViewAction::RefreshProcess);
 				}
-				views::process_view(ui, self.process.as_ref(), self.process_pending, &mut view_actions);
+				views::process_view(ui, self.process.as_ref(), self.process_pending);
 			}
 			View::Memory => {
 				if !self.regions_requested {
@@ -818,8 +836,11 @@ impl DevkitTool {
 				}
 				self.memory.show(ui, self.memory_pending, &mut view_actions);
 			}
-			View::Log => self.log.show(ui, &info.name, &mut view_actions),
+			View::Log => self.log.show(ui),
 		});
+		for action in disk_actions {
+			self.disk_action(action, cx);
+		}
 		for action in view_actions {
 			self.view_action(action, &ctx);
 		}

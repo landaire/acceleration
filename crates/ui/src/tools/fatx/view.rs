@@ -26,7 +26,7 @@ use crate::tools::fatx::format_timestamp;
 use crate::widgets::common::format_size;
 use crate::widgets::common::page;
 use crate::widgets::copy::menu_item;
-use crate::widgets::props::PropertyGrid;
+use crate::widgets::props::InfoView;
 
 /// What the user asked for on the device page.
 pub enum DeviceAction {
@@ -41,51 +41,56 @@ pub fn device_page(ui: &mut Ui, info: &DeviceInfo) -> Option<DeviceAction> {
 
 	egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
 		page(ui, |ui| {
-			PropertyGrid::show(ui, "fatx device", |grid| {
-				let kind = info.kind.map_or_else(|| "FATX volume".to_owned(), |kind| capitalized(kind.description()));
-				grid.text("Device", kind);
-				if !info.alternatives.is_empty() {
-					let names: Vec<&str> = info.alternatives.iter().map(|kind| kind.description()).collect();
-					grid.text("Also matches", names.join(", "));
-				}
-				grid.text("Size", format!("{} ({:#x} bytes)", format_size(info.length), info.length));
-				grid.mono("Location", &info.location);
-				match info.read_only {
-					None => grid.text("Access", "Read and write"),
-					Some(reason) => grid.text("Access", format!("Read-only: {reason}")),
-				}
-				if !info.evidence.is_empty() {
-					grid.text("Evidence", info.evidence.join("\n"));
-				}
-				if !info.warnings.is_empty() {
-					grid.row("Warnings", |ui| {
-						ui.vertical(|ui| {
-							for warning in &info.warnings {
-								ui.label(RichText::new(warning.to_string()).color(colors.warn));
+			InfoView::new("fatx device").show(ui, |view| {
+				view.section("Device", |grid| {
+					let kind =
+						info.kind.map_or_else(|| "FATX volume".to_owned(), |kind| capitalized(kind.description()));
+					grid.text("Device", kind);
+					if !info.alternatives.is_empty() {
+						let names: Vec<&str> = info.alternatives.iter().map(|kind| kind.description()).collect();
+						grid.text("Also matches", names.join(", "));
+					}
+					grid.text("Size", format!("{} ({:#x} bytes)", format_size(info.length), info.length));
+					grid.mono("Location", &info.location);
+					match info.read_only {
+						None => grid.text("Access", "Read and write"),
+						Some(reason) => grid.text("Access", format!("Read-only: {reason}")),
+					}
+					if !info.evidence.is_empty() {
+						grid.text("Evidence", info.evidence.join("\n"));
+					}
+					if !info.warnings.is_empty() {
+						grid.row("Warnings", |ui| {
+							ui.vertical(|ui| {
+								for warning in &info.warnings {
+									ui.label(RichText::new(warning.to_string()).color(colors.warn));
+								}
+							});
+						});
+					}
+					if info.kind == Some(DeviceKind::DevkitHdd) {
+						grid.row("Memory", |ui| {
+							let mut large = info.options.memory_dump == MemoryDumpSize::Large;
+							if ui
+								.checkbox(&mut large, "Large memory devkit")
+								.on_hover_text("Lays out a 0x40e30000-byte DumpPartition")
+								.changed()
+							{
+								action = Some(DeviceAction::MemoryDump(if large {
+									MemoryDumpSize::Large
+								} else {
+									MemoryDumpSize::Standard
+								}));
 							}
 						});
-					});
-				}
+					}
+				});
 				if let Some(security) = &info.security {
-					grid.mono("Serial", &security.serial);
-					grid.text("Model", &security.model);
-					grid.text("Firmware", &security.firmware);
-					grid.text("Sectors", format!("{:#x}", security.sectors));
-				}
-				if info.kind == Some(DeviceKind::DevkitHdd) {
-					grid.row("Memory", |ui| {
-						let mut large = info.options.memory_dump == MemoryDumpSize::Large;
-						if ui
-							.checkbox(&mut large, "Large memory devkit")
-							.on_hover_text("Lays out a 0x40e30000-byte DumpPartition")
-							.changed()
-						{
-							action = Some(DeviceAction::MemoryDump(if large {
-								MemoryDumpSize::Large
-							} else {
-								MemoryDumpSize::Standard
-							}));
-						}
+					view.section("Security sector", |grid| {
+						grid.mono("Serial", &security.serial);
+						grid.text("Model", &security.model);
+						grid.text("Firmware", &security.firmware);
+						grid.text("Sectors", format!("{:#x}", security.sectors));
 					});
 				}
 			});
@@ -128,7 +133,7 @@ fn section(ui: &mut Ui, title: &str) {
 }
 
 fn partition_table(ui: &mut Ui, partitions: &[PartitionInfo]) -> Option<DeviceAction> {
-	// A narrow window scrolls the columns instead of drawing the buttons over the status.
+	// A narrow window scrolls the columns instead of squeezing the status.
 	egui::ScrollArea::horizontal()
 		.id_salt("fatx partitions scroll")
 		.show(ui, |ui| partition_columns(ui, partitions))
@@ -143,6 +148,7 @@ fn partition_columns(ui: &mut Ui, partitions: &[PartitionInfo]) -> Option<Device
 		.id_salt("fatx partitions")
 		.vscroll(false)
 		.striped(true)
+		.sense(egui::Sense::click())
 		.cell_layout(Layout::left_to_right(Align::Center))
 		.column(Column::initial(150.0).at_least(100.0).clip(true))
 		.column(Column::initial(100.0))
@@ -152,9 +158,8 @@ fn partition_columns(ui: &mut Ui, partitions: &[PartitionInfo]) -> Option<Device
 		.column(Column::initial(80.0))
 		.column(Column::initial(76.0))
 		.column(Column::remainder().at_least(120.0).clip(true))
-		.column(Column::exact(124.0))
 		.header(22.0, |mut header| {
-			for title in ["Partition", "Offset", "Size", "Cluster", "FAT", "Free", "Serial", "Status", ""] {
+			for title in ["Partition", "Offset", "Size", "Cluster", "FAT", "Free", "Serial", "Status"] {
 				header.col(|ui| {
 					ui.label(RichText::new(title).color(colors.dim));
 				});
@@ -207,14 +212,27 @@ fn partition_columns(ui: &mut Ui, partitions: &[PartitionInfo]) -> Option<Device
 				row.col(|ui| {
 					state_label(ui, partition);
 				});
-				row.col(|ui| {
+				let response = row.response();
+				if summary.is_some() && response.double_clicked() {
+					action = Some(DeviceAction::Browse(index));
+				}
+				response.context_menu(|ui| {
 					if summary.is_some() {
-						if ui.small_button("Check").clicked() {
-							action = Some(DeviceAction::Check(index));
-						}
-						if ui.small_button("Browse").clicked() {
+						if menu_item(ui, icons::TREE_STRUCTURE, "Browse") {
 							action = Some(DeviceAction::Browse(index));
 						}
+						if menu_item(ui, icons::SHIELD_CHECK, "Check volume") {
+							action = Some(DeviceAction::Check(index));
+						}
+						ui.separator();
+					}
+					if menu_item(ui, icons::COPY, "Copy offset") {
+						ui.ctx().copy_text(format!("{:#x}", partition.start));
+					}
+					if let Some(summary) = summary
+						&& menu_item(ui, icons::COPY, "Copy serial")
+					{
+						ui.ctx().copy_text(summary.serial.to_string());
 					}
 				});
 			});
@@ -368,7 +386,17 @@ fn found_columns(ui: &mut Ui, report: &ScanReport, selected: &mut HashSet<usize>
 		.column(Column::initial(90.0).clip(true))
 		.column(Column::initial(76.0))
 		.header(22.0, |mut header| {
-			for title in ["", "Name", "Size", "Modified", "Found in", "Clusters", "Content", "Confidence"] {
+			header.col(|ui| {
+				let all = !report.found.is_empty() && selected.len() == report.found.len();
+				let mut checked = all;
+				let response = ui
+					.add(egui::Checkbox::without_text(&mut checked).indeterminate(!all && !selected.is_empty()))
+					.on_hover_text(if all { "Select none" } else { "Select all" });
+				if response.changed() {
+					*selected = if all { HashSet::new() } else { (0..report.found.len()).collect() };
+				}
+			});
+			for title in ["Name", "Size", "Modified", "Found in", "Clusters", "Content", "Confidence"] {
 				header.col(|ui| {
 					ui.label(RichText::new(title).color(colors.dim));
 				});

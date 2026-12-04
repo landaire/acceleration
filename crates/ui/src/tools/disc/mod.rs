@@ -40,7 +40,7 @@ const LAUNCH_EXTRACT: Command = Command { id: "disc.launch_extract", title: "Ext
 
 pub const LAUNCH_COMMANDS: &[Command] = &[LAUNCH_CONVERT, LAUNCH_EXTRACT];
 
-const DISC_FILTERS: &[FileFilter] = &[FileFilter { name: "Disc images", extensions: &["iso", "xiso"] }];
+pub const DISC_FILTERS: &[FileFilter] = &[FileFilter { name: "Disc images", extensions: &["iso", "xiso"] }];
 
 /// Bytes of an XBE read to find its headers' size.
 const XBE_FIRST_PAGE: u64 = 0x1000;

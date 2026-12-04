@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
+use egui::Align;
 use egui::Color32;
+use egui::Layout;
 use egui::RichText;
 use egui::Ui;
 use egui_phosphor::regular as icons;
@@ -43,10 +45,13 @@ use crate::widgets::common::card;
 use crate::widgets::common::empty_state;
 use crate::widgets::common::error_banner;
 use crate::widgets::common::format_size;
+use crate::widgets::common::overflow_menu;
 use crate::widgets::common::page;
 use crate::widgets::common::progress_view;
+use crate::widgets::common::quiet_button;
 use crate::widgets::common::tool_button;
 use crate::widgets::common::toolbar;
+use crate::widgets::common::view_bar;
 use crate::widgets::copy::bytes_menu_items;
 use crate::widgets::copy::menu_item;
 use crate::widgets::hex::HexPanel;
@@ -66,6 +71,8 @@ const BUILD: &str = "build";
 const OPEN_BASE: &str = "open-base";
 const SAVE: &str = "save";
 const EXTRACT_PAYLOAD: &str = "extract-payload";
+const WRITE_BACK: &str = "write-back";
+const USE_AS_BASE: &str = "use-as-base";
 
 pub const LAUNCH_COMMANDS: &[Command] = &[Command { id: BUILD, title: "Build shadowboot image" }];
 
@@ -105,7 +112,12 @@ enum PickTarget {
 enum Queued {
 	Command(&'static str),
 	Base(FileHandle),
+	/// An input to load, its role taken from the file name.
 	Input(FileHandle),
+	/// A file dropped on an input's row, which replaces that input.
+	InputFor(FileHandle, BootInput),
+	/// A flash or shadowboot image dropped on an input's row, which supplies that input.
+	InputFromImage(FileHandle, BootInput),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,17 +140,6 @@ enum InputAction {
 	FromImage,
 	Reset,
 	Extract,
-}
-
-#[derive(Debug, Clone)]
-enum OutputAction {
-	Save,
-	UseAsBase,
-	/// Saves the output's bytes of the stage of `role`, which lie at `range`.
-	ExtractStage {
-		role: StageRole,
-		range: std::ops::Range<usize>,
-	},
 }
 
 struct Output {
@@ -171,6 +172,8 @@ pub struct ShadowbootTool {
 	highlights_dark: Option<bool>,
 	saving: TaskSlot<io::Result<SaveOutcome>>,
 	queued: Vec<Queued>,
+	/// Where each input's row was last drawn, for files dropped on a row.
+	input_rows: Vec<(BootInput, egui::Rect)>,
 }
 
 impl ShadowbootTool {
@@ -195,6 +198,7 @@ impl ShadowbootTool {
 			highlights_dark: None,
 			saving: TaskSlot::new(),
 			queued: Vec::new(),
+			input_rows: Vec::new(),
 		}
 	}
 
@@ -225,6 +229,11 @@ impl ShadowbootTool {
 					waiting.push(Queued::Input(file));
 				}
 				Queued::Input(file) => self.start_loading_input(&ctx, file, None),
+				Queued::InputFor(file, input) => self.start_loading_input(&ctx, file, Some(input)),
+				Queued::InputFromImage(file, input) => {
+					let task = model::load_input_from_image(file, input, self.format, strict);
+					self.input_tasks.push(Task::spawn(&ctx, task));
+				}
 			}
 		}
 		self.queued.extend(waiting);
@@ -516,20 +525,10 @@ impl ShadowbootTool {
 			OPEN_BASE => self.start_pick(ctx, PickTarget::Base),
 			SAVE => self.save_output(ctx, cx),
 			EXTRACT_PAYLOAD => self.extract_payload(ctx, cx),
+			WRITE_BACK => self.write_back(ctx, cx),
+			USE_AS_BASE => self.use_output_as_base(ctx, cx.settings.shadowboot.strict),
 			_ => {}
 		}
-	}
-
-	fn format_combo(&mut self, ui: &mut Ui) -> bool {
-		let label = FORMATS.iter().find(|(format, _)| *format == self.format).map_or("Auto", |(_, label)| *label);
-		let mut changed = false;
-		egui::ComboBox::from_id_salt(("shadowboot format", self.instance)).selected_text(label).show_ui(ui, |ui| {
-			for (format, label) in FORMATS {
-				changed |= ui.selectable_value(&mut self.format, format, label).changed();
-			}
-		});
-
-		changed
 	}
 
 	fn empty(&mut self, ui: &mut Ui) {
@@ -548,7 +547,7 @@ impl ShadowbootTool {
 		let mut open = false;
 		empty_state(ui, kind.icon(), kind.name(), "Open a devkit flash or shadowboot image as the base", |ui| {
 			open = tool_button(ui, icons::FOLDER_OPEN, "Open base image").clicked();
-			self.format_combo(ui);
+			format_combo(ui, self.instance, &mut self.format);
 		});
 		if open {
 			self.start_pick(ui.ctx(), PickTarget::Base);
@@ -557,81 +556,91 @@ impl ShadowbootTool {
 
 	fn toolbar(&mut self, ui: &mut Ui, cx: &mut ToolContext<'_>) {
 		let ctx = ui.ctx().clone();
-		let strict = cx.settings.shadowboot.strict;
 		let building = self.building.is_running();
+		let loading = self.loading.is_running();
 		let problems = self.problems(&cx.settings.shadowboot);
+		let has_output = self.output.is_some();
 		let has_payload = self.base.as_ref().is_some_and(|base| base.payload().is_ok());
 		let writable_base =
 			self.base.as_ref().filter(|base| base.file().is_writable()).map(|base| base.file().location());
+		let mut command = None;
 
 		toolbar(ui, |ui| {
-			if tool_button(ui, icons::FOLDER_OPEN, "Open base").clicked() {
-				self.start_pick(&ctx, PickTarget::Base);
-			}
-			if self.format_combo(ui)
-				&& let Some(base) = &self.base
-			{
-				let file = base.file().clone();
-				self.start_loading_base(&ctx, file, strict);
-			}
-			if self.loading.is_running() {
+			let colors = theme::colors(ui);
+			if loading {
 				ui.spinner();
+				ui.label(RichText::new("Opening base").color(colors.dim));
 			}
-			ui.separator();
-			let build =
-				ui.add_enabled_ui(!building && problems.is_empty(), |ui| tool_button(ui, icons::HAMMER, "Build"));
-			let build = match problems.first() {
-				Some(problem) => build.inner.on_disabled_hover_text(problem),
-				None => build.inner,
-			};
-			if build.clicked() {
-				self.start_build(&ctx, cx);
-			}
-			if building {
-				ui.spinner();
-				ui.label("Building");
-			}
-			if ui
-				.add_enabled_ui(self.output.is_some() && !building, |ui| tool_button(ui, icons::FLOPPY_DISK, "Save"))
-				.inner
-				.on_hover_text(CONSOLE_FILE_NAME)
-				.clicked()
-			{
-				self.save_output(&ctx, cx);
-			}
-			if let Some(location) = &writable_base {
-				let write = ui.add_enabled_ui(self.output.is_some() && !building, |ui| {
-					tool_button(ui, icons::ARROW_LINE_DOWN, "Write back")
+			ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+				overflow_menu(ui, |ui| {
+					if menu_entry(ui, true, icons::FOLDER_OPEN, "Open base").clicked() {
+						command = Some(OPEN_BASE);
+					}
+					if menu_entry(ui, has_output && !building, icons::ARROW_FAT_LINES_UP, "Use output as base")
+						.clicked()
+					{
+						command = Some(USE_AS_BASE);
+					}
+					if let Some(location) = &writable_base
+						&& menu_entry(ui, has_output && !building, icons::ARROW_LINE_DOWN, "Write back")
+							.on_hover_text(location)
+							.clicked()
+					{
+						command = Some(WRITE_BACK);
+					}
+					ui.separator();
+					if menu_entry(ui, has_payload, icons::EXPORT, "Extract HV and kernel")
+						.on_hover_text("boot/hypervisor.bin and boot/xboxkrnl.exe")
+						.clicked()
+					{
+						command = Some(EXTRACT_PAYLOAD);
+					}
 				});
-				if write.inner.on_hover_text(location).clicked() {
-					self.write_back(&ctx, cx);
+				let build = ui
+					.add_enabled_ui(!building && problems.is_empty(), |ui| tool_button(ui, icons::HAMMER, "Build"))
+					.inner;
+				let build = match problems.first() {
+					Some(problem) => build.on_disabled_hover_text(problem),
+					None => build,
+				};
+				if build.clicked() {
+					command = Some(BUILD);
 				}
-			}
-			let extract = ui.add_enabled_ui(has_payload, |ui| tool_button(ui, icons::EXPORT, "Extract HV and kernel"));
-			if extract.inner.on_hover_text("boot/hypervisor.bin and boot/xboxkrnl.exe").clicked() {
-				self.extract_payload(&ctx, cx);
-			}
-
-			ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-				ui.add_enabled_ui(self.output.is_some(), |ui| {
-					ui.selectable_value(&mut self.hex_source, HexSource::Output, "Output");
-				});
-				ui.selectable_value(&mut self.hex_source, HexSource::Base, "Base");
+				let save =
+					ui.add_enabled_ui(has_output && !building, |ui| quiet_button(ui, icons::FLOPPY_DISK, "Save")).inner;
+				if save.on_hover_text(CONSOLE_FILE_NAME).clicked() {
+					command = Some(SAVE);
+				}
+				if building {
+					ui.label(RichText::new("Building").color(colors.dim));
+					ui.spinner();
+				}
 			});
 		});
+
+		if let Some(id) = command {
+			self.run(&ctx, id, cx);
+		}
 	}
 
-	fn base_card(&self, ui: &mut Ui, settings: &ShadowbootSettings) {
-		let Some(base) = &self.base else {
-			return;
+	/// The base's summary, with the format it is read as. Returns whether the format changed.
+	fn base_card(&mut self, ui: &mut Ui, settings: &ShadowbootSettings) -> bool {
+		let Some(base) = self.base.clone() else {
+			return false;
 		};
 		let colors = theme::colors(ui);
 		let region = base.region();
 		let header = region.header();
+		let mut format_changed = false;
 		card(ui, Some("Base"), |ui| {
 			PropertyGrid::show(ui, ("shadowboot base grid", self.instance), |grid| {
 				grid.text("File", base.file().location());
-				grid.text("Format", base.format().to_string());
+				grid.row("Format", |ui| {
+					ui.horizontal(|ui| {
+						format_changed = format_combo(ui, self.instance, &mut self.format);
+						ui.label(RichText::new(base.format().to_string()).color(colors.dim));
+					});
+				});
 				let chain: Vec<&str> = region.chain().stages().map(|(role, _)| role.label()).collect();
 				grid.text("Chain", format!("{} ({})", region.chain().kind(), chain.join(" ")));
 				grid.mono("Build", header.build.get().to_string());
@@ -694,68 +703,85 @@ impl ShadowbootTool {
 					});
 			}
 		});
+
+		format_changed
 	}
 
-	/// The inputs of the base, what replaces them, and the selected one in detail.
+	/// The inputs of the base, what replaces them, and the selected one in detail. Each row's
+	/// context menu holds its actions, and a file dropped on a row replaces that input.
 	fn inputs_card(&mut self, ui: &mut Ui, settings: &ShadowbootSettings) {
+		const INPUT: f32 = 84.0;
+		const BUILD: f32 = 52.0;
+		const SIZE: f32 = 72.0;
+		const CHECK: f32 = 16.0;
+
 		let Some(base) = self.base.clone() else {
 			return;
 		};
 		let colors = theme::colors(ui);
+		let dragging = ui.ctx().input(|input| !input.raw.hovered_files.is_empty());
 		let mut clicked = None;
 		let mut action = None;
+		let mut rows = Vec::new();
 		card(ui, Some("Inputs"), |ui| {
-			egui::Grid::new(("shadowboot inputs", self.instance))
-				.num_columns(5)
-				.striped(true)
-				.spacing([16.0, 4.0])
-				.show(ui, |ui| {
-					for title in ["Input", "Build", "Size", "Source", ""] {
-						ui.label(RichText::new(title).color(colors.dim));
-					}
-					ui.end_row();
-
-					for input in base.inputs() {
-						let replaced = self.inputs.get(input);
-						let bytes = replaced.map(|data| &data.bytes[..]).or_else(|| base.input_bytes(input));
-						let label = ui.selectable_label(self.selected == Some(input), input_label(input));
-						if label.clicked() {
-							clicked = Some(input);
+			list_row(ui, egui::Sense::hover(), false, |ui| {
+				let source = (ui.available_width() - INPUT - BUILD - SIZE - CHECK - 32.0).max(40.0);
+				for (title, width) in [("Input", INPUT), ("Build", BUILD), ("Size", SIZE), ("Source", source)] {
+					cell(ui, width, RichText::new(title).small().color(colors.dim));
+				}
+			});
+			for input in base.inputs() {
+				let replaced = self.inputs.get(input);
+				let bytes = replaced.map(|data| &data.bytes[..]).or_else(|| base.input_bytes(input));
+				let build = bytes
+					.and_then(|bytes| model::input_header(input, bytes))
+					.and_then(Result::ok)
+					.map(|header| header.build().get().to_string());
+				let size = bytes.map(|bytes| format!("{:#x}", bytes.len()));
+				let source = replaced.map_or("Base", |data| data.source.as_str());
+				let check = self.check(input);
+				let response = list_row(ui, egui::Sense::click(), self.selected == Some(input), |ui| {
+					let source_width = (ui.available_width() - INPUT - BUILD - SIZE - CHECK - 32.0).max(40.0);
+					cell(ui, INPUT, RichText::new(input_label(input)));
+					cell(ui, BUILD, mono_or_dash(build.as_deref(), colors));
+					cell(ui, SIZE, mono_or_dash(size.as_deref(), colors));
+					let source_text = match replaced {
+						Some(_) => RichText::new(source),
+						None => RichText::new(source).color(colors.dim),
+					};
+					cell(ui, source_width, source_text);
+					match check {
+						Some(Ok(())) => {
+							ui.label(RichText::new(icons::CHECK_CIRCLE).color(colors.ok));
 						}
-						let build = bytes
-							.and_then(|bytes| model::input_header(input, bytes))
-							.and_then(Result::ok)
-							.map(|header| header.build().get().to_string());
-						mono_or_dash(ui, build.clone());
-						mono_or_dash(ui, bytes.map(|bytes| format!("{:#x}", bytes.len())));
-						let source = replaced.map_or("Base", |data| data.source.as_str());
-						match replaced {
-							Some(_) => ui.label(source),
-							None => ui.label(RichText::new(source).color(colors.dim)),
-						};
-						label.context_menu(|ui| {
-							let size = bytes.map_or("-".to_owned(), |bytes| format!("{:#x}", bytes.len()));
-							let build = build.as_deref().unwrap_or("-");
-							let row = format!("{}\t{build}\t{size}\t{source}", input_label(input));
-							if let Some(chosen) = input_menu(ui, input, replaced.is_some(), bytes, &row) {
-								action = Some((input, chosen));
-							}
-						});
-						match self.check(input) {
-							Some(Ok(())) => {
-								ui.label(RichText::new(icons::CHECK_CIRCLE).color(colors.ok));
-							}
-							Some(Err(error)) => {
-								ui.label(RichText::new(icons::X_CIRCLE).color(colors.error))
-									.on_hover_text(error.to_string());
-							}
-							None => {
-								ui.label("");
-							}
+						Some(Err(error)) => {
+							ui.label(RichText::new(icons::X_CIRCLE).color(colors.error))
+								.on_hover_text(error.to_string());
 						}
-						ui.end_row();
+						None => {}
 					}
 				});
+				if dragging && response.contains_pointer() {
+					ui.painter().rect_stroke(
+						response.rect,
+						3.0,
+						egui::Stroke::new(1.0, colors.accent),
+						egui::StrokeKind::Inside,
+					);
+				}
+				rows.push((input, response.rect.intersect(ui.clip_rect())));
+				if response.clicked() {
+					clicked = Some(input);
+				}
+				response.context_menu(|ui| {
+					let size = size.as_deref().unwrap_or("-");
+					let build = build.as_deref().unwrap_or("-");
+					let row = format!("{}\t{build}\t{size}\t{source}", input_label(input));
+					if let Some(chosen) = input_menu(ui, input, replaced.is_some(), bytes, &row) {
+						action = Some((input, chosen));
+					}
+				});
+			}
 
 			let problems = self.layer_problems(settings);
 			if !problems.is_empty() {
@@ -766,12 +792,11 @@ impl ShadowbootTool {
 			}
 
 			if let Some(input) = self.selected {
-				ui.add_space(8.0);
-				ui.separator();
-				ui.add_space(4.0);
-				action = self.input_details(ui, &base, input, settings).map(|action| (input, action));
+				ui.add_space(12.0);
+				self.input_details(ui, &base, input, settings);
 			}
 		});
+		self.input_rows = rows;
 
 		if let Some(input) = clicked {
 			self.select(input);
@@ -789,13 +814,12 @@ impl ShadowbootTool {
 		}
 	}
 
-	fn input_details(
-		&self,
-		ui: &mut Ui,
-		base: &Base,
-		input: BootInput,
-		settings: &ShadowbootSettings,
-	) -> Option<InputAction> {
+	/// The input under `pointer` in the inputs list as last drawn.
+	fn input_at(&self, pointer: egui::Pos2) -> Option<BootInput> {
+		self.input_rows.iter().find_map(|(input, rect)| rect.contains(pointer).then_some(*input))
+	}
+
+	fn input_details(&self, ui: &mut Ui, base: &Base, input: BootInput, settings: &ShadowbootSettings) {
 		let colors = theme::colors(ui);
 		let replaced = self.inputs.get(input);
 		let bytes = replaced.map(|data| &data.bytes[..]).or_else(|| base.input_bytes(input));
@@ -837,37 +861,6 @@ impl ShadowbootTool {
 				None => {}
 			}
 		});
-
-		ui.add_space(6.0);
-		let mut action = None;
-		ui.horizontal_wrapped(|ui| {
-			if tool_button(ui, icons::FILE, "Replace").clicked() {
-				action = Some(InputAction::Replace);
-			}
-			if tool_button(ui, icons::STACK, "From image")
-				.on_hover_text("Take it from another flash or shadowboot image")
-				.clicked()
-			{
-				action = Some(InputAction::FromImage);
-			}
-			if ui
-				.add_enabled_ui(replaced.is_some(), |ui| tool_button(ui, icons::ARROW_COUNTER_CLOCKWISE, "Reset"))
-				.inner
-				.clicked()
-			{
-				action = Some(InputAction::Reset);
-			}
-			if ui
-				.add_enabled_ui(bytes.is_some(), |ui| tool_button(ui, icons::EXPORT, "Extract"))
-				.inner
-				.on_hover_text(input.file_name())
-				.clicked()
-			{
-				action = Some(InputAction::Extract);
-			}
-		});
-
-		action
 	}
 
 	fn options_card(&self, ui: &mut Ui, settings: &mut ShadowbootSettings) {
@@ -876,30 +869,33 @@ impl ShadowbootTool {
 		card(ui, Some("Options"), |ui| {
 			ui.checkbox(&mut settings.bind, "Keep SB binding").on_hover_text("--bind");
 			ui.checkbox(&mut settings.rebuild_se, "Rebuild SE").on_hover_text("--rebuild-se");
-			ui.checkbox(&mut settings.ignore_retail_checks, "Ignore retail checks")
-				.on_hover_text("--ignore-retail-checks");
-			ui.checkbox(&mut settings.strict, "Strict").on_hover_text("--strict: failed ECC and SD checks are errors");
-			ui.add_space(4.0);
-			ui.horizontal(|ui| {
-				ui.label(RichText::new("Copyright").color(colors.dim));
-				if ui.selectable_label(settings.copyright.is_none(), "Base").clicked() {
-					settings.copyright = None;
-				}
-				if ui.selectable_label(settings.copyright.is_some(), "Custom").clicked() && settings.copyright.is_none()
-				{
-					settings.copyright = Some(base_copyright.unwrap_or_default());
-				}
-			});
-			if let Some(text) = &mut settings.copyright {
-				ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
-				if let Err(error) = text.parse::<Copyright>() {
-					ui.label(RichText::new(error.to_string()).color(colors.error));
-				}
-			}
+			let advanced = settings.ignore_retail_checks || settings.strict || settings.copyright.is_some();
+			egui::CollapsingHeader::new("Advanced")
+				.id_salt(("shadowboot advanced", self.instance))
+				.default_open(advanced)
+				.show(ui, |ui| {
+					ui.checkbox(&mut settings.ignore_retail_checks, "Ignore retail checks")
+						.on_hover_text("--ignore-retail-checks");
+					ui.checkbox(&mut settings.strict, "Strict")
+						.on_hover_text("--strict: failed ECC and SD checks are errors");
+					let mut custom = settings.copyright.is_some();
+					if ui.checkbox(&mut custom, "Custom copyright").changed() {
+						settings.copyright = custom.then(|| base_copyright.unwrap_or_default());
+					}
+					if let Some(text) = &mut settings.copyright {
+						ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
+						if let Err(error) = text.parse::<Copyright>() {
+							ui.label(RichText::new(error.to_string()).color(colors.error));
+						}
+					}
+				});
 		});
 	}
 
-	fn output_card(&mut self, ui: &mut Ui, cx: &mut ToolContext<'_>) {
+	fn output_card(&mut self, ui: &mut Ui) {
+		const STAGE: f32 = 84.0;
+		const OFFSET: f32 = 96.0;
+
 		let colors = theme::colors(ui);
 		if let Some(error) = &self.build_error {
 			let dismissed = error_banner(ui, &error.to_string());
@@ -918,7 +914,7 @@ impl ShadowbootTool {
 			return;
 		};
 		let mut selected = None;
-		let mut action = None;
+		let mut extract = None;
 		card(ui, Some("Output"), |ui| {
 			PropertyGrid::show(ui, ("shadowboot output grid", self.instance), |grid| {
 				grid.mono("Size", format!("{:#x} ({})", output.bytes.len(), format_size(output.bytes.len() as u64)));
@@ -932,70 +928,48 @@ impl ShadowbootTool {
 				ui.label(RichText::new(warning).color(colors.warn));
 			}
 
-			ui.add_space(6.0);
-			egui::Grid::new(("shadowboot layout", self.instance))
-				.num_columns(3)
-				.striped(true)
-				.spacing([18.0, 4.0])
-				.show(ui, |ui| {
-					for title in ["Stage", "Offset", "Size"] {
-						ui.label(RichText::new(title).color(colors.dim));
-					}
-					ui.end_row();
-					for stage in &output.layout.0 {
-						let range = stage.offset..stage.offset + stage.size;
-						let label = ui.selectable_label(false, stage.role.label());
-						if label.clicked() {
-							selected = Some(range.start as u64..range.end as u64);
-						}
-						let offset = format!("{:#x}", stage.offset);
-						let size = format!("{:#x}", stage.size);
-						label.context_menu(|ui| {
-							if menu_item(ui, icons::EXPORT, "Extract") {
-								action = Some(OutputAction::ExtractStage { role: stage.role, range: range.clone() });
-							}
-							ui.separator();
-							if menu_item(ui, icons::COPY, "Copy") {
-								ui.ctx().copy_text(format!("{}\t{offset}\t{size}", stage.role.label()));
-							}
-							if menu_item(ui, icons::COPY_SIMPLE, "Copy offset") {
-								ui.ctx().copy_text(offset.clone());
-							}
-							bytes_menu_items(ui, &output.bytes[range.clone()]);
-						});
-						ui.label(RichText::new(offset.as_str()).monospace());
-						ui.label(RichText::new(size.as_str()).monospace());
-						ui.end_row();
-					}
-				});
-
-			ui.add_space(6.0);
-			ui.horizontal(|ui| {
-				if tool_button(ui, icons::FLOPPY_DISK, "Save").on_hover_text(CONSOLE_FILE_NAME).clicked() {
-					action = Some(OutputAction::Save);
-				}
-				if tool_button(ui, icons::ARROW_FAT_LINES_UP, "Use as base").clicked() {
-					action = Some(OutputAction::UseAsBase);
-				}
+			ui.add_space(8.0);
+			list_row(ui, egui::Sense::hover(), false, |ui| {
+				cell(ui, STAGE, RichText::new("Stage").small().color(colors.dim));
+				cell(ui, OFFSET, RichText::new("Offset").small().color(colors.dim));
+				cell(ui, ui.available_width(), RichText::new("Size").small().color(colors.dim));
 			});
+			for stage in &output.layout.0 {
+				let range = stage.offset..stage.offset + stage.size;
+				let offset = format!("{:#x}", stage.offset);
+				let size = format!("{:#x}", stage.size);
+				let response = list_row(ui, egui::Sense::click(), false, |ui| {
+					cell(ui, STAGE, RichText::new(stage.role.label()));
+					cell(ui, OFFSET, RichText::new(offset.as_str()).monospace());
+					cell(ui, ui.available_width(), RichText::new(size.as_str()).monospace());
+				});
+				if response.clicked() {
+					selected = Some(range.start as u64..range.end as u64);
+				}
+				response.context_menu(|ui| {
+					if menu_item(ui, icons::EXPORT, "Extract") {
+						extract = Some((stage.role, range.clone()));
+					}
+					ui.separator();
+					if menu_item(ui, icons::COPY, "Copy") {
+						ui.ctx().copy_text(format!("{}\t{offset}\t{size}", stage.role.label()));
+					}
+					if menu_item(ui, icons::COPY_SIMPLE, "Copy offset") {
+						ui.ctx().copy_text(offset.clone());
+					}
+					bytes_menu_items(ui, &output.bytes[range.clone()]);
+				});
+			}
 		});
 		if let Some(range) = selected {
 			output.hex.select(range);
 			self.hex_source = HexSource::Output;
 		}
 
-		let ctx = ui.ctx().clone();
-		match action {
-			Some(OutputAction::Save) => self.save_output(&ctx, cx),
-			Some(OutputAction::UseAsBase) => self.use_output_as_base(&ctx, cx.settings.shadowboot.strict),
-			Some(OutputAction::ExtractStage { role, range }) => {
-				let Some(output) = &self.output else {
-					return;
-				};
-				let name = BootInput::Stage(role).file_name();
-				self.saving.set(crate::io::save_file(&ctx, name, output.bytes[range].to_vec()));
-			}
-			None => {}
+		if let Some((role, range)) = extract {
+			let name = BootInput::Stage(role).file_name();
+			let bytes = output.bytes[range].to_vec();
+			self.saving.set(crate::io::save_file(ui.ctx(), name, bytes));
 		}
 	}
 
@@ -1046,11 +1020,57 @@ fn input_label(input: BootInput) -> &'static str {
 	}
 }
 
-fn mono_or_dash(ui: &mut Ui, text: Option<String>) {
+fn mono_or_dash(text: Option<&str>, colors: &theme::Colors) -> RichText {
 	match text {
-		Some(text) => ui.label(RichText::new(text).monospace()),
-		None => ui.label(RichText::new("-").color(theme::colors(ui).dim)),
-	};
+		Some(text) => RichText::new(text).monospace(),
+		None => RichText::new("-").color(colors.dim),
+	}
+}
+
+/// The read format choice of the base image.
+fn format_combo(ui: &mut Ui, instance: u64, format: &mut FormatSelection) -> bool {
+	let label = FORMATS.iter().find(|(candidate, _)| candidate == format).map_or("Auto", |(_, label)| *label);
+	let mut changed = false;
+	egui::ComboBox::from_id_salt(("shadowboot format", instance)).selected_text(label).show_ui(ui, |ui| {
+		for (candidate, label) in FORMATS {
+			changed |= ui.selectable_value(format, candidate, label).changed();
+		}
+	});
+
+	changed
+}
+
+/// A menu item that can be disabled.
+fn menu_entry(ui: &mut Ui, enabled: bool, icon: &str, label: &str) -> egui::Response {
+	ui.add_enabled(enabled, egui::Button::new(format!("{icon}  {label}")))
+}
+
+/// A full-width list row. With a click sense, hovering tints it and `selected` marks it; `cells`
+/// lay out its columns from the left.
+fn list_row(ui: &mut Ui, sense: egui::Sense, selected: bool, cells: impl FnOnce(&mut Ui)) -> egui::Response {
+	let height = ui.spacing().interact_size.y + 2.0;
+	let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), sense);
+	let visuals = ui.visuals();
+	if selected {
+		ui.painter().rect_filled(rect, 3.0, visuals.selection.bg_fill.gamma_multiply(0.35));
+	} else if sense.senses_click() && response.hovered() {
+		ui.painter().rect_filled(rect, 3.0, visuals.widgets.hovered.weak_bg_fill);
+	}
+
+	let inner = rect.shrink2(egui::vec2(6.0, 0.0));
+	let mut row = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
+	cells(&mut row);
+
+	if sense.senses_click() { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
+}
+
+/// A column of a [`list_row`]: `text` truncated to `width`.
+fn cell(ui: &mut Ui, width: f32, text: RichText) {
+	let size = egui::vec2(width.max(0.0), ui.available_height());
+	ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+		ui.set_width(size.x);
+		ui.add(egui::Label::new(text).truncate());
+	});
 }
 
 /// The actions on an input and the copies of its row, as the row's context menu offers them.
@@ -1140,17 +1160,33 @@ impl Tool for ShadowbootTool {
 		side.show(ui, |ui| {
 			egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
 				page(ui, |ui| {
-					self.base_card(ui, &cx.settings.shadowboot);
-					ui.add_space(10.0);
+					if self.base_card(ui, &cx.settings.shadowboot)
+						&& let Some(base) = &self.base
+					{
+						let file = base.file().clone();
+						self.start_loading_base(ui.ctx(), file, cx.settings.shadowboot.strict);
+					}
 					self.inputs_card(ui, &cx.settings.shadowboot);
-					ui.add_space(10.0);
 					self.options_card(ui, &mut cx.settings.shadowboot);
-					ui.add_space(10.0);
-					self.output_card(ui, cx);
+					self.output_card(ui);
 				});
 			});
 		});
-		egui::CentralPanel::no_frame().show(ui, |ui| self.hex_view(ui));
+		egui::CentralPanel::no_frame().show(ui, |ui| {
+			let previous = self.hex_source;
+			let views: &[(HexSource, &str)] = if self.output.is_some() {
+				&[(HexSource::Base, "Base"), (HexSource::Output, "Output")]
+			} else {
+				&[(HexSource::Base, "Base")]
+			};
+			view_bar(ui, &mut self.hex_source, views, |_| {});
+			if self.hex_source != previous
+				&& let Some(input) = self.selected
+			{
+				self.select(input);
+			}
+			self.hex_view(ui);
+		});
 	}
 
 	fn has_document(&self) -> bool {
@@ -1168,25 +1204,30 @@ impl Tool for ShadowbootTool {
 	fn drop_files(
 		&mut self,
 		dropped: Vec<Dropped>,
-		_pointer: Option<egui::Pos2>,
+		pointer: Option<egui::Pos2>,
 		_cx: &mut ToolContext<'_>,
 	) -> Vec<Dropped> {
 		let mut rest = Vec::new();
 		let mut has_base = self.has_document();
+		let target = pointer.filter(|_| self.base.is_some()).and_then(|pointer| self.input_at(pointer));
 		for item in dropped {
-			match item {
-				Dropped::File { file, kind: FileKind::Flash | FileKind::Shadowboot } if !has_base => {
+			match (item, target) {
+				(Dropped::File { file, kind: FileKind::Flash | FileKind::Shadowboot }, _) if !has_base => {
 					self.queued.push(Queued::Base(file));
 					has_base = true;
 				}
-				Dropped::File { file, kind }
+				(Dropped::File { file, kind: FileKind::Flash | FileKind::Shadowboot }, Some(input)) => {
+					self.queued.push(Queued::InputFromImage(file, input));
+				}
+				(Dropped::File { file, .. }, Some(input)) => self.queued.push(Queued::InputFor(file, input)),
+				(Dropped::File { file, kind }, None)
 					if self.has_document()
 						&& (kind == FileKind::Unknown
 							|| BootInput::from_file_name(&file.name().to_ascii_lowercase()).is_some()) =>
 				{
 					self.queued.push(Queued::Input(file));
 				}
-				other => rest.push(other),
+				(other, _) => rest.push(other),
 			}
 		}
 
@@ -1198,6 +1239,10 @@ impl Tool for ShadowbootTool {
 			vec![Command { id: OPEN_BASE, title: "Open base image" }, Command { id: BUILD, title: "Build" }];
 		if self.output.is_some() {
 			commands.push(Command { id: SAVE, title: "Save image" });
+			commands.push(Command { id: USE_AS_BASE, title: "Use output as base" });
+			if self.base.as_ref().is_some_and(|base| base.file().is_writable()) {
+				commands.push(Command { id: WRITE_BACK, title: "Write image back to base file" });
+			}
 		}
 		if self.base.as_ref().is_some_and(|base| base.payload().is_ok()) {
 			commands.push(Command { id: EXTRACT_PAYLOAD, title: "Extract hypervisor and kernel" });
@@ -1212,6 +1257,8 @@ impl Tool for ShadowbootTool {
 			OPEN_BASE => OPEN_BASE,
 			SAVE => SAVE,
 			EXTRACT_PAYLOAD => EXTRACT_PAYLOAD,
+			WRITE_BACK => WRITE_BACK,
+			USE_AS_BASE => USE_AS_BASE,
 			_ => return,
 		};
 		self.queued.push(Queued::Command(id));

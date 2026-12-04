@@ -45,7 +45,7 @@ use crate::tasks::TaskSlot;
 use crate::theme;
 use crate::widgets::common::format_size;
 use crate::widgets::common::icon_button;
-use crate::widgets::common::toolbar;
+use crate::widgets::common::quiet_button;
 use crate::widgets::copy::menu_item;
 
 const ROW_HEIGHT: f32 = 24.0;
@@ -105,6 +105,8 @@ pub struct DisksView {
 	choosing: TaskSlot<io::Result<Option<FileHandle>>>,
 	pending: Option<PendingPull>,
 	pulls: Vec<PullJob>,
+	/// The row under the pointer last frame, which shows its actions.
+	hovered: Option<usize>,
 }
 
 impl DisksView {
@@ -117,7 +119,15 @@ impl DisksView {
 			})
 			.collect();
 
-		Self { rows, probing: false, probed: false, choosing: TaskSlot::new(), pending: None, pulls: Vec::new() }
+		Self {
+			rows,
+			probing: false,
+			probed: false,
+			choosing: TaskSlot::new(),
+			pending: None,
+			pulls: Vec::new(),
+			hovered: None,
+		}
 	}
 
 	/// Forgets what the last console had; pulls keep their own connections and continue.
@@ -198,27 +208,29 @@ impl DisksView {
 		}
 	}
 
+	/// The disks view's part of the view bar: probe again and what the probe found.
+	pub fn bar(&mut self, ui: &mut Ui, actions: &mut Vec<DiskAction>) {
+		let colors = theme::colors(ui);
+		if self.probing {
+			ui.spinner();
+			ui.label(RichText::new("Probing").color(colors.dim));
+			return;
+		}
+
+		if icon_button(ui, icons::ARROW_CLOCKWISE, "Probe again").clicked() {
+			actions.push(DiskAction::Probe);
+		}
+		if self.probed {
+			let present = self.rows.iter().filter(|row| matches!(row.state, ProbeState::Present { .. })).count();
+			ui.label(RichText::new(format!("{present} present")).color(colors.dim));
+		}
+		if self.choosing.is_running() {
+			ui.spinner();
+		}
+	}
+
 	pub fn show(&mut self, ui: &mut Ui, endpoint: &Endpoint, console: &str, actions: &mut Vec<DiskAction>) {
 		let colors = theme::colors(ui);
-		toolbar(ui, |ui| {
-			if ui.add_enabled(!self.probing, egui::Button::new(format!("{}  Probe", icons::ARROW_CLOCKWISE))).clicked()
-			{
-				actions.push(DiskAction::Probe);
-			}
-			if self.probing {
-				ui.spinner();
-				ui.label(RichText::new("Probing").color(colors.dim));
-			} else {
-				let present = self.rows.iter().filter(|row| matches!(row.state, ProbeState::Present { .. })).count();
-				if self.probed {
-					ui.label(RichText::new(format!("{present} present")).color(colors.dim));
-				}
-			}
-			if self.choosing.is_running() {
-				ui.spinner();
-			}
-		});
-
 		if !self.pulls.is_empty() {
 			egui::Panel::bottom("devkit_pulls").resizable(false).show(ui, |ui| {
 				ui.add_space(6.0);
@@ -229,6 +241,8 @@ impl DisksView {
 
 		let mut chosen: Option<(&'static str, DeviceSize, bool)> = None;
 		let choosing = self.choosing.is_running();
+		let hovered = self.hovered;
+		let mut hovered_now = None;
 		ui.push_id("devkit_disks", |ui| {
 			TableBuilder::new(ui)
 				.striped(true)
@@ -249,7 +263,8 @@ impl DisksView {
 				})
 				.body(|body| {
 					body.rows(ROW_HEIGHT, self.rows.len(), |mut row| {
-						let disk = &self.rows[row.index()];
+						let row_index = row.index();
+						let disk = &self.rows[row_index];
 						let present = matches!(disk.state, ProbeState::Present { .. });
 						let text_color = if present { colors.strong } else { colors.dim };
 						row.col(|ui| {
@@ -298,6 +313,9 @@ impl DisksView {
 							let ProbeState::Present { size, .. } = disk.state else {
 								return;
 							};
+							if hovered != Some(row_index) {
+								return;
+							}
 							ui.horizontal(|ui| {
 								if icon_button(ui, icons::HARD_DRIVES, "Open in FATX").clicked() {
 									chosen = Some((disk.device.name, size, false));
@@ -312,6 +330,9 @@ impl DisksView {
 						});
 
 						let response = row.response();
+						if response.contains_pointer() {
+							hovered_now = Some(row_index);
+						}
 						if present
 							&& response.double_clicked()
 							&& let ProbeState::Present { size, .. } = disk.state
@@ -346,6 +367,7 @@ impl DisksView {
 					});
 				});
 		});
+		self.hovered = hovered_now;
 
 		match chosen {
 			Some((device, size, true)) => {
@@ -774,7 +796,7 @@ impl PullJob {
 
 			ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
 				if status.phase.is_running() {
-					if ui.button("Cancel").clicked() {
+					if quiet_button(ui, icons::X, "Cancel").clicked() {
 						self.task.cancel.store(true, Ordering::Relaxed);
 					}
 				} else {
@@ -782,7 +804,7 @@ impl PullJob {
 						keep = false;
 					}
 					if matches!(status.phase, Phase::Failed(_) | Phase::Cancelled)
-						&& ui.button(format!("{}  Resume", icons::ARROW_CLOCKWISE)).clicked()
+						&& quiet_button(ui, icons::ARROW_CLOCKWISE, "Resume").clicked()
 					{
 						resume = true;
 					}

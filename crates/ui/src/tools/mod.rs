@@ -13,6 +13,7 @@ pub mod xex;
 use egui_phosphor::regular as icons;
 
 use crate::detect::FileKind;
+use crate::io::FileFilter;
 use crate::io::FileHandle;
 use crate::io::FolderHandle;
 use crate::notify::Notifier;
@@ -99,6 +100,16 @@ impl ToolKind {
 		}
 	}
 
+	/// What starting the tool from the start page or a "New" menu does.
+	pub fn start(self) -> ToolStart {
+		match self {
+			Self::Xcp => ToolStart::PickFile(xcp::FILTERS),
+			Self::Disc => ToolStart::PickFile(disc::DISC_FILTERS),
+			Self::Flash | Self::KeyVault => ToolStart::PickFile(&[]),
+			Self::XContent | Self::Xex | Self::Devkit | Self::Fatx | Self::Shadowboot => ToolStart::EmptyTab,
+		}
+	}
+
 	/// A new, empty instance of the tool.
 	pub fn create(self) -> Box<dyn Tool> {
 		match self {
@@ -133,6 +144,16 @@ impl ToolKind {
 
 fn available(kind: ToolKind, sockets: bool) -> bool {
 	kind != ToolKind::Devkit || sockets
+}
+
+/// How a tool starts in a new tab.
+#[derive(Debug, Clone, Copy)]
+pub enum ToolStart {
+	/// The empty tab offers nothing but opening a file, so the file is asked for first and the
+	/// tab opens only once one is picked.
+	PickFile(&'static [FileFilter]),
+	/// The empty tab has actions of its own, such as creating a document or connecting.
+	EmptyTab,
 }
 
 /// A command a tool offers in the command palette.
