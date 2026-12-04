@@ -50,8 +50,10 @@ pub const MAGIC: u32 = 0x4858_5043;
 pub const MAGIC_HXPR: u32 = 0x4858_5052;
 /// Ids the kernel uses for its own packages.
 pub const RESERVED_IDS: [u32; 2] = [0x454d_4120, 0x5056_3033];
-/// `HvImageHeader.Magic` of a hypervisor image.
-pub const HV_IMAGE_MAGIC: u16 = 0x4e4e;
+/// `HvImageHeader.Magic` of a retail hypervisor image.
+pub const HV_IMAGE_MAGIC_RETAIL: u16 = 0x4e4e;
+/// `HvImageHeader.Magic` of a devkit hypervisor image.
+pub const HV_IMAGE_MAGIC_DEVKIT: u16 = 0x5e4e;
 /// Size of the fixed header; sections start here.
 pub const HEADER_SIZE: usize = 0x160;
 /// Start of the region covered by `Digest`.
@@ -94,7 +96,10 @@ pub struct Target {
 pub enum HvImageError {
 	#[error("cannot read hypervisor image {}", path.display())]
 	Io { path: PathBuf, source: io::Error },
-	#[error("hypervisor image {} magic {magic:#06x} is not {HV_IMAGE_MAGIC:#06x}", path.display())]
+	#[error(
+		"hypervisor image {} magic {magic:#06x} is neither {HV_IMAGE_MAGIC_RETAIL:#06x} nor {HV_IMAGE_MAGIC_DEVKIT:#06x}",
+		path.display()
+	)]
 	Magic { path: PathBuf, magic: u16 },
 }
 
@@ -105,7 +110,7 @@ pub fn hv_image_build(path: &Path) -> Result<HvBuild, HvImageError> {
 	let mut header = [0u8; 4];
 	File::open(path).and_then(|mut file| file.read_exact(&mut header)).map_err(io_error)?;
 	let magic = u16::from_be_bytes([header[0], header[1]]);
-	if magic != HV_IMAGE_MAGIC {
+	if !matches!(magic, HV_IMAGE_MAGIC_RETAIL | HV_IMAGE_MAGIC_DEVKIT) {
 		return Err(HvImageError::Magic { path: path.to_owned(), magic });
 	}
 	Ok(HvBuild(u16::from_be_bytes([header[2], header[3]]).into()))
@@ -802,8 +807,10 @@ mod tests {
 		let directory = std::env::temp_dir().join(format!("expansion-test-{}", std::process::id()));
 		std::fs::create_dir_all(&directory).unwrap();
 		let path = directory.join("hypervisor.bin");
-		std::fs::write(&path, [0x4e, 0x4e, 0x44, 0x51, 0, 0, 0, 0]).unwrap();
+		std::fs::write(&path, [0x5e, 0x4e, 0x44, 0x51, 0, 0, 0, 0]).unwrap();
 		assert_eq!(hv_image_build(&path).unwrap(), HvBuild(17489));
+		std::fs::write(&path, [0x4e, 0x4e, 0x40, 0xa3]).unwrap();
+		assert_eq!(hv_image_build(&path).unwrap(), HvBuild(16547));
 		std::fs::write(&path, [0x4e, 0x4f, 0x44, 0x51]).unwrap();
 		assert!(matches!(hv_image_build(&path), Err(HvImageError::Magic { magic: 0x4e4f, .. })));
 		std::fs::remove_dir_all(&directory).unwrap();
