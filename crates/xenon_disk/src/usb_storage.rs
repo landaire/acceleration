@@ -13,7 +13,9 @@
 use std::io;
 use std::ops::Range;
 
+use fskit::AsyncReadAt;
 use fskit::ReadAt;
+use xenon_io::AsyncWriteAt;
 
 use crate::device::DeviceKind;
 use crate::error::UsbStorageError;
@@ -243,14 +245,10 @@ impl<R> JoinedSource<R> {
 	pub fn files(&self) -> &[R] {
 		&self.files
 	}
-}
 
-impl<R> ReadAt for JoinedSource<R>
-where
-	R: ReadAt,
-{
-	fn read_at(&self, context: &(), range: Range<u64>) -> io::Result<impl AsRef<[u8]>> {
-		let segments = self.layout.segments(range.clone()).ok_or_else(|| {
+	/// The file reads that make up `range`, or an error when it extends past the joined files.
+	fn file_segments(&self, range: Range<u64>) -> io::Result<Vec<Segment>> {
+		self.layout.segments(range.clone()).ok_or_else(|| {
 			io::Error::new(
 				io::ErrorKind::UnexpectedEof,
 				format!(
@@ -258,7 +256,74 @@ where
 					self.layout.logical_length().get()
 				),
 			)
+		})
+	}
+
+	/// [`ReadAt::read_at`] through the files' asynchronous reads, for files such as browser
+	/// handles that only read asynchronously.
+	pub async fn read_at_async(&self, range: Range<u64>) -> io::Result<impl AsRef<[u8]>>
+	where
+		R: AsyncReadAt,
+	{
+		let segments = self.file_segments(range.clone())?;
+
+		if let [segment] = segments.as_slice() {
+			let bytes = AsyncReadAt::read_at(&self.files[segment.file], &(), segment.range.clone()).await?;
+			return Ok(Joined::Single(bytes));
+		}
+
+		let mut joined = Vec::with_capacity(usize::try_from(range.end - range.start).unwrap_or(0));
+		for segment in segments {
+			let bytes = AsyncReadAt::read_at(&self.files[segment.file], &(), segment.range).await?;
+			joined.extend_from_slice(bytes.as_ref());
+		}
+
+		Ok(Joined::Copied(joined))
+	}
+
+	/// Writes `data` at `offset` of the joined files, file by file in order. The joined files
+	/// have a fixed length, so a write past their end fails before anything is written. Files
+	/// meet on sector boundaries, so a failed write leaves a sector-aligned prefix when each
+	/// file's writes do.
+	pub async fn write_at_async(&self, offset: u64, data: &[u8]) -> io::Result<()>
+	where
+		R: AsyncWriteAt,
+	{
+		let end = offset.checked_add(data.len() as u64).ok_or_else(|| {
+			io::Error::new(io::ErrorKind::InvalidInput, format!("{:#x} bytes at {offset:#x} end past 2^64", data.len()))
 		})?;
+		let segments = self.file_segments(offset..end)?;
+
+		let mut written = 0;
+		for segment in segments {
+			let length = (segment.range.end - segment.range.start) as usize;
+			AsyncWriteAt::write_at(&self.files[segment.file], segment.range.start, &data[written..written + length])
+				.await?;
+			written += length;
+		}
+
+		Ok(())
+	}
+
+	/// Makes the completed writes of every file durable.
+	pub async fn flush_async(&self) -> io::Result<()>
+	where
+		R: AsyncWriteAt,
+	{
+		for file in &self.files {
+			AsyncWriteAt::flush(file).await?;
+		}
+
+		Ok(())
+	}
+}
+
+impl<R> ReadAt for JoinedSource<R>
+where
+	R: ReadAt,
+{
+	fn read_at(&self, context: &(), range: Range<u64>) -> io::Result<impl AsRef<[u8]>> {
+		let segments = self.file_segments(range.clone())?;
 
 		if let [segment] = segments.as_slice() {
 			let bytes = self.files[segment.file].read_at(context, segment.range.clone())?;

@@ -2,6 +2,7 @@ mod common;
 
 use std::io;
 use std::ops::Range;
+use std::sync::Mutex;
 
 use common::render;
 use xenon_disk::ByteCount;
@@ -9,6 +10,7 @@ use xenon_disk::JoinedSource;
 use xenon_disk::ReadAt;
 use xenon_disk::UsbStorageError;
 use xenon_disk::UsbStorageLayout;
+use xenon_io::WriteAt;
 
 const GIB: u64 = 0x4000_0000;
 
@@ -200,4 +202,71 @@ fn joining_needs_every_file() {
 		JoinedSource::new(layout, vec![PatternFile { index: 0, length: 0x2000_0000 }]).unwrap_err(),
 		UsbStorageError::FileCount { expected: 3, actual: 1 }
 	);
+}
+
+#[test]
+fn async_reads_match_sync_reads() {
+	let layout = UsbStorageLayout::new(ByteCount::new(GIB + 0x4000)).unwrap();
+	let files: Vec<PatternFile> = layout
+		.file_extents()
+		.iter()
+		.map(|extent| PatternFile { index: extent.index as u64, length: extent.length.get() })
+		.collect();
+	let data_start = layout.file_extents()[2].start.get();
+	let joined = JoinedSource::new(layout, files).unwrap();
+
+	for range in [0..0x40, data_start - 0x10..data_start + 0x10, data_start + GIB - 0x20..data_start + GIB + 0x20] {
+		let sync = joined.read_at(&(), range.clone()).unwrap().as_ref().to_vec();
+		let async_read = futures::executor::block_on(joined.read_at_async(range.clone())).unwrap().as_ref().to_vec();
+		assert_eq!(async_read, sync, "{range:#x?}");
+	}
+
+	let end = joined.layout().logical_length().get();
+	assert!(futures::executor::block_on(joined.read_at_async(end - 1..end + 1)).is_err());
+}
+
+/// A file that records its writes and flushes instead of holding bytes.
+#[derive(Debug, Default)]
+struct RecordingFile {
+	writes: Mutex<Vec<(u64, Vec<u8>)>>,
+	flushes: Mutex<u32>,
+}
+
+impl WriteAt for RecordingFile {
+	fn write_at(&self, offset: u64, data: &[u8]) -> io::Result<()> {
+		self.writes.lock().unwrap().push((offset, data.to_vec()));
+		Ok(())
+	}
+
+	fn flush(&self) -> io::Result<()> {
+		*self.flushes.lock().unwrap() += 1;
+		Ok(())
+	}
+
+	fn set_len(&self, _len: u64) -> io::Result<()> {
+		Err(io::Error::from(io::ErrorKind::Unsupported))
+	}
+}
+
+#[test]
+fn async_writes_split_at_file_boundaries() {
+	let layout = UsbStorageLayout::new(ByteCount::new(0x8000)).unwrap();
+	let extents = layout.file_extents();
+	let files: Vec<RecordingFile> = extents.iter().map(|_| RecordingFile::default()).collect();
+	let joined = JoinedSource::new(layout, files).unwrap();
+	let data: Vec<u8> = (0..0x20).collect();
+	let data_start = extents[2].start.get();
+
+	futures::executor::block_on(joined.write_at_async(data_start - 0x10, &data)).unwrap();
+	futures::executor::block_on(joined.flush_async()).unwrap();
+
+	let writes = |index: usize| joined.files()[index].writes.lock().unwrap().clone();
+	assert!(writes(0).is_empty());
+	assert_eq!(writes(1), [(extents[1].length.get() - 0x10, data[..0x10].to_vec())]);
+	assert_eq!(writes(2), [(0, data[0x10..].to_vec())]);
+	assert!(joined.files().iter().all(|file| *file.flushes.lock().unwrap() == 1));
+
+	let end = joined.layout().logical_length().get();
+	assert!(futures::executor::block_on(joined.write_at_async(end - 1, &[1, 2])).is_err());
+	assert_eq!(writes(2).len(), 1);
 }
