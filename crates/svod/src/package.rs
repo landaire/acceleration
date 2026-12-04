@@ -49,7 +49,8 @@ impl SvodPackage {
 
 		let mut descriptor = [0u8; VOLUME_DESCRIPTOR_SIZE];
 		let mut filled = 0;
-		read_data(source, &layout, &mut cache, 0, VOLUME_DESCRIPTOR_SIZE as u64, |bytes| {
+		let descriptor_offset = layout.descriptor_offset()?;
+		read_data(source, &layout, &mut cache, descriptor_offset, VOLUME_DESCRIPTOR_SIZE as u64, |bytes| {
 			descriptor[filled..filled + bytes.len()].copy_from_slice(bytes);
 			filled += bytes.len();
 			Ok(())
@@ -318,7 +319,7 @@ pub(crate) mod tests {
 		let SvodError::HashMismatch { block, expected, calculated: reported } = error else {
 			panic!("unexpected error {error:?}");
 		};
-		assert_eq!(block, HashedBlock::Top);
+		assert_eq!(block, HashedBlock::Top { file: DataFileIndex(0) });
 		assert_eq!(expected, layout.root_hash());
 		assert_eq!(reported, calculated);
 	}

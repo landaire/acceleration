@@ -1,0 +1,15 @@
+---
+source: crates/xcontent/tests/svod_retail.rs
+expression: package.filesystem().entries()
+---
+[
+  {
+    "path": "default.xex",
+    "attributes": 32,
+    "len": 794624,
+    "extent": {
+      "sector": 265,
+      "size": 794624
+    }
+  }
+]

@@ -1,0 +1,79 @@
+---
+source: crates/xcontent/tests/svod_retail.rs
+expression: volume
+---
+{
+  "descriptor": {
+    "size": 36,
+    "block_cache_element_count": 5,
+    "worker_thread_processor": 5,
+    "worker_thread_priority": 17,
+    "root_hash": [
+      206,
+      51,
+      135,
+      85,
+      114,
+      62,
+      139,
+      152,
+      53,
+      32,
+      118,
+      123,
+      46,
+      13,
+      149,
+      49,
+      244,
+      95,
+      62,
+      144
+    ],
+    "flags": 64,
+    "data_block_count": 195,
+    "data_block_offset": 132,
+    "reserved": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "data_file_count": 1,
+  "data_file_combined_size": 811008,
+  "layout": {
+    "data_block_total": 196,
+    "data_block_offset": 132,
+    "root_hash": [
+      206,
+      51,
+      135,
+      85,
+      114,
+      62,
+      139,
+      152,
+      53,
+      32,
+      118,
+      123,
+      46,
+      13,
+      149,
+      49,
+      244,
+      95,
+      62,
+      144
+    ],
+    "verification": "Checked",
+    "flags": 64,
+    "data_file_count": 1
+  },
+  "group_count": 1,
+  "data_file_len": 811008,
+  "descriptor_offset": 0,
+  "first_image_block_offset": 4096
+}

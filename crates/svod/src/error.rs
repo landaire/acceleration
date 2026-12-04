@@ -16,8 +16,23 @@ pub enum SvodError {
 	UnsupportedFlags { flags: u8 },
 	#[error("SVOD packages with {count} data files are not supported")]
 	UnsupportedDataFileCount { count: u32 },
-	#[error("data block count {count:#x} exceeds the {capacity:#x} data blocks one data file holds")]
+	#[error("the header declares {declared} data files; its data blocks fill {required}")]
+	DataFileCountMismatch { declared: u32, required: u64 },
+	#[error("data block count {count:#x} exceeds the {capacity:#x} data blocks the data files hold")]
 	DataBlockCountTooLarge { count: u32, capacity: u64 },
+	#[error(
+		"commits write only packages of one data file that stores the descriptor block (flags {flags:#04x}, \
+		 {data_file_count} data files)"
+	)]
+	CommitUnsupported { flags: u8, data_file_count: u32 },
+	#[error("an image of {len:#x} bytes ends before the end of its volume descriptor at {required:#x}")]
+	ImageTooShort { len: u64, required: u64 },
+	#[error("an image of {data_blocks:#x} data blocks exceeds the {limit:#x} an SVOD volume descriptor counts")]
+	ImageTooLong { data_blocks: u64, limit: u64 },
+	#[error("group {group} holds {actual:#x} image bytes; the writer expects {expected:#x}")]
+	GroupLength { group: u64, expected: u64, actual: u64 },
+	#[error("{written} of the {groups} groups were written before the package was finished")]
+	Unfinished { written: u64, groups: u64 },
 	#[error("the header declares {declared:#x} bytes of data files; the layout requires {required:#x}")]
 	CombinedSizeMismatch { declared: u64, required: u64 },
 	#[error("{actual} data files were supplied for a package of {expected}")]

@@ -21,6 +21,7 @@ use crate::hash::HashedBlock;
 use crate::hash::Sha1Digest;
 use crate::layout::BLOCK_SIZE;
 use crate::layout::DATA_BLOCK_CAPACITY;
+use crate::layout::DataFileIndex;
 use crate::layout::HASHES_PER_BLOCK;
 use crate::layout::SvodFlags;
 use crate::layout::SvodLayout;
@@ -361,7 +362,7 @@ impl Running {
 		match requested {
 			Requested::Top => {
 				expect_len(&(0..BLOCK_SIZE), bytes)?;
-				verify(HashedBlock::Top, self.layout.root_hash(), bytes)?;
+				verify(HashedBlock::Top { file: DataFileIndex(0) }, self.layout.root_hash(), bytes)?;
 				self.top = Some(HashBlock::from_stored(bytes));
 			}
 			Requested::Group(group) => {
@@ -626,6 +627,13 @@ pub(crate) fn plan(
 	tree: &Tree,
 	revision: u64,
 ) -> Result<SvodCommit, SvodError> {
+	if !layout.supports_commits() {
+		return Err(SvodError::CommitUnsupported {
+			flags: layout.flags().0,
+			data_file_count: layout.data_file_count(),
+		});
+	}
+
 	let mut planner = Planner {
 		layout,
 		tree: tree.clone(),

@@ -434,7 +434,7 @@ fn corrupt_top_hash_block_is_rejected() {
 	file_system.create_dir("x").unwrap();
 	let error = file_system.commit(&data_file).unwrap_err();
 
-	assert!(matches!(error, SvodError::HashMismatch { block: HashedBlock::Top, .. }), "{error:?}");
+	assert!(matches!(error, SvodError::HashMismatch { block: HashedBlock::Top { .. }, .. }), "{error:?}");
 	assert!(data_file.0.events().is_empty());
 }
 

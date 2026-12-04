@@ -54,6 +54,9 @@ use xenon_io::ReadAt;
 use xenon_io::SharedBytes;
 use xenon_io::WriteAt;
 use xenon_io::access::ReadWrite;
+use xenon_types::ConsoleId;
+use xenon_types::DeviceId;
+use xenon_types::ProfileId;
 use xenon_types::TitleId;
 
 const BLOCK_SIZE: usize = 0x1000;
@@ -819,6 +822,43 @@ fn replaces_a_file_in_a_live_package() {
 
 	expected.insert(largest, contents);
 	assert_valid_devkit_pirs(&output, [0]);
+	assert_eq!(all_files(&output), expected);
+}
+
+/// A console's save rebound to another profile, device and console, as a resigner does: the
+/// fixture is edited in a copy in memory, signed as CON, and reopened.
+#[test]
+fn rebinds_a_console_package_to_new_ids() {
+	let input = fixture("con_a.bin");
+	let mut expected = all_files(&input);
+	let profile = ProfileId([0xE0, 0x00, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB]);
+	let device = DeviceId([0x5A; 0x14]);
+	let console = ConsoleId([0x09, 0x12, 0x34, 0x56, 0x78]);
+
+	let mut package = Package::open_stfs(&SliceSource(input.as_slice())).unwrap().into_writable();
+	let header = package.header_mut();
+	header.set_creator(profile);
+	header.set_device_id(device);
+	header.set_console_id(console);
+	header.set_title_name("Rebound").unwrap();
+	package.filesystem_mut().create_dir("notes").unwrap();
+	package.filesystem_mut().write_file("notes/added.bin", SharedBytes::from(pattern(0x21, 0x1800))).unwrap();
+	let source = MemorySource::growable(input.clone());
+	let committed = package.commit(&source, &test_console_signer()).unwrap();
+	let output = source.into_inner();
+
+	assert_valid(&output, XContentSignatureType::Console, [0]);
+	let reopened = XContentPackage::parse(&output).unwrap();
+	let metadata = &reopened.header.metadata;
+	assert_eq!(reopened.header.content_id, committed.content_id);
+	assert_eq!(metadata.creator_xuid, u64::from_be_bytes(profile.0));
+	assert_eq!(metadata.device_id, device);
+	assert_eq!(metadata.console_id, console);
+	assert_eq!(metadata.title_name, "Rebound");
+	let original = XContentPackage::parse(&input).unwrap();
+	assert_eq!(metadata.title_id, original.header.metadata.title_id);
+	assert_eq!(&*metadata.display_name[0], &*original.header.metadata.display_name[0]);
+	expected.insert("notes/added.bin".to_owned(), pattern(0x21, 0x1800));
 	assert_eq!(all_files(&output), expected);
 }
 

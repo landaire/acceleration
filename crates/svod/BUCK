@@ -58,6 +58,7 @@ rust_test(
         "CARGO_MANIFEST_DIR": "crates/svod",
     },
     deps = [
+        "//crates/gdf:gdf",
         "//crates/xenon_io:xenon_io",
         "//third-party/rust:fskit",
         "//third-party/rust:insta",

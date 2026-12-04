@@ -8,6 +8,10 @@ SvodPackage {
         data_block_offset: 132,
         root_hash: Sha1Digest(1642b7a8a863f79d3131bdc34b6eed16d2f971ba),
         verification: Checked,
+        flags: SvodFlags(
+            64,
+        ),
+        data_file_count: 1,
     },
     volume_descriptor: GdfVolumeDescriptor {
         root_directory: Extent {

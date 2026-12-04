@@ -16,8 +16,8 @@ impl<T> SliceDataFiles<T>
 where
 	T: AsRef<[u8]>,
 {
-	/// The data files of `layout`, in [`SvodLayout::data_files`] order, each the length the
-	/// layout requires.
+	/// The data files of `layout`, in [`SvodLayout::data_files`] order, each of a length the
+	/// layout accepts; see [`SvodLayout::accepts_data_file_len`].
 	pub fn new(layout: &SvodLayout, files: Vec<T>) -> Result<Self, SvodError> {
 		let expected = layout.data_files().count();
 		if files.len() != expected {
@@ -25,10 +25,9 @@ where
 		}
 
 		for (file, data) in layout.data_files().zip(&files) {
-			let expected = layout.data_file_len(file);
 			let actual = data.as_ref().len() as u64;
-			if actual != expected {
-				return Err(SvodError::DataFileLength { file, expected, actual });
+			if !layout.accepts_data_file_len(file, actual) {
+				return Err(SvodError::DataFileLength { file, expected: layout.data_file_len(file), actual });
 			}
 		}
 

@@ -5,7 +5,8 @@
 //! SHA-1 hash blocks. [`SvodLayout`] maps image offsets to data file byte ranges,
 //! [`SvodPackage`] reads the GDF directory tree, [`SvodFileSystem`] stages changes to it and
 //! commits them to the data file, and `svod_vfs::SvodVfs` serves the files through
-//! `vfs::FileSystem`.
+//! `vfs::FileSystem`. [`god::GodWriter`] writes the data files of a Games on Demand package
+//! from a disc image, and [`check`] checks a package's hash tree a group at a time.
 //!
 //! Reads check every block they touch against the package hash tree unless the layout is
 //! given [`Verification::Unchecked`].
@@ -18,10 +19,12 @@
 //!
 //! - `vfs` -- enables `svod_vfs`.
 
+pub mod check;
 pub mod commit;
 pub mod error;
 pub mod file_system;
 pub mod gdf;
+pub mod god;
 pub mod hash;
 pub mod io;
 pub mod layout;
@@ -42,6 +45,7 @@ pub use gdf::Extent;
 pub use gdf::GdfAttributes;
 pub use gdf::GdfVolumeDescriptor;
 pub use gdf::Sector;
+pub use hash::HashTable;
 pub use hash::HashedBlock;
 pub use hash::Sha1Digest;
 pub use hash::Verification;

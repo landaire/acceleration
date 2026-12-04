@@ -44,6 +44,7 @@ mod parse;
 mod sign;
 
 pub use crate::error::XContentError;
+pub use crate::header::DiscInfo;
 pub use crate::header::HeaderField;
 pub use crate::header::HeaderImage;
 pub use crate::header::Locale;

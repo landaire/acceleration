@@ -4,6 +4,7 @@ use serde::Serialize;
 use sha1::Digest;
 use sha1::Sha1;
 
+use crate::layout::DataFileIndex;
 use crate::layout::HASHES_PER_BLOCK;
 
 const DIGEST_SIZE: usize = 20;
@@ -46,21 +47,23 @@ pub enum Verification {
 /// A block of a data file covered by the hash tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum HashedBlock {
-	/// The hash block over the group hash blocks, covered by the descriptor root hash.
-	Top,
+	/// The hash block over the group hash blocks of a data file, covered by the descriptor root
+	/// hash for the first data file and by the previous file's top hash block for the others.
+	Top { file: DataFileIndex },
 	/// The hash block of a group, covered by the top hash block.
 	Group { group: u64 },
 	/// A data block, covered by the hash block of its group.
 	Data { data_block: u64 },
 }
 
-/// The digests stored in one hash block.
+/// The digests stored in one hash block. The top hash block uses the first
+/// [`crate::layout::TOP_HASHES`] entries; the bytes after them are its trailer.
 #[derive(Debug, Clone)]
-pub(crate) struct HashTable(Box<[Sha1Digest]>);
+pub struct HashTable(Box<[Sha1Digest]>);
 
 impl HashTable {
 	/// Parses the digests of a full hash block.
-	pub(crate) fn parse(block: &[u8]) -> Self {
+	pub fn parse(block: &[u8]) -> Self {
 		let digests = block
 			.as_chunks::<DIGEST_SIZE>()
 			.0
@@ -74,7 +77,7 @@ impl HashTable {
 	}
 
 	/// Digest at `index`, which is below [`HASHES_PER_BLOCK`].
-	pub(crate) fn entry(&self, index: u64) -> Sha1Digest {
+	pub fn entry(&self, index: u64) -> Sha1Digest {
 		self.0[index as usize]
 	}
 }

@@ -4,6 +4,7 @@
 
 use sha1::Digest;
 use sha1::Sha1;
+use svod::SvodVolume;
 use xecrypt::RSA_2048_SIGNATURE_SIZE;
 use xecrypt::XCONTENT_KEY_MATERIAL_SIZE;
 use xenon_types::ConsoleId;
@@ -37,6 +38,7 @@ pub(crate) mod offsets {
 	pub const VERSION: usize = 0x358;
 	pub const BASE_VERSION: usize = 0x35C;
 	pub const TITLE_ID: usize = 0x360;
+	pub const PLATFORM: usize = 0x364;
 	pub const SAVEGAME_ID: usize = 0x368;
 	pub const CONSOLE_ID: usize = 0x36C;
 	pub const CREATOR: usize = 0x371;
@@ -134,6 +136,16 @@ pub struct RequiredMetadata {
 	pub title_id: TitleId,
 	/// The English display name, the content name the dashboard shows.
 	pub display_name: String,
+}
+
+/// The execution fields of the metadata that name the disc a title runs from, as the execution
+/// info of its executable records them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiscInfo {
+	pub platform: u8,
+	pub executable_type: u8,
+	pub disc_number: u8,
+	pub disc_count: u8,
 }
 
 /// A header field, named in errors.
@@ -321,8 +333,38 @@ impl HeaderImage {
 		self.put(offsets::DATA_FILE_COMBINED_SIZE, &combined_size.to_be_bytes());
 	}
 
-	/// Sets the magic and the content ID, and signs the header with `signer`.
-	pub(crate) fn sign(&mut self, signer: &PackageSigner) -> Result<ContentId, XContentError> {
+	/// The SVOD volume descriptor and data file fields describing `volume`, with the block
+	/// cache and worker thread fields of retail Games on Demand headers.
+	pub fn set_svod_volume(&mut self, volume: &SvodVolume) {
+		const DESCRIPTOR_SIZE: u8 = 0x24;
+		const BLOCK_CACHE_ELEMENTS: u8 = 5;
+		const WORKER_THREAD_PROCESSOR: u8 = 5;
+		const WORKER_THREAD_PRIORITY: u8 = 0x11;
+
+		let mut descriptor = [0u8; DESCRIPTOR_SIZE as usize];
+		descriptor[..4].copy_from_slice(&[
+			DESCRIPTOR_SIZE,
+			BLOCK_CACHE_ELEMENTS,
+			WORKER_THREAD_PROCESSOR,
+			WORKER_THREAD_PRIORITY,
+		]);
+		descriptor[4..0x18].copy_from_slice(&volume.root_hash.0);
+		descriptor[0x18] = volume.flags.0;
+		descriptor[0x19..0x1C].copy_from_slice(&volume.data_block_count.to_be_bytes()[1..]);
+		// Little-endian, unlike the block count.
+		descriptor[0x1C..0x1F].copy_from_slice(&volume.data_block_offset.to_le_bytes()[..3]);
+		self.put(offsets::VOLUME_DESCRIPTOR, &descriptor);
+		self.set_data_files(volume.data_file_count, volume.data_file_combined_size);
+	}
+
+	pub fn set_disc(&mut self, disc: DiscInfo) {
+		self.put(offsets::PLATFORM, &[disc.platform, disc.executable_type, disc.disc_number, disc.disc_count]);
+	}
+
+	/// Sets the magic and the content ID, and signs the header with `signer`. Commits sign the
+	/// headers they write; a header written whole by its caller, such as that of a Games on
+	/// Demand package, is signed with this.
+	pub fn sign(&mut self, signer: &PackageSigner) -> Result<ContentId, XContentError> {
 		self.put(offsets::MAGIC, signer.magic());
 
 		let content_id = ContentId(Sha1::digest(&self.bytes[offsets::METADATA..]).into());

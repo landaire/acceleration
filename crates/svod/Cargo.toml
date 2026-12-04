@@ -24,6 +24,7 @@ thiserror = { workspace = true }
 vfs = { workspace = true, optional = true }
 
 [dev-dependencies]
+gdf = { version = "0.4", path = "../gdf", features = ["test-image"] }
 insta = { workspace = true }
 
 [package.metadata.docs.rs]

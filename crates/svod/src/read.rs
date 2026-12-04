@@ -10,37 +10,50 @@ use crate::layout::DataFileIndex;
 use crate::layout::DataRun;
 use crate::layout::HASHES_PER_BLOCK;
 use crate::layout::SvodLayout;
+use crate::layout::TOP_HASHES;
 
-/// Verified hash tables kept between reads: the top table and the most recently used group
-/// table.
+/// Verified hash tables kept between reads: the top tables of the data files up to the last
+/// one read, and the most recently used group table.
 #[derive(Debug, Default)]
 pub(crate) struct HashCache {
-	top: Option<HashTable>,
+	tops: Vec<HashTable>,
 	group: Option<(u64, HashTable)>,
 }
 
 impl HashCache {
-	/// The verified hash table of `group`, verifying the top table first if needed.
+	/// The verified top table of `file`, verifying the top tables of the files before it first:
+	/// each file's top table holds the digest of the next file's.
+	fn top_table<S>(&mut self, source: &S, layout: &SvodLayout, file: DataFileIndex) -> Result<&HashTable, SvodError>
+	where
+		S: ReadAt<DataFileIndex>,
+	{
+		while self.tops.len() <= file.0 as usize {
+			let next = DataFileIndex(self.tops.len() as u32);
+			let expected = match self.tops.last() {
+				Some(previous) => previous.entry(TOP_HASHES),
+				None => layout.root_hash(),
+			};
+			let run = layout.top_hash_block_of(next);
+			let bytes = read_run(source, &run)?;
+			verify(HashedBlock::Top { file: next }, expected, bytes.as_ref())?;
+			self.tops.push(HashTable::parse(bytes.as_ref()));
+		}
+
+		Ok(&self.tops[file.0 as usize])
+	}
+
+	/// The verified hash table of `group`, verifying the top tables first if needed.
 	fn group_table<S>(&mut self, source: &S, layout: &SvodLayout, group: u64) -> Result<&HashTable, SvodError>
 	where
 		S: ReadAt<DataFileIndex>,
 	{
-		let top = match &mut self.top {
-			Some(top) => top,
-			slot => {
-				let run = layout.top_hash_block();
-				let bytes = read_run(source, &run)?;
-				verify(HashedBlock::Top, layout.root_hash(), bytes.as_ref())?;
-				slot.insert(HashTable::parse(bytes.as_ref()))
-			}
-		};
-
 		let table = match self.group.take() {
 			Some((cached, table)) if cached == group => table,
 			_ => {
 				let run = layout.group_hash_block(group);
+				let expected = self.top_table(source, layout, run.file)?.entry(group % TOP_HASHES);
 				let bytes = read_run(source, &run)?;
-				verify(HashedBlock::Group { group }, top.entry(group), bytes.as_ref())?;
+				verify(HashedBlock::Group { group }, expected, bytes.as_ref())?;
 				HashTable::parse(bytes.as_ref())
 			}
 		};
