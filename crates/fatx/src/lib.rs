@@ -83,6 +83,7 @@ pub mod update;
 pub mod volume;
 pub mod walk;
 
+#[cfg(any(unix, windows))]
 pub use xenon_io::FileSource;
 pub use xenon_io::io;
 pub use xenon_io::machine;

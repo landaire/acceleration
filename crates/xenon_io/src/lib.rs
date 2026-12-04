@@ -86,6 +86,8 @@ pub mod access;
 mod bytes;
 pub mod checked;
 pub mod error;
+// Positional file I/O exists on Unix and Windows; the browser reads files through other APIs.
+#[cfg(any(unix, windows))]
 pub mod file;
 pub mod io;
 pub mod machine;
@@ -98,6 +100,7 @@ pub use checked::IntegrityPolicy;
 pub use error::ReadError;
 pub use error::ReadErrorKind;
 pub use error::WriteError;
+#[cfg(any(unix, windows))]
 pub use file::FileSource;
 pub use io::AsyncReadAt;
 pub use io::AsyncWriteAt;

@@ -39,10 +39,10 @@ impl FileSource {
 	pub fn into_inner(self) -> File {
 		self.file
 	}
-}
 
-impl ReadAt for FileSource {
-	fn read_at(&self, _context: &(), range: Range<u64>) -> io::Result<impl AsRef<[u8]>> {
+	/// The bytes of `range` in a new buffer, which callers that keep the bytes take without a
+	/// copy. Reading past the end of the file fails.
+	pub fn read_range(&self, range: Range<u64>) -> io::Result<Vec<u8>> {
 		let length = range
 			.end
 			.checked_sub(range.start)
@@ -53,6 +53,12 @@ impl ReadAt for FileSource {
 		read_exact_at(&self.file, &mut bytes, range.start)?;
 
 		Ok(bytes)
+	}
+}
+
+impl ReadAt for FileSource {
+	fn read_at(&self, _context: &(), range: Range<u64>) -> io::Result<impl AsRef<[u8]>> {
+		self.read_range(range)
 	}
 }
 
