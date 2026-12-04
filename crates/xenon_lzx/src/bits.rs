@@ -46,11 +46,16 @@ impl<'a> BitReader<'a> {
 		u32::from_le_bytes([self.byte(at), self.byte(at + 1), self.byte(at + 2), self.byte(at + 3)])
 	}
 
+	#[inline(always)]
 	fn word(&self, at: usize) -> u32 {
-		u32::from(u16::from_le_bytes([self.byte(at), self.byte(at + 1)]))
+		match self.input.get(at..at + 2) {
+			Some(&[low, high]) => u32::from(u16::from_le_bytes([low, high])),
+			_ => u32::from(u16::from_le_bytes([self.byte(at), self.byte(at + 1)])),
+		}
 	}
 
 	/// The next 16 bits, most significant first.
+	#[inline(always)]
 	pub(crate) fn peek16(&self) -> u32 {
 		self.buffer >> 16
 	}
@@ -84,6 +89,7 @@ impl<'a> BitReader<'a> {
 
 	/// Read `count` bits (1 to 17) with the symbol decoders' refill, which
 	/// does not check the end of the input.
+	#[inline(always)]
 	pub(crate) fn read_unchecked(&mut self, count: u32) -> u32 {
 		let value = self.buffer >> (32 - count);
 		self.consume_unchecked(count);
@@ -92,6 +98,7 @@ impl<'a> BitReader<'a> {
 	}
 
 	/// Discard `count` bits with the symbol decoders' refill.
+	#[inline(always)]
 	pub(crate) fn consume_unchecked(&mut self, count: u32) {
 		self.discard(count);
 		while self.extra <= 0 {
@@ -99,11 +106,13 @@ impl<'a> BitReader<'a> {
 		}
 	}
 
+	#[inline(always)]
 	fn discard(&mut self, count: u32) {
 		self.buffer = self.buffer.checked_shl(count).unwrap_or(0);
 		self.extra -= count as i32;
 	}
 
+	#[inline(always)]
 	fn refill(&mut self) {
 		self.buffer |= self.word(self.position) << -self.extra;
 		self.position += 2;

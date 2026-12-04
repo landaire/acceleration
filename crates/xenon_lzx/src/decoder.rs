@@ -439,9 +439,26 @@ where
 			};
 
 			let window = self.window.as_mut();
-			for _ in 0..match_length {
-				window[(position & mask) as usize] = window[(position.wrapping_sub(distance) & mask) as usize];
-				position += 1;
+			let len = match_length as usize;
+			let to = (position & mask) as usize;
+			let from = (position.wrapping_sub(distance) & mask) as usize;
+			if to + len <= window.len() && from + len <= window.len() {
+				if from + len <= to || from >= to {
+					// A forward copy of ranges that overlap only with the source ahead reads
+					// each byte before it is overwritten, as a move does.
+					window.copy_within(from..from + len, to);
+				} else {
+					// The match repeats the bytes it has just written.
+					for index in 0..len {
+						window[to + index] = window[from + index];
+					}
+				}
+				position += match_length;
+			} else {
+				for _ in 0..match_length {
+					window[(position & mask) as usize] = window[(position.wrapping_sub(distance) & mask) as usize];
+					position += 1;
+				}
 			}
 		}
 
