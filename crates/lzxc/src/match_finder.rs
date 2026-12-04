@@ -12,6 +12,8 @@
 //! keyed on two bytes supplies the nearest length-2 candidate, and a chain
 //! keyed on a three-byte hash supplies longer ones.
 
+use std::ops::Range;
+
 const HASH_BITS: u32 = 16;
 const HASH_SIZE: usize = 1 << HASH_BITS;
 
@@ -34,7 +36,6 @@ pub struct Candidate {
 }
 
 /// Candidates for each position of one frame, stored flat.
-#[derive(Default)]
 pub struct CandidateTable {
 	/// `items[starts[i]..starts[i + 1]]` belong to frame position `i`.
 	starts: Vec<u32>,
@@ -58,14 +59,14 @@ fn hash2(bytes: &[u8]) -> usize {
 
 /// Length of the longest common prefix of `a` and `b`, capped at `max`.
 ///
-/// Compares 8 bytes at a time via native-endian word loads + XOR, finding
+/// Compares 8 bytes at a time via native-endian `u64` loads + XOR, finding
 /// the first mismatching byte by bit-scanning the XOR.
 pub fn common_prefix_len(a: &[u8], b: &[u8], max: usize) -> usize {
 	let max = max.min(a.len()).min(b.len());
 	let mut len = 0;
 	while len + 8 <= max {
-		let aw = usize::from_ne_bytes(a[len..len + 8].try_into().unwrap());
-		let bw = usize::from_ne_bytes(b[len..len + 8].try_into().unwrap());
+		let aw = u64::from_ne_bytes(a[len..len + 8].try_into().unwrap());
+		let bw = u64::from_ne_bytes(b[len..len + 8].try_into().unwrap());
 		let diff = aw ^ bw;
 		if diff == 0 {
 			len += 8;
@@ -136,37 +137,116 @@ impl MatchFinder {
 		&self.history
 	}
 
-	/// Collect candidates for history positions `start..end` into `out`,
-	/// inserting each position into the hash tables. Match lengths are
-	/// capped at `end`, so no match crosses it.
-	pub fn collect(&mut self, start: usize, end: usize, out: &mut CandidateTable) {
-		out.starts.clear();
-		out.items.clear();
-		out.starts.reserve(end - start + 1);
-		let history: &[u8] = &self.history;
-		let base = self.base;
-		let max_offset = self.max_offset as u64;
-		let in_window = |candidate: u32, p_abs: u64| -> Option<usize> {
-			if candidate == NONE {
-				return None;
+	/// Collect the candidates of each of `frames`, history ranges in order, inserting their
+	/// positions into the hash tables. Match lengths are capped at the end of each frame, so no
+	/// match crosses it.
+	///
+	/// The positions are inserted first, which records each position's three-byte chain head;
+	/// the searches then only read the tables, so runs of frames are searched on separate
+	/// threads where the target has them. Each run starts from a copy of the two-byte table as it
+	/// was before its first frame, which keeps the candidates those of a search in order.
+	pub fn collect_frames(&mut self, frames: &[Range<usize>]) -> Vec<CandidateTable> {
+		let run_len = frames.len().div_ceil(parallelism(frames.len())).max(1);
+		let mut runs = Vec::with_capacity(frames.len().div_ceil(run_len));
+		for run in frames.chunks(run_len) {
+			runs.push((run, self.head2.clone()));
+			for frame in run {
+				self.insert(frame.clone());
 			}
-			let c = candidate as u64;
-			if c < base || c >= p_abs || p_abs - c > max_offset {
-				return None;
-			}
-			Some((c - base) as usize)
-		};
+		}
 
-		for p in start..end {
+		let search =
+			Search { history: &self.history, prev: &self.prev, base: self.base, max_offset: self.max_offset as u64 };
+		if runs.len() <= 1 {
+			return runs.into_iter().flat_map(|(run, head2)| search.frames(run, head2)).collect();
+		}
+		let search = &search;
+		std::thread::scope(|scope| {
+			let handles: Vec<_> =
+				runs.into_iter().map(|(run, head2)| scope.spawn(move || search.frames(run, head2))).collect();
+			handles.into_iter().flat_map(|handle| handle.join().expect("a candidate search does not panic")).collect()
+		})
+	}
+
+	/// Record the chain heads of history positions `range` and make each the head of its chains.
+	fn insert(&mut self, range: Range<usize>) {
+		for p in range {
+			let p_abs = (self.base + p as u64) as u32;
+			if p + 2 <= self.history.len() {
+				self.head2[hash2(&self.history[p..])] = p_abs;
+			}
+			if p + 3 <= self.history.len() {
+				let h = hash3(&self.history[p..]);
+				self.prev[p] = self.head3[h];
+				self.head3[h] = p_abs;
+			}
+		}
+	}
+
+	/// Drop history older than the window. The drain shifts every retained
+	/// byte, so it only runs once the history has grown to twice the
+	/// retained size; stale table entries are rejected lazily by `collect_frames`.
+	pub fn trim(&mut self) {
+		let keep = self.max_offset + crate::MAX_CHUNK_SIZE;
+		if self.history.len() >= keep.saturating_mul(2) {
+			let drop = self.history.len() - keep;
+			self.history.drain(0..drop);
+			self.prev.drain(0..drop);
+			self.base += drop as u64;
+		}
+	}
+}
+
+/// Threads to search `frames` frames on: at most half the cores, at least one.
+fn parallelism(frames: usize) -> usize {
+	if cfg!(target_family = "wasm") {
+		return 1;
+	}
+
+	let cores = std::thread::available_parallelism().map_or(1, usize::from);
+	(cores / 2).min(frames).max(1)
+}
+
+/// The read-only search of history positions whose chain heads are recorded.
+struct Search<'a> {
+	history: &'a [u8],
+	prev: &'a [u32],
+	base: u64,
+	max_offset: u64,
+}
+
+impl Search<'_> {
+	/// The history index of `candidate` when it precedes `p_abs` within the window.
+	fn in_window(&self, candidate: u32, p_abs: u64) -> Option<usize> {
+		if candidate == NONE {
+			return None;
+		}
+		let c = candidate as u64;
+		if c < self.base || c >= p_abs || p_abs - c > self.max_offset {
+			return None;
+		}
+		Some((c - self.base) as usize)
+	}
+
+	/// The candidates of each of `frames`, with `head2` the two-byte table before the first.
+	fn frames(&self, frames: &[Range<usize>], mut head2: Vec<u32>) -> Vec<CandidateTable> {
+		frames.iter().map(|frame| self.frame(frame.clone(), &mut head2)).collect()
+	}
+
+	fn frame(&self, frame: Range<usize>, head2: &mut [u32]) -> CandidateTable {
+		let history = self.history;
+		let end = frame.end;
+		let mut out = CandidateTable { starts: Vec::with_capacity(frame.len() + 1), items: Vec::new() };
+		for p in frame {
 			out.starts.push(out.items.len() as u32);
-			let p_abs = base + p as u64;
+			let p_abs = self.base + p as u64;
 			let max_len = MAX_MATCH.min(end - p);
 			let mut best = 1usize;
 
 			if p + 2 <= history.len() {
 				let h = hash2(&history[p..]);
 				if max_len >= 2
-					&& let Some(c) = in_window(self.head2[h], p_abs)
+					&& let Some(c) = self.in_window(head2[h], p_abs)
 				{
 					let len = common_prefix_len(&history[c..], &history[p..], max_len);
 					if len >= 2 {
@@ -174,19 +254,16 @@ impl MatchFinder {
 						best = len;
 					}
 				}
-				self.head2[h] = p_abs as u32;
+				head2[h] = p_abs as u32;
 			}
 
 			if p + 3 > history.len() {
 				continue;
 			}
-			let h = hash3(&history[p..]);
-			let mut candidate = self.head3[h];
-			self.prev[p] = candidate;
-			self.head3[h] = p_abs as u32;
+			let mut candidate = self.prev[p];
 			let mut depth = 0;
 			while best < max_len.min(NICE_LEN) && depth < MAX_CHAIN_DEPTH {
-				let Some(c) = in_window(candidate, p_abs) else { break };
+				let Some(c) = self.in_window(candidate, p_abs) else { break };
 				candidate = self.prev[c];
 				depth += 1;
 				// A candidate can only beat `best` if it matches at index `best`.
@@ -201,32 +278,20 @@ impl MatchFinder {
 			}
 		}
 		out.starts.push(out.items.len() as u32);
-	}
 
-	/// Drop history older than the window. The drain shifts every retained
-	/// byte, so it only runs once the history has grown to twice the
-	/// retained size; stale table entries are rejected lazily by `collect`.
-	pub fn trim(&mut self) {
-		let keep = self.max_offset + crate::MAX_CHUNK_SIZE;
-		if self.history.len() >= keep.saturating_mul(2) {
-			let drop = self.history.len() - keep;
-			self.history.drain(0..drop);
-			self.prev.drain(0..drop);
-			self.base += drop as u64;
-		}
+		out
 	}
 }
 
 #[cfg(test)]
+#[expect(clippy::single_range_in_vec_init, reason = "collect_frames takes a list of frame ranges")]
 mod tests {
 	use super::*;
 
 	fn candidates(input: &[u8]) -> CandidateTable {
 		let mut mf = MatchFinder::new(1 << 16);
 		let start = mf.append(input);
-		let mut table = CandidateTable::default();
-		mf.collect(start, start + input.len(), &mut table);
-		table
+		mf.collect_frames(&[start..start + input.len()]).pop().unwrap()
 	}
 
 	#[test]
@@ -252,13 +317,12 @@ mod tests {
 	#[test]
 	fn cross_call_match_detected() {
 		let mut mf = MatchFinder::new(1 << 16);
-		let mut table = CandidateTable::default();
 		let first = b"filler-bytes-here..WXYZ";
 		let start = mf.append(first);
-		mf.collect(start, start + first.len(), &mut table);
+		mf.collect_frames(&[start..start + first.len()]);
 		let second = b"more-WXYZ";
 		let start = mf.append(second);
-		mf.collect(start, start + second.len(), &mut table);
+		let table = mf.collect_frames(&[start..start + second.len()]).pop().unwrap();
 		assert!(table.at(5).iter().any(|c| c.length == 4 && c.offset == 9));
 	}
 
@@ -267,8 +331,31 @@ mod tests {
 		let mut mf = MatchFinder::new(1 << 16);
 		let input = [7u8; 64];
 		let start = mf.append(&input);
-		let mut table = CandidateTable::default();
-		mf.collect(start, start + 32, &mut table);
+		let table = mf.collect_frames(&[start..start + 32]).pop().unwrap();
 		assert_eq!(table.at(10), &[Candidate { length: 22, offset: 1 }]);
+	}
+
+	/// Frames searched in parallel runs find what frames searched one at a time find.
+	#[test]
+	fn parallel_runs_match_a_search_in_order() {
+		let mut state = 0x2545_f491u32;
+		let input: Vec<u8> = (0..40 * 1024)
+			.map(|i| {
+				state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+				if state >> 28 < 6 { (i / 7) as u8 } else { (state >> 16) as u8 }
+			})
+			.collect();
+		let frames: Vec<Range<usize>> = (0..input.len()).step_by(1024).map(|start| start..start + 1024).collect();
+
+		let mut parallel = MatchFinder::new(1 << 15);
+		parallel.append(&input);
+		let parallel = parallel.collect_frames(&frames);
+		let mut serial = MatchFinder::new(1 << 15);
+		serial.append(&input);
+		for (frame, table) in frames.iter().zip(&parallel) {
+			let expected = serial.collect_frames(std::slice::from_ref(frame)).pop().unwrap();
+			assert_eq!(table.starts, expected.starts);
+			assert_eq!(table.items, expected.items);
+		}
 	}
 }

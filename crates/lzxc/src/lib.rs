@@ -408,14 +408,7 @@ impl Encoder {
 	/// blocks, and emit the blocks.
 	fn encode_optimal(&mut self, sink: &mut FrameSink, frames: &[Range<usize>], span_blocks: bool) {
 		let main_len = self.window_size.main_tree_len();
-		let tables: Vec<match_finder::CandidateTable> = frames
-			.iter()
-			.map(|frame| {
-				let mut table = match_finder::CandidateTable::default();
-				self.match_finder.collect(frame.start, frame.end, &mut table);
-				table
-			})
-			.collect();
+		let tables = self.match_finder.collect_frames(frames);
 		let history = self.match_finder.history();
 
 		// First pass: parse each chunk under prices refined from its own
