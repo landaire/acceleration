@@ -70,6 +70,27 @@ jobs:
           devenv shell -- python3 build_defs/package_release.py
           --version "$VERSION" --target "$TARGET" --out-dir dist
 
+      # The Flatpak bundle needs flatpak and the runtime it targets
+      # (FLATPAK_BRANCH in build_defs/package_app.py); patchelf removes a
+      # runpath the dev shell may add.
+      - name: Install Flatpak
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//26.08
+          nix profile install nixpkgs#patchelf
+
+      - name: Package the desktop app
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET: ${{ matrix.target }}
+          REF: ${{ inputs.ref }}
+        run: >-
+          devenv shell -- python3 build_defs/package_app.py
+          --version "$VERSION" --target "$TARGET" --revision "${REF:0:12}" --out-dir dist
+
       - uses: actions/upload-artifact@v4
         with:
           name: acceleration-${{ matrix.target }}
@@ -113,6 +134,18 @@ jobs:
         run: >-
           python build_defs/package_release.py
           --version $env:VERSION --target x86_64-pc-windows-msvc
+          --out-dir $env:GITHUB_WORKSPACE\dist
+
+      - name: Package the desktop app
+        shell: pwsh
+        working-directory: C:\a
+        env:
+          VERSION: ${{ inputs.version }}
+          REF: ${{ inputs.ref }}
+        run: >-
+          python build_defs/package_app.py
+          --version $env:VERSION --target x86_64-pc-windows-msvc
+          --revision $($env:REF.Substring(0, 12))
           --out-dir $env:GITHUB_WORKSPACE\dist
 
       - uses: actions/upload-artifact@v4

@@ -43,10 +43,13 @@ Libraries and tools for Xbox 360 file formats.
 
 ## Executables
 
-Each [GitHub release](https://github.com/landaire/acceleration/releases) has an archive for each platform with `acceleration`, `acceleration_ui`, `xex2ool`, `xflash`, `fatxtool` and `shadowboot`. The published tools also install from crates.io, for example `cargo install xex2ool`.
+Each [GitHub release](https://github.com/landaire/acceleration/releases) has the desktop app, Acceleration, as a macOS disk image, a Linux Flatpak bundle and a Windows portable zip. It also has an archive for each platform with `acceleration`, `acceleration_ui`, `xex2ool`, `xflash`, `fatxtool` and `shadowboot`. The published tools also install from crates.io, for example `cargo install xex2ool`.
 
 | File | Contents |
 |---|---|
+| `Acceleration-<tag>-macos-arm64.dmg` | The desktop app for macOS arm64 |
+| `Acceleration-<tag>-x86_64.flatpak` | The desktop app for Linux x86_64, as a Flatpak bundle |
+| `Acceleration-<tag>-windows-x86_64-portable.zip` | The desktop app for Windows x86_64 |
 | `acceleration-<tag>-x86_64-unknown-linux-gnu.tar.gz` | Executables for Linux x86_64 |
 | `acceleration-<tag>-aarch64-apple-darwin.tar.gz` | Executables for macOS arm64 |
 | `acceleration-<tag>-x86_64-pc-windows-msvc.zip` | Executables for Windows x86_64 |

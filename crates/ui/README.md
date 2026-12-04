@@ -16,6 +16,8 @@
 
 The web version runs at [landaire.net/acceleration](https://landaire.net/acceleration/). It is rebuilt from the default branch on every push.
 
+The desktop app is on the [releases page](https://github.com/landaire/acceleration/releases): a disk image with Acceleration.app for macOS, a Flatpak bundle for Linux, and a portable zip for Windows. Its window title shows the build date and revision.
+
 Drop a file anywhere in the window. The app picks the tool that understands it, or the tool under the pointer when you drop on a tab. Every tool opens in a tab, and you can open as many tabs of the same tool as you like.
 
 Files open inside one another. A package on a console, a XEX inside a package, or a package on a FATX image opens in its own tab, and saving writes it back to where it came from.
@@ -31,6 +33,8 @@ The desktop app, from the repository root:
 `buck2 run -c rust.profile=release //crates/ui:acceleration_ui-bin`
 
 On Linux the executable links only libc, libm and libgcc_s. It loads the X11 or Wayland libraries when it starts.
+
+To build a release package for the platform you are on, run `build_defs/package_app.py --version <version> --target <triple>`. The Linux package needs `flatpak` and the `org.freedesktop.Platform` runtime the script names.
 
 ## Web build
 
