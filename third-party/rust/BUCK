@@ -4,7 +4,7 @@ load("@prelude//rust:cargo_buildscript.bzl", "buildscript_run")
 load("//build_defs:third_party.bzl", "cargo")
 
 git_fetch(
-    name = "openxbdm-3ffe34e469332bbc.git",
+    name = "openxbdm-ed7ff08b119d9430.git",
     repo = "https://github.com/landaire/openxbdm",
     rev = "1f54954c3e837e335e3a529e5553b903a023accc",
     visibility = [],
@@ -13,7 +13,6 @@ git_fetch(
 cargo.http_archive(
     name = "accesskit-0.25.2.crate",
     sha256 = "4e883d1d28c5fd5568c79ed2d2bd48d9f2fd3945c8974ed0f53690ceddb051be",
-    size_bytes = 41312,
     strip_prefix = "accesskit-0.25.2",
     urls = ["https://static.crates.io/crates/accesskit/0.25.2/download"],
     visibility = [],
@@ -62,7 +61,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "addr2line-0.25.1.crate",
     sha256 = "1b5d307320b3181d6d7954e663bd7c774a838b8220fe0593c86d9fb09f498b4b",
-    size_bytes = 43134,
     strip_prefix = "addr2line-0.25.1",
     urls = ["https://static.crates.io/crates/addr2line/0.25.1/download"],
     visibility = [],
@@ -102,7 +100,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "adler2-2.0.1.crate",
     sha256 = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
-    size_bytes = 13366,
     strip_prefix = "adler2-2.0.1",
     urls = ["https://static.crates.io/crates/adler2/2.0.1/download"],
     visibility = [],
@@ -148,7 +145,6 @@ alias(
 cargo.http_archive(
     name = "aes-0.9.3.crate",
     sha256 = "35f0f96ce78e38c3dc6d8948aa8163d06385be74000f3c7a95bf1eef35d3ea32",
-    size_bytes = 112408,
     strip_prefix = "aes-0.9.3",
     urls = ["https://static.crates.io/crates/aes/0.9.3/download"],
     visibility = [],
@@ -193,7 +189,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "ahash-0.8.12.crate",
     sha256 = "5a15f179cd60c4584b8a8c596927aadc462e27f2ca70c04e0071964a73ba7a75",
-    size_bytes = 43413,
     strip_prefix = "ahash-0.8.12",
     urls = ["https://static.crates.io/crates/ahash/0.8.12/download"],
     visibility = [],
@@ -331,7 +326,6 @@ buildscript_run(
 cargo.http_archive(
     name = "alloca-0.4.0.crate",
     sha256 = "e5a7d05ea6aea7e9e64d25b9156ba2fee3fdd659e34e41063cd2fc7cd020d7f4",
-    size_bytes = 4257,
     strip_prefix = "alloca-0.4.0",
     sub_targets = ["alloca.c"],
     urls = ["https://static.crates.io/crates/alloca/0.4.0/download"],
@@ -386,7 +380,6 @@ cargo.cxx_library(
 cargo.http_archive(
     name = "anes-0.1.6.crate",
     sha256 = "4b46cbb362ab8752921c97e041f5e366ee6297bd428a31275b9fcf1e380f7299",
-    size_bytes = 23857,
     strip_prefix = "anes-0.1.6",
     urls = ["https://static.crates.io/crates/anes/0.1.6/download"],
     visibility = [],
@@ -433,7 +426,6 @@ alias(
 cargo.http_archive(
     name = "anstream-1.0.0.crate",
     sha256 = "824a212faf96e9acacdbd09febd34438f8f711fb84e09a8916013cd7815ca28d",
-    size_bytes = 28916,
     strip_prefix = "anstream-1.0.0",
     urls = ["https://static.crates.io/crates/anstream/1.0.0/download"],
     visibility = [],
@@ -494,7 +486,6 @@ alias(
 cargo.http_archive(
     name = "anstyle-1.0.14.crate",
     sha256 = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000",
-    size_bytes = 17787,
     strip_prefix = "anstyle-1.0.14",
     urls = ["https://static.crates.io/crates/anstyle/1.0.14/download"],
     visibility = [],
@@ -538,7 +529,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "anstyle-parse-1.0.0.crate",
     sha256 = "52ce7f38b242319f7cabaa6813055467063ecdc9d355bbb4ce0c68908cd8130e",
-    size_bytes = 22042,
     strip_prefix = "anstyle-parse-1.0.0",
     urls = ["https://static.crates.io/crates/anstyle-parse/1.0.0/download"],
     visibility = [],
@@ -583,7 +573,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "anstyle-query-1.1.5.crate",
     sha256 = "40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc",
-    size_bytes = 10264,
     strip_prefix = "anstyle-query-1.1.5",
     urls = ["https://static.crates.io/crates/anstyle-query/1.1.5/download"],
     visibility = [],
@@ -625,7 +614,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "anstyle-wincon-3.0.11.crate",
     sha256 = "291e6a250ff86cd4a820112fb8898808a366d8f9f58ce16d1f538353ad55747d",
-    size_bytes = 12638,
     strip_prefix = "anstyle-wincon-3.0.11",
     urls = ["https://static.crates.io/crates/anstyle-wincon/3.0.11/download"],
     visibility = [],
@@ -674,7 +662,6 @@ alias(
 cargo.http_archive(
     name = "anyhow-1.0.104.crate",
     sha256 = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470",
-    size_bytes = 48819,
     strip_prefix = "anyhow-1.0.104",
     urls = ["https://static.crates.io/crates/anyhow/1.0.104/download"],
     visibility = [],
@@ -783,7 +770,6 @@ buildscript_run(
 cargo.http_archive(
     name = "arrayvec-0.7.8.crate",
     sha256 = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56",
-    size_bytes = 33260,
     strip_prefix = "arrayvec-0.7.8",
     urls = ["https://static.crates.io/crates/arrayvec/0.7.8/download"],
     visibility = [],
@@ -823,7 +809,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "as-raw-xcb-connection-1.0.1.crate",
     sha256 = "175571dd1d178ced59193a6fc02dde1b972eb0bc56c892cde9beeceac5bf0f6b",
-    size_bytes = 6460,
     strip_prefix = "as-raw-xcb-connection-1.0.1",
     urls = ["https://static.crates.io/crates/as-raw-xcb-connection/1.0.1/download"],
     visibility = [],
@@ -865,7 +850,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "async-channel-1.9.0.crate",
     sha256 = "81953c529336010edd6d8e358f886d9581267795c61b19475b71314bffa46d35",
-    size_bytes = 13664,
     strip_prefix = "async-channel-1.9.0",
     urls = ["https://static.crates.io/crates/async-channel/1.9.0/download"],
     visibility = [],
@@ -910,7 +894,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "async-channel-2.5.0.crate",
     sha256 = "924ed96dd52d1b75e9c1a3e6275715fd320f5f9439fb5a4a11fa51f4221158d2",
-    size_bytes = 18624,
     strip_prefix = "async-channel-2.5.0",
     urls = ["https://static.crates.io/crates/async-channel/2.5.0/download"],
     visibility = [],
@@ -960,7 +943,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "async-executor-1.14.0.crate",
     sha256 = "c96bf972d85afc50bf5ab8fe2d54d1586b4e0b46c97c50a0c9e71e2f7bcd812a",
-    size_bytes = 28804,
     strip_prefix = "async-executor-1.14.0",
     urls = ["https://static.crates.io/crates/async-executor/1.14.0/download"],
     visibility = [],
@@ -1008,7 +990,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "async-global-executor-2.4.1.crate",
     sha256 = "05b1b633a2115cd122d73b955eadd9916c18c8f510ec9cd1686404c60ad1c29c",
-    size_bytes = 11844,
     strip_prefix = "async-global-executor-2.4.1",
     urls = ["https://static.crates.io/crates/async-global-executor/2.4.1/download"],
     visibility = [],
@@ -1061,7 +1042,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "async-io-2.6.0.crate",
     sha256 = "456b8a8feb6f42d237746d4b3e9a178494627745c3c56c6ea55d92ba50d026fc",
-    size_bytes = 51062,
     strip_prefix = "async-io-2.6.0",
     urls = ["https://static.crates.io/crates/async-io/2.6.0/download"],
     visibility = [],
@@ -1171,7 +1151,6 @@ buildscript_run(
 cargo.http_archive(
     name = "async-lock-3.4.2.crate",
     sha256 = "290f7f2596bd5b78a9fec8088ccd89180d7f9f55b94b0576823bbbdc72ee8311",
-    size_bytes = 39826,
     strip_prefix = "async-lock-3.4.2",
     urls = ["https://static.crates.io/crates/async-lock/3.4.2/download"],
     visibility = [],
@@ -1220,7 +1199,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "async-recursion-1.2.0.crate",
     sha256 = "4f8abc12baad266b1c8cec146854c195b5864b4221d4b2ca7296a7ae82d9e451",
-    size_bytes = 18102,
     strip_prefix = "async-recursion-1.2.0",
     urls = ["https://static.crates.io/crates/async-recursion/1.2.0/download"],
     visibility = [],
@@ -1266,7 +1244,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "async-std-1.13.2.crate",
     sha256 = "2c8e079a4ab67ae52b7403632e4618815d6db36d2a010cfe41b02c1b1578f93b",
-    size_bytes = 220177,
     strip_prefix = "async-std-1.13.2",
     urls = ["https://static.crates.io/crates/async-std/1.13.2/download"],
     visibility = [],
@@ -1346,7 +1323,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "async-task-4.7.1.crate",
     sha256 = "8b75356056920673b02621b35afd0f7dda9306d03c79a30f5c56c44cf256e3de",
-    size_bytes = 38077,
     strip_prefix = "async-task-4.7.1",
     urls = ["https://static.crates.io/crates/async-task/4.7.1/download"],
     visibility = [],
@@ -1396,7 +1372,6 @@ alias(
 cargo.http_archive(
     name = "async-trait-0.1.92.crate",
     sha256 = "82f6aeea286b8eb4dd3431a1be1b59d290ace00f5bfd8e2a159bc2a05e2c1667",
-    size_bytes = 32039,
     strip_prefix = "async-trait-0.1.92",
     urls = ["https://static.crates.io/crates/async-trait/0.1.92/download"],
     visibility = [],
@@ -1442,7 +1417,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "atomic-waker-1.1.2.crate",
     sha256 = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0",
-    size_bytes = 12422,
     strip_prefix = "atomic-waker-1.1.2",
     urls = ["https://static.crates.io/crates/atomic-waker/1.1.2/download"],
     visibility = [],
@@ -1482,7 +1456,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "autocfg-1.5.1.crate",
     sha256 = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53",
-    size_bytes = 18911,
     strip_prefix = "autocfg-1.5.1",
     urls = ["https://static.crates.io/crates/autocfg/1.5.1/download"],
     visibility = [],
@@ -1522,7 +1495,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "backtrace-0.3.76.crate",
     sha256 = "bb531853791a215d7c62a30daf0dde835f381ab5de4589cfe7c649d2cbe92bd6",
-    size_bytes = 89458,
     strip_prefix = "backtrace-0.3.76",
     urls = ["https://static.crates.io/crates/backtrace/0.3.76/download"],
     visibility = [],
@@ -1592,7 +1564,6 @@ alias(
 cargo.http_archive(
     name = "base64-0.22.1.crate",
     sha256 = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6",
-    size_bytes = 81597,
     strip_prefix = "base64-0.22.1",
     urls = ["https://static.crates.io/crates/base64/0.22.1/download"],
     visibility = [],
@@ -1637,7 +1608,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "base64-0.23.1.crate",
     sha256 = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5",
-    size_bytes = 93605,
     strip_prefix = "base64-0.23.1",
     urls = ["https://static.crates.io/crates/base64/0.23.1/download"],
     visibility = [],
@@ -1683,7 +1653,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "base64ct-1.8.3.crate",
     sha256 = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06",
-    size_bytes = 32227,
     strip_prefix = "base64ct-1.8.3",
     urls = ["https://static.crates.io/crates/base64ct/1.8.3/download"],
     visibility = [],
@@ -1724,7 +1693,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "bitflags-1.3.2.crate",
     sha256 = "bef38d45163c2f1dde094a7dfd33ccf595c92905c8f8f4fdc18d06fb1037718a",
-    size_bytes = 23021,
     strip_prefix = "bitflags-1.3.2",
     urls = ["https://static.crates.io/crates/bitflags/1.3.2/download"],
     visibility = [],
@@ -1769,7 +1737,6 @@ alias(
 cargo.http_archive(
     name = "bitflags-2.13.2.crate",
     sha256 = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06",
-    size_bytes = 51678,
     strip_prefix = "bitflags-2.13.2",
     urls = ["https://static.crates.io/crates/bitflags/2.13.2/download"],
     visibility = [],
@@ -1815,7 +1782,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "block-buffer-0.10.4.crate",
     sha256 = "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71",
-    size_bytes = 10538,
     strip_prefix = "block-buffer-0.10.4",
     urls = ["https://static.crates.io/crates/block-buffer/0.10.4/download"],
     visibility = [],
@@ -1856,7 +1822,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "block-buffer-0.12.1.crate",
     sha256 = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa",
-    size_bytes = 15902,
     strip_prefix = "block-buffer-0.12.1",
     urls = ["https://static.crates.io/crates/block-buffer/0.12.1/download"],
     visibility = [],
@@ -1897,7 +1862,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "block-padding-0.4.2.crate",
     sha256 = "710f1dd022ef4e93f8a438b4ba958de7f64308434fa6a87104481645cc30068b",
-    size_bytes = 9764,
     strip_prefix = "block-padding-0.4.2",
     urls = ["https://static.crates.io/crates/block-padding/0.4.2/download"],
     visibility = [],
@@ -1938,7 +1902,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "block2-0.5.1.crate",
     sha256 = "2c132eebf10f5cad5289222520a4a058514204aed6d791f1cf4fe8088b82d15f",
-    size_bytes = 24191,
     strip_prefix = "block2-0.5.1",
     urls = ["https://static.crates.io/crates/block2/0.5.1/download"],
     visibility = [],
@@ -1982,7 +1945,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "block2-0.6.2.crate",
     sha256 = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5",
-    size_bytes = 34505,
     strip_prefix = "block2-0.6.2",
     urls = ["https://static.crates.io/crates/block2/0.6.2/download"],
     visibility = [],
@@ -2026,7 +1988,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "blocking-1.7.0.crate",
     sha256 = "a70e4329df6cb94385eed412ec92375c3cdd8a6e502493d1229b6414e4036dfa",
-    size_bytes = 18136,
     strip_prefix = "blocking-1.7.0",
     urls = ["https://static.crates.io/crates/blocking/1.7.0/download"],
     visibility = [],
@@ -2073,7 +2034,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "bumpalo-3.20.3.crate",
     sha256 = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649",
-    size_bytes = 98671,
     strip_prefix = "bumpalo-3.20.3",
     urls = ["https://static.crates.io/crates/bumpalo/3.20.3/download"],
     visibility = [],
@@ -2114,7 +2074,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "bytecount-0.6.9.crate",
     sha256 = "175812e0be2bccb6abe50bb8d566126198344f707e304f45c648fd8f2cc0365e",
-    size_bytes = 18695,
     strip_prefix = "bytecount-0.6.9",
     urls = ["https://static.crates.io/crates/bytecount/0.6.9/download"],
     visibility = [],
@@ -2154,7 +2113,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "bytemuck-1.25.2.crate",
     sha256 = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797",
-    size_bytes = 54075,
     strip_prefix = "bytemuck-1.25.2",
     urls = ["https://static.crates.io/crates/bytemuck/1.25.2/download"],
     visibility = [],
@@ -2201,7 +2159,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "bytemuck_derive-1.12.1.crate",
     sha256 = "6a1f896587b6f2c069c73d2f0913e2d590c3990285cd2f0b6aa02b786b4c679c",
-    size_bytes = 26509,
     strip_prefix = "bytemuck_derive-1.12.1",
     urls = ["https://static.crates.io/crates/bytemuck_derive/1.12.1/download"],
     visibility = [],
@@ -2253,7 +2210,6 @@ alias(
 cargo.http_archive(
     name = "byteorder-1.5.0.crate",
     sha256 = "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b",
-    size_bytes = 23288,
     strip_prefix = "byteorder-1.5.0",
     urls = ["https://static.crates.io/crates/byteorder/1.5.0/download"],
     visibility = [],
@@ -2297,7 +2253,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "byteorder-lite-0.1.0.crate",
     sha256 = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495",
-    size_bytes = 15909,
     strip_prefix = "byteorder-lite-0.1.0",
     urls = ["https://static.crates.io/crates/byteorder-lite/0.1.0/download"],
     visibility = [],
@@ -2341,7 +2296,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "bytes-1.12.1.crate",
     sha256 = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04",
-    size_bytes = 75667,
     strip_prefix = "bytes-1.12.1",
     urls = ["https://static.crates.io/crates/bytes/1.12.1/download"],
     visibility = [],
@@ -2385,7 +2339,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "calloop-0.13.0.crate",
     sha256 = "b99da2f8558ca23c71f4fd15dc57c906239752dd27ff3c00a1d56b685b7cbfec",
-    size_bytes = 69698,
     strip_prefix = "calloop-0.13.0",
     urls = ["https://static.crates.io/crates/calloop/0.13.0/download"],
     visibility = [],
@@ -2431,7 +2384,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "calloop-wayland-source-0.3.0.crate",
     sha256 = "95a66a987056935f7efce4ab5668920b5d0dac4a7c99991a67395f13702ddd20",
-    size_bytes = 11300,
     strip_prefix = "calloop-wayland-source-0.3.0",
     urls = ["https://static.crates.io/crates/calloop-wayland-source/0.3.0/download"],
     visibility = [],
@@ -2475,7 +2427,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "cast-0.3.0.crate",
     sha256 = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5",
-    size_bytes = 11452,
     strip_prefix = "cast-0.3.0",
     urls = ["https://static.crates.io/crates/cast/0.3.0/download"],
     visibility = [],
@@ -2521,7 +2472,6 @@ alias(
 cargo.http_archive(
     name = "cbc-0.2.1.crate",
     sha256 = "ce2dc9ee5f88d11e0beb842c88b33c8a5cf0d1329c4b19494af42b07dbfe8896",
-    size_bytes = 25642,
     strip_prefix = "cbc-0.2.1",
     urls = ["https://static.crates.io/crates/cbc/0.2.1/download"],
     visibility = [],
@@ -2566,7 +2516,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "cc-1.8.0.crate",
     sha256 = "6651c9ed80effdc7db0ff72512157f901af5e3549e341e24b1dd4887d836d838",
-    size_bytes = 128578,
     strip_prefix = "cc-1.8.0",
     urls = ["https://static.crates.io/crates/cc/1.8.0/download"],
     visibility = [],
@@ -2610,7 +2559,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "cfg-if-1.0.5.crate",
     sha256 = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600",
-    size_bytes = 9578,
     strip_prefix = "cfg-if-1.0.5",
     urls = ["https://static.crates.io/crates/cfg-if/1.0.5/download"],
     visibility = [],
@@ -2650,7 +2598,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "cfg_aliases-0.2.2.crate",
     sha256 = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527",
-    size_bytes = 6527,
     strip_prefix = "cfg_aliases-0.2.2",
     urls = ["https://static.crates.io/crates/cfg_aliases/0.2.2/download"],
     visibility = [],
@@ -2690,7 +2637,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "cgl-0.3.2.crate",
     sha256 = "0ced0551234e87afee12411d535648dd89d2e7f34c78b753395567aff3d447ff",
-    size_bytes = 7557,
     strip_prefix = "cgl-0.3.2",
     urls = ["https://static.crates.io/crates/cgl/0.3.2/download"],
     visibility = [],
@@ -2729,7 +2675,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "ciborium-0.2.2.crate",
     sha256 = "42e69ffd6f0917f5c029256a24d0161db17cea3997d185db0d35926308770f0e",
-    size_bytes = 35611,
     strip_prefix = "ciborium-0.2.2",
     urls = ["https://static.crates.io/crates/ciborium/0.2.2/download"],
     visibility = [],
@@ -2778,7 +2723,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "ciborium-io-0.2.2.crate",
     sha256 = "05afea1e0a06c9be33d539b876f1ce3692f4afea2cb41f740e7743225ed1c757",
-    size_bytes = 6697,
     strip_prefix = "ciborium-io-0.2.2",
     urls = ["https://static.crates.io/crates/ciborium-io/0.2.2/download"],
     visibility = [],
@@ -2822,7 +2766,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "ciborium-ll-0.2.2.crate",
     sha256 = "57663b653d948a338bfb3eeba9bb2fd5fcfaecb9e199e87e1eda4d9e8b240fd9",
-    size_bytes = 14695,
     strip_prefix = "ciborium-ll-0.2.2",
     urls = ["https://static.crates.io/crates/ciborium-ll/0.2.2/download"],
     visibility = [],
@@ -2866,7 +2809,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "cipher-0.5.2.crate",
     sha256 = "e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c",
-    size_bytes = 28177,
     strip_prefix = "cipher-0.5.2",
     urls = ["https://static.crates.io/crates/cipher/0.5.2/download"],
     visibility = [],
@@ -2917,7 +2859,6 @@ alias(
 cargo.http_archive(
     name = "clap-4.6.7.crate",
     sha256 = "aa8876b300ab35ba921adea3dfd70157a46249b33f95c9084ae5709785478946",
-    size_bytes = 65831,
     strip_prefix = "clap-4.6.7",
     urls = ["https://static.crates.io/crates/clap/4.6.7/download"],
     visibility = [],
@@ -2971,7 +2912,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "clap_builder-4.6.7.crate",
     sha256 = "ec0797fb7aeb1406c84efac526901f7ec3ead2124f946b494e72879d4b54704d",
-    size_bytes = 171709,
     strip_prefix = "clap_builder-4.6.7",
     urls = ["https://static.crates.io/crates/clap_builder/4.6.7/download"],
     visibility = [],
@@ -3025,7 +2965,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "clap_derive-4.6.7.crate",
     sha256 = "f9c751b79415d4e559e3d1fcf128e09e720eb673a06d26cf6f392d37d75b66e0",
-    size_bytes = 33942,
     strip_prefix = "clap_derive-4.6.7",
     urls = ["https://static.crates.io/crates/clap_derive/4.6.7/download"],
     visibility = [],
@@ -3073,7 +3012,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "clap_lex-1.1.1.crate",
     sha256 = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486",
-    size_bytes = 13572,
     strip_prefix = "clap_lex-1.1.1",
     urls = ["https://static.crates.io/crates/clap_lex/1.1.1/download"],
     visibility = [],
@@ -3113,7 +3051,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "cobs-0.3.0.crate",
     sha256 = "0fa961b519f0b462e3a3b4a34b64d119eeaca1d59af726fe450bbba07a9fc0a1",
-    size_bytes = 15639,
     strip_prefix = "cobs-0.3.0",
     urls = ["https://static.crates.io/crates/cobs/0.3.0/download"],
     visibility = [],
@@ -3154,7 +3091,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "color-0.3.3.crate",
     sha256 = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf",
-    size_bytes = 75273,
     strip_prefix = "color-0.3.3",
     urls = ["https://static.crates.io/crates/color/0.3.3/download"],
     visibility = [],
@@ -3199,7 +3135,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "colorchoice-1.0.5.crate",
     sha256 = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570",
-    size_bytes = 8187,
     strip_prefix = "colorchoice-1.0.5",
     urls = ["https://static.crates.io/crates/colorchoice/1.0.5/download"],
     visibility = [],
@@ -3239,7 +3174,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "concurrent-queue-2.5.0.crate",
     sha256 = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973",
-    size_bytes = 22654,
     strip_prefix = "concurrent-queue-2.5.0",
     urls = ["https://static.crates.io/crates/concurrent-queue/2.5.0/download"],
     visibility = [],
@@ -3284,7 +3218,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "console-0.16.6.crate",
     sha256 = "e96a4956774c13c126a8b5af4daa79384f4d826534c95a02d76afb39e2ab64e3",
-    size_bytes = 38757,
     strip_prefix = "console-0.16.6",
     urls = ["https://static.crates.io/crates/console/0.16.6/download"],
     visibility = [],
@@ -3334,7 +3267,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "const-oid-0.9.6.crate",
     sha256 = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8",
-    size_bytes = 45382,
     strip_prefix = "const-oid-0.9.6",
     urls = ["https://static.crates.io/crates/const-oid/0.9.6/download"],
     visibility = [],
@@ -3374,7 +3306,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "const-oid-0.10.2.crate",
     sha256 = "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c",
-    size_bytes = 61449,
     strip_prefix = "const-oid-0.10.2",
     urls = ["https://static.crates.io/crates/const-oid/0.10.2/download"],
     visibility = [],
@@ -3414,7 +3345,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "constant_time_eq-0.6.2.crate",
     sha256 = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7",
-    size_bytes = 26315,
     strip_prefix = "constant_time_eq-0.6.2",
     urls = ["https://static.crates.io/crates/constant_time_eq/0.6.2/download"],
     visibility = [],
@@ -3524,7 +3454,6 @@ buildscript_run(
 cargo.http_archive(
     name = "core-foundation-0.9.4.crate",
     sha256 = "91e195e091a93c46f7102ec7818a2aa394e1e1771c3ab4825963fa03e45afb8f",
-    size_bytes = 27743,
     strip_prefix = "core-foundation-0.9.4",
     urls = ["https://static.crates.io/crates/core-foundation/0.9.4/download"],
     visibility = [],
@@ -3570,7 +3499,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "core-foundation-sys-0.8.7.crate",
     sha256 = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b",
-    size_bytes = 37712,
     strip_prefix = "core-foundation-sys-0.8.7",
     urls = ["https://static.crates.io/crates/core-foundation-sys/0.8.7/download"],
     visibility = [],
@@ -3609,7 +3537,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "core-graphics-0.23.2.crate",
     sha256 = "c07782be35f9e1140080c6b96f0d44b739e2278479f64e02fdab4e32dfd8b081",
-    size_bytes = 30763,
     strip_prefix = "core-graphics-0.23.2",
     urls = ["https://static.crates.io/crates/core-graphics/0.23.2/download"],
     visibility = [],
@@ -3658,7 +3585,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "core-graphics-types-0.1.3.crate",
     sha256 = "45390e6114f68f718cc7a830514a96f903cccd70d02a8f6d9f643ac4ba45afaf",
-    size_bytes = 7063,
     strip_prefix = "core-graphics-types-0.1.3",
     urls = ["https://static.crates.io/crates/core-graphics-types/0.1.3/download"],
     visibility = [],
@@ -3702,7 +3628,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "cpubits-0.1.1.crate",
     sha256 = "15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae",
-    size_bytes = 10261,
     strip_prefix = "cpubits-0.1.1",
     urls = ["https://static.crates.io/crates/cpubits/0.1.1/download"],
     visibility = [],
@@ -3742,7 +3667,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "cpufeatures-0.2.17.crate",
     sha256 = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280",
-    size_bytes = 13466,
     strip_prefix = "cpufeatures-0.2.17",
     urls = ["https://static.crates.io/crates/cpufeatures/0.2.17/download"],
     visibility = [],
@@ -3784,7 +3708,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "cpufeatures-0.3.1.crate",
     sha256 = "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566",
-    size_bytes = 14272,
     strip_prefix = "cpufeatures-0.3.1",
     urls = ["https://static.crates.io/crates/cpufeatures/0.3.1/download"],
     visibility = [],
@@ -3826,7 +3749,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "crc32fast-1.5.2.crate",
     sha256 = "01a7799fd6b852db0e61728dde9a204c423b44d689dbd432522543614b490e78",
-    size_bytes = 48100,
     strip_prefix = "crc32fast-1.5.2",
     urls = ["https://static.crates.io/crates/crc32fast/1.5.2/download"],
     visibility = [],
@@ -3942,7 +3864,6 @@ alias(
 cargo.http_archive(
     name = "criterion-0.8.2.crate",
     sha256 = "950046b2aa2492f9a536f5f4f9a3de7b9e2476e575e05bd6c333371add4d98f3",
-    size_bytes = 122924,
     strip_prefix = "criterion-0.8.2",
     urls = ["https://static.crates.io/crates/criterion/0.8.2/download"],
     visibility = [],
@@ -4008,7 +3929,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "criterion-plot-0.8.2.crate",
     sha256 = "d8d80a2f4f5b554395e47b5d8305bc3d27813bacb73493eb1001e8f76dae29ea",
-    size_bytes = 24800,
     strip_prefix = "criterion-plot-0.8.2",
     urls = ["https://static.crates.io/crates/criterion-plot/0.8.2/download"],
     visibility = [],
@@ -4052,7 +3972,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "crossbeam-deque-0.8.8.crate",
     sha256 = "622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a",
-    size_bytes = 24634,
     strip_prefix = "crossbeam-deque-0.8.8",
     urls = ["https://static.crates.io/crates/crossbeam-deque/0.8.8/download"],
     visibility = [],
@@ -4165,7 +4084,6 @@ buildscript_run(
 cargo.http_archive(
     name = "crossbeam-epoch-0.9.21.crate",
     sha256 = "dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d",
-    size_bytes = 47936,
     strip_prefix = "crossbeam-epoch-0.9.21",
     urls = ["https://static.crates.io/crates/crossbeam-epoch/0.9.21/download"],
     visibility = [],
@@ -4275,7 +4193,6 @@ buildscript_run(
 cargo.http_archive(
     name = "crossbeam-utils-0.8.23.crate",
     sha256 = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6",
-    size_bytes = 47174,
     strip_prefix = "crossbeam-utils-0.8.23",
     urls = ["https://static.crates.io/crates/crossbeam-utils/0.8.23/download"],
     visibility = [],
@@ -4384,7 +4301,6 @@ buildscript_run(
 cargo.http_archive(
     name = "crypto-common-0.1.7.crate",
     sha256 = "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a",
-    size_bytes = 9619,
     strip_prefix = "crypto-common-0.1.7",
     urls = ["https://static.crates.io/crates/crypto-common/0.1.7/download"],
     visibility = [],
@@ -4429,7 +4345,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "crypto-common-0.2.2.crate",
     sha256 = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453",
-    size_bytes = 15449,
     strip_prefix = "crypto-common-0.2.2",
     urls = ["https://static.crates.io/crates/crypto-common/0.2.2/download"],
     visibility = [],
@@ -4470,7 +4385,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "cursor-icon-1.2.0.crate",
     sha256 = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f",
-    size_bytes = 14267,
     strip_prefix = "cursor-icon-1.2.0",
     urls = ["https://static.crates.io/crates/cursor-icon/1.2.0/download"],
     visibility = [],
@@ -4515,7 +4429,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "der-0.7.10.crate",
     sha256 = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb",
-    size_bytes = 90111,
     strip_prefix = "der-0.7.10",
     urls = ["https://static.crates.io/crates/der/0.7.10/download"],
     visibility = [],
@@ -4573,7 +4486,6 @@ alias(
 cargo.http_archive(
     name = "dhat-0.3.3.crate",
     sha256 = "98cd11d84628e233de0ce467de10b8633f4ddaecafadefc86e13b84b8739b827",
-    size_bytes = 32008,
     strip_prefix = "dhat-0.3.3",
     urls = ["https://static.crates.io/crates/dhat/0.3.3/download"],
     visibility = [],
@@ -4623,7 +4535,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "digest-0.10.7.crate",
     sha256 = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292",
-    size_bytes = 19557,
     strip_prefix = "digest-0.10.7",
     urls = ["https://static.crates.io/crates/digest/0.10.7/download"],
     visibility = [],
@@ -4677,7 +4588,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "digest-0.11.3.crate",
     sha256 = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2",
-    size_bytes = 28955,
     strip_prefix = "digest-0.11.3",
     urls = ["https://static.crates.io/crates/digest/0.11.3/download"],
     visibility = [],
@@ -4736,7 +4646,6 @@ alias(
 cargo.http_archive(
     name = "diplomat-0.15.0.crate",
     sha256 = "7935649d00000f5c5d735448ad3dc07b9738160727017914cf42138b8e8e6611",
-    size_bytes = 22930,
     strip_prefix = "diplomat-0.15.0",
     urls = ["https://static.crates.io/crates/diplomat/0.15.0/download"],
     visibility = [],
@@ -4789,7 +4698,6 @@ alias(
 cargo.http_archive(
     name = "diplomat-runtime-0.15.2.crate",
     sha256 = "25b2f28ba90d2ffa95a531ea479769d4a6b2f5f187cd76ab5fd3bdcd64b3603e",
-    size_bytes = 18671,
     strip_prefix = "diplomat-runtime-0.15.2",
     urls = ["https://static.crates.io/crates/diplomat-runtime/0.15.2/download"],
     visibility = [],
@@ -4829,7 +4737,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "diplomat_core-0.15.0.crate",
     sha256 = "9cf41b94101a4bce993febaf0098092b0bb31deaf0ecaf6e0a2562465f61b383",
-    size_bytes = 129809,
     strip_prefix = "diplomat_core-0.15.0",
     urls = ["https://static.crates.io/crates/diplomat_core/0.15.0/download"],
     visibility = [],
@@ -4877,7 +4784,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "dispatch-0.2.0.crate",
     sha256 = "bd0c93bb4b0c6d9b77f4435b0ae98c24d17f1c45b2ff844c6151a07256ca923b",
-    size_bytes = 10229,
     strip_prefix = "dispatch-0.2.0",
     urls = ["https://static.crates.io/crates/dispatch/0.2.0/download"],
     visibility = [],
@@ -4915,7 +4821,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "dispatch2-0.3.1.crate",
     sha256 = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38",
-    size_bytes = 55299,
     strip_prefix = "dispatch2-0.3.1",
     urls = ["https://static.crates.io/crates/dispatch2/0.3.1/download"],
     visibility = [],
@@ -4967,7 +4872,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "dlib-0.5.3.crate",
     sha256 = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a",
-    size_bytes = 7120,
     strip_prefix = "dlib-0.5.3",
     urls = ["https://static.crates.io/crates/dlib/0.5.3/download"],
     visibility = [],
@@ -5006,7 +4910,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "document-features-0.2.12.crate",
     sha256 = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61",
-    size_bytes = 14739,
     strip_prefix = "document-features-0.2.12",
     urls = ["https://static.crates.io/crates/document-features/0.2.12/download"],
     visibility = [],
@@ -5049,7 +4952,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "downcast-rs-1.2.1.crate",
     sha256 = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2",
-    size_bytes = 11821,
     strip_prefix = "downcast-rs-1.2.1",
     urls = ["https://static.crates.io/crates/downcast-rs/1.2.1/download"],
     visibility = [],
@@ -5091,7 +4993,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "dpi-0.1.2.crate",
     sha256 = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76",
-    size_bytes = 14812,
     strip_prefix = "dpi-0.1.2",
     urls = ["https://static.crates.io/crates/dpi/0.1.2/download"],
     visibility = [],
@@ -5135,7 +5036,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "duplicate-2.0.1.crate",
     sha256 = "8e92f10a49176cbffacaedabfaa11d51db1ea0f80a83c26e1873b43cd1742c24",
-    size_bytes = 48658,
     strip_prefix = "duplicate-2.0.1",
     urls = ["https://static.crates.io/crates/duplicate/2.0.1/download"],
     visibility = [],
@@ -5186,7 +5086,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "ecolor-0.37.0.crate",
     sha256 = "31bcbef0d4263a63eb32c4834e5d711613035ce1333468e107d928923e21e6e2",
-    size_bytes = 16234,
     strip_prefix = "ecolor-0.37.0",
     urls = ["https://static.crates.io/crates/ecolor/0.37.0/download"],
     visibility = [],
@@ -5241,7 +5140,6 @@ alias(
 cargo.http_archive(
     name = "eframe-0.37.0.crate",
     sha256 = "9c5642501a65ca657d05f00c643a5c14ff2346cb3818032bfe23d58e1f8e5f84",
-    size_bytes = 152925,
     strip_prefix = "eframe-0.37.0",
     urls = ["https://static.crates.io/crates/eframe/0.37.0/download"],
     visibility = [],
@@ -5324,7 +5222,6 @@ alias(
 cargo.http_archive(
     name = "egui-0.37.0.crate",
     sha256 = "bec9144f49b7a28b5f395d3147e325b4fe3e77ba686eac11d1bdf0a7da3f375f",
-    size_bytes = 508733,
     strip_prefix = "egui-0.37.0",
     urls = ["https://static.crates.io/crates/egui/0.37.0/download"],
     visibility = [],
@@ -5393,7 +5290,6 @@ alias(
 cargo.http_archive(
     name = "egui-notify-0.24.0.crate",
     sha256 = "f022e19ac3be5e1798892426d9aa2ab55fe5acf346c476589601a0df46bf89dc",
-    size_bytes = 112084,
     strip_prefix = "egui-notify-0.24.0",
     urls = ["https://static.crates.io/crates/egui-notify/0.24.0/download"],
     visibility = [],
@@ -5440,7 +5336,6 @@ alias(
 cargo.http_archive(
     name = "egui-palette-0.7.0.crate",
     sha256 = "13e2ccc6adf40204a3df56399390a8510b0787a6c6ed2efa18c9793137649b1c",
-    size_bytes = 23297,
     strip_prefix = "egui-palette-0.7.0",
     urls = ["https://static.crates.io/crates/egui-palette/0.7.0/download"],
     visibility = [],
@@ -5490,7 +5385,6 @@ alias(
 cargo.http_archive(
     name = "egui-pop-phosphor-0.15.0.crate",
     sha256 = "508f4928508368b3b78ccd06ada328c79b50484a2071c6478f223b9d05cbc327",
-    size_bytes = 1078619,
     strip_prefix = "egui-pop-phosphor-0.15.0",
     urls = ["https://static.crates.io/crates/egui-pop-phosphor/0.15.0/download"],
     visibility = [],
@@ -5535,7 +5429,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "egui-winit-0.37.0.crate",
     sha256 = "e4e449f4c4a2a60c7ccb4ba7fa4078417bfe1f9ddc03b5e05ce75748e33a70de",
-    size_bytes = 60852,
     strip_prefix = "egui-winit-0.37.0",
     urls = ["https://static.crates.io/crates/egui-winit/0.37.0/download"],
     visibility = [],
@@ -5605,7 +5498,6 @@ alias(
 cargo.http_archive(
     name = "egui_dock-0.22.0.crate",
     sha256 = "96c26ec38a0fa7191158a6917ccccb1d1d53a39f3b916500f8df4a8c7b75d7dd",
-    size_bytes = 89971,
     strip_prefix = "egui_dock-0.22.0",
     urls = ["https://static.crates.io/crates/egui_dock/0.22.0/download"],
     visibility = [],
@@ -5662,7 +5554,6 @@ alias(
 cargo.http_archive(
     name = "egui_extras-0.37.0.crate",
     sha256 = "def286cf47194f3fe45b8e37c503ada7a20a64b59a903b4bc704baec943b1827",
-    size_bytes = 67759,
     strip_prefix = "egui_extras-0.37.0",
     urls = ["https://static.crates.io/crates/egui_extras/0.37.0/download"],
     visibility = [],
@@ -5712,7 +5603,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "egui_glow-0.37.0.crate",
     sha256 = "9275ca5cc35a6b7c94e0e8cedf22542f66cb0cf45ed8ab2657c78ff49fec7268",
-    size_bytes = 38109,
     strip_prefix = "egui_glow-0.37.0",
     urls = ["https://static.crates.io/crates/egui_glow/0.37.0/download"],
     visibility = [],
@@ -5763,7 +5653,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "egui_minimap-0.5.0.crate",
     sha256 = "4812814a97aa5163238f6bfd2882364b6c802f4e728fa8d7cdec3eb6fd7d43cc",
-    size_bytes = 11409,
     strip_prefix = "egui_minimap-0.5.0",
     urls = ["https://static.crates.io/crates/egui_minimap/0.5.0/download"],
     visibility = [],
@@ -5804,7 +5693,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "either-1.19.0.crate",
     sha256 = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be",
-    size_bytes = 22501,
     strip_prefix = "either-1.19.0",
     urls = ["https://static.crates.io/crates/either/1.19.0/download"],
     visibility = [],
@@ -5848,7 +5736,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "emath-0.37.0.crate",
     sha256 = "e73ce90f54750be8672c02be0743fe47530e6f251e066f0ee2869b59eb297af5",
-    size_bytes = 34285,
     strip_prefix = "emath-0.37.0",
     urls = ["https://static.crates.io/crates/emath/0.37.0/download"],
     visibility = [],
@@ -5896,7 +5783,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "encode_unicode-1.0.0.crate",
     sha256 = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0",
-    size_bytes = 56986,
     strip_prefix = "encode_unicode-1.0.0",
     urls = ["https://static.crates.io/crates/encode_unicode/1.0.0/download"],
     visibility = [],
@@ -5938,7 +5824,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "enum-map-3.1.0.crate",
     sha256 = "d4532960034c15ba2f55e9eee631040ecc473c32e6c4b200828c759840f13a06",
-    size_bytes = 24731,
     strip_prefix = "enum-map-3.1.0",
     urls = ["https://static.crates.io/crates/enum-map/3.1.0/download"],
     visibility = [],
@@ -5983,7 +5868,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "enum-map-derive-1.0.1.crate",
     sha256 = "7127272f64b3e098f7d81f350d672081b879bff896d219c42370dc858b1af9ff",
-    size_bytes = 11351,
     strip_prefix = "enum-map-derive-1.0.1",
     urls = ["https://static.crates.io/crates/enum-map-derive/1.0.1/download"],
     visibility = [],
@@ -6029,7 +5913,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "enumn-0.1.14.crate",
     sha256 = "2f9ed6b3789237c8a0c1c505af1c7eb2c560df6186f01b098c3a1064ea532f38",
-    size_bytes = 8449,
     strip_prefix = "enumn-0.1.14",
     urls = ["https://static.crates.io/crates/enumn/0.1.14/download"],
     visibility = [],
@@ -6075,7 +5958,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "epaint-0.37.0.crate",
     sha256 = "97bac86ae3dde93fc3951e790951caea739ff39a6c89d909cdaf1d9278dbb1bd",
-    size_bytes = 155411,
     strip_prefix = "epaint-0.37.0",
     urls = ["https://static.crates.io/crates/epaint/0.37.0/download"],
     visibility = [],
@@ -6142,7 +6024,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "epaint_default_fonts-0.37.0.crate",
     sha256 = "cfc1cc505827f4c23eedc297975a0fd038268d41293f389dd8ff3b574aefab19",
-    size_bytes = 793050,
     strip_prefix = "epaint_default_fonts-0.37.0",
     urls = ["https://static.crates.io/crates/epaint_default_fonts/0.37.0/download"],
     visibility = [],
@@ -6183,7 +6064,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "equivalent-1.0.3.crate",
     sha256 = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826",
-    size_bytes = 7495,
     strip_prefix = "equivalent-1.0.3",
     urls = ["https://static.crates.io/crates/equivalent/1.0.3/download"],
     visibility = [],
@@ -6223,7 +6103,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "errno-0.3.14.crate",
     sha256 = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb",
-    size_bytes = 12002,
     strip_prefix = "errno-0.3.14",
     urls = ["https://static.crates.io/crates/errno/0.3.14/download"],
     visibility = [],
@@ -6267,7 +6146,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "euclid-0.22.14.crate",
     sha256 = "f1a05365e3b1c6d1650318537c7460c6923f1abdd272ad6842baa2b509957a06",
-    size_bytes = 88222,
     strip_prefix = "euclid-0.22.14",
     urls = ["https://static.crates.io/crates/euclid/0.22.14/download"],
     visibility = [],
@@ -6309,7 +6187,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "event-listener-2.5.3.crate",
     sha256 = "0206175f82b8d6bf6652ff7d71a1e27fd2e4efde587fd368662814d6ec1d9ce0",
-    size_bytes = 15392,
     strip_prefix = "event-listener-2.5.3",
     urls = ["https://static.crates.io/crates/event-listener/2.5.3/download"],
     visibility = [],
@@ -6349,7 +6226,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "event-listener-5.4.2.crate",
     sha256 = "5a23add41df1562121a9393cb065eab5146a1242410f23a644851e90cfd669d2",
-    size_bytes = 35131,
     strip_prefix = "event-listener-5.4.2",
     urls = ["https://static.crates.io/crates/event-listener/5.4.2/download"],
     visibility = [],
@@ -6397,7 +6273,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "event-listener-strategy-0.5.4.crate",
     sha256 = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93",
-    size_bytes = 16179,
     strip_prefix = "event-listener-strategy-0.5.4",
     urls = ["https://static.crates.io/crates/event-listener-strategy/0.5.4/download"],
     visibility = [],
@@ -6442,7 +6317,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "fastrand-2.5.0.crate",
     sha256 = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223",
-    size_bytes = 20782,
     strip_prefix = "fastrand-2.5.0",
     urls = ["https://static.crates.io/crates/fastrand/2.5.0/download"],
     visibility = [],
@@ -6487,7 +6361,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "fdeflate-0.3.7.crate",
     sha256 = "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c",
-    size_bytes = 27188,
     strip_prefix = "fdeflate-0.3.7",
     urls = ["https://static.crates.io/crates/fdeflate/0.3.7/download"],
     visibility = [],
@@ -6528,7 +6401,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "fearless_simd-0.4.1.crate",
     sha256 = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693",
-    size_bytes = 224254,
     strip_prefix = "fearless_simd-0.4.1",
     urls = ["https://static.crates.io/crates/fearless_simd/0.4.1/download"],
     visibility = [],
@@ -6569,7 +6441,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "filetime-0.2.29.crate",
     sha256 = "5c287a33c7f0a620c38e641e7f60827713987b3c0f26e8ddc9462cc69cf75759",
-    size_bytes = 16977,
     strip_prefix = "filetime-0.2.29",
     urls = ["https://static.crates.io/crates/filetime/0.2.29/download"],
     visibility = [],
@@ -6614,7 +6485,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "find-msvc-tools-0.1.14.crate",
     sha256 = "aedcfb3409746eddb02b9e19ebda1c3394f759a152e48ee875a0844d1b955484",
-    size_bytes = 31390,
     strip_prefix = "find-msvc-tools-0.1.14",
     urls = ["https://static.crates.io/crates/find-msvc-tools/0.1.14/download"],
     visibility = [],
@@ -6654,7 +6524,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "flate2-1.1.10.crate",
     sha256 = "6e634e2e0ebac1ee034020da1ca582e17ffe4e0f5e985823721e168928136dcb",
-    size_bytes = 80244,
     strip_prefix = "flate2-1.1.10",
     urls = ["https://static.crates.io/crates/flate2/1.1.10/download"],
     visibility = [],
@@ -6708,7 +6577,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "fnv-1.0.7.crate",
     sha256 = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1",
-    size_bytes = 11266,
     strip_prefix = "fnv-1.0.7",
     urls = ["https://static.crates.io/crates/fnv/1.0.7/download"],
     visibility = [],
@@ -6752,7 +6620,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "foldhash-0.2.0.crate",
     sha256 = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb",
-    size_bytes = 23329,
     strip_prefix = "foldhash-0.2.0",
     urls = ["https://static.crates.io/crates/foldhash/0.2.0/download"],
     visibility = [],
@@ -6793,7 +6660,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "font-types-0.12.7.crate",
     sha256 = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d",
-    size_bytes = 33312,
     strip_prefix = "font-types-0.12.7",
     urls = ["https://static.crates.io/crates/font-types/0.12.7/download"],
     visibility = [],
@@ -6842,7 +6708,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "foreign-types-0.5.0.crate",
     sha256 = "d737d9aa519fb7b749cbc3b962edcf310a8dd1f4b67c91c4f83975dbdd17d965",
-    size_bytes = 7824,
     strip_prefix = "foreign-types-0.5.0",
     urls = ["https://static.crates.io/crates/foreign-types/0.5.0/download"],
     visibility = [],
@@ -6888,7 +6753,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "foreign-types-macros-0.2.4.crate",
     sha256 = "ea5190182e6915eb873ddbc16e23b711b6eb1f9c00a0d0a3a91b5f6228475225",
-    size_bytes = 8161,
     strip_prefix = "foreign-types-macros-0.2.4",
     urls = ["https://static.crates.io/crates/foreign-types-macros/0.2.4/download"],
     visibility = [],
@@ -6933,7 +6797,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "foreign-types-shared-0.3.1.crate",
     sha256 = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b",
-    size_bytes = 6006,
     strip_prefix = "foreign-types-shared-0.3.1",
     urls = ["https://static.crates.io/crates/foreign-types-shared/0.3.1/download"],
     visibility = [],
@@ -6977,7 +6840,6 @@ alias(
 cargo.http_archive(
     name = "fskit-0.2.0.crate",
     sha256 = "50473d85c892ab8cc04021d0b929f2c7ad1648c1af08cd2918b057c0f803166e",
-    size_bytes = 14420,
     strip_prefix = "fskit-0.2.0",
     urls = ["https://static.crates.io/crates/fskit/0.2.0/download"],
     visibility = [],
@@ -7035,7 +6897,6 @@ alias(
 cargo.http_archive(
     name = "futures-0.3.34.crate",
     sha256 = "9a31d2a3fbaaeb2af2368bbdd904aa8e812d3c04a1ee10d3171f52d556e5d0a3",
-    size_bytes = 61966,
     strip_prefix = "futures-0.3.34",
     urls = ["https://static.crates.io/crates/futures/0.3.34/download"],
     visibility = [],
@@ -7092,7 +6953,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "futures-channel-0.3.34.crate",
     sha256 = "b1f9e3d69d39e4862ffed03ed071a76f9a13ba1d9109d355b0f0aa6b15e393c4",
-    size_bytes = 33165,
     strip_prefix = "futures-channel-0.3.34",
     urls = ["https://static.crates.io/crates/futures-channel/0.3.34/download"],
     visibility = [],
@@ -7142,7 +7002,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "futures-core-0.3.34.crate",
     sha256 = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e",
-    size_bytes = 14692,
     strip_prefix = "futures-core-0.3.34",
     urls = ["https://static.crates.io/crates/futures-core/0.3.34/download"],
     visibility = [],
@@ -7187,7 +7046,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "futures-executor-0.3.34.crate",
     sha256 = "031b47cf1a3c6cc8bc2fc76cd437f521619387907d469316e7c0bc278f1f5432",
-    size_bytes = 18560,
     strip_prefix = "futures-executor-0.3.34",
     urls = ["https://static.crates.io/crates/futures-executor/0.3.34/download"],
     visibility = [],
@@ -7233,7 +7091,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "futures-io-0.3.34.crate",
     sha256 = "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed",
-    size_bytes = 9189,
     strip_prefix = "futures-io-0.3.34",
     urls = ["https://static.crates.io/crates/futures-io/0.3.34/download"],
     visibility = [],
@@ -7277,7 +7134,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "futures-lite-2.6.1.crate",
     sha256 = "f78e10609fe0e0b3f4157ffab1876319b5b0db102a2c60dc4626306dc46b44ad",
-    size_bytes = 46095,
     strip_prefix = "futures-lite-2.6.1",
     urls = ["https://static.crates.io/crates/futures-lite/2.6.1/download"],
     visibility = [],
@@ -7333,7 +7189,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "futures-macro-0.3.34.crate",
     sha256 = "9fb9654ba8355388abeb8dcb4fc62f511300867002afc858860463bdd9fe0c44",
-    size_bytes = 11926,
     strip_prefix = "futures-macro-0.3.34",
     urls = ["https://static.crates.io/crates/futures-macro/0.3.34/download"],
     visibility = [],
@@ -7379,7 +7234,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "futures-sink-0.3.34.crate",
     sha256 = "1944426bf7d03f1d14f708785e4b33efd750b36d48a157b836b3efc15ede8e1d",
-    size_bytes = 8107,
     strip_prefix = "futures-sink-0.3.34",
     urls = ["https://static.crates.io/crates/futures-sink/0.3.34/download"],
     visibility = [],
@@ -7424,7 +7278,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "futures-task-0.3.34.crate",
     sha256 = "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd",
-    size_bytes = 11376,
     strip_prefix = "futures-task-0.3.34",
     urls = ["https://static.crates.io/crates/futures-task/0.3.34/download"],
     visibility = [],
@@ -7468,7 +7321,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "futures-util-0.3.34.crate",
     sha256 = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc",
-    size_bytes = 169782,
     strip_prefix = "futures-util-0.3.34",
     urls = ["https://static.crates.io/crates/futures-util/0.3.34/download"],
     visibility = [],
@@ -7534,7 +7386,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "generic-array-0.14.7.crate",
     sha256 = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a",
-    size_bytes = 15950,
     strip_prefix = "generic-array-0.14.7",
     urls = ["https://static.crates.io/crates/generic-array/0.14.7/download"],
     visibility = [],
@@ -7636,7 +7487,6 @@ buildscript_run(
 cargo.http_archive(
     name = "gethostname-1.1.0.crate",
     sha256 = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8",
-    size_bytes = 9865,
     strip_prefix = "gethostname-1.1.0",
     urls = ["https://static.crates.io/crates/gethostname/1.1.0/download"],
     visibility = [],
@@ -7675,7 +7525,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "getrandom-0.2.17.crate",
     sha256 = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0",
-    size_bytes = 40780,
     strip_prefix = "getrandom-0.2.17",
     urls = ["https://static.crates.io/crates/getrandom/0.2.17/download"],
     visibility = [],
@@ -7721,7 +7570,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "getrandom-0.3.4.crate",
     sha256 = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd",
-    size_bytes = 50932,
     strip_prefix = "getrandom-0.3.4",
     urls = ["https://static.crates.io/crates/getrandom/0.3.4/download"],
     visibility = [],
@@ -7816,7 +7664,6 @@ buildscript_run(
 cargo.http_archive(
     name = "getrandom-0.4.3.crate",
     sha256 = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099",
-    size_bytes = 52437,
     strip_prefix = "getrandom-0.4.3",
     urls = ["https://static.crates.io/crates/getrandom/0.4.3/download"],
     visibility = [],
@@ -7918,7 +7765,6 @@ buildscript_run(
 cargo.http_archive(
     name = "gimli-0.32.3.crate",
     sha256 = "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7",
-    size_bytes = 289789,
     strip_prefix = "gimli-0.32.3",
     urls = ["https://static.crates.io/crates/gimli/0.32.3/download"],
     visibility = [],
@@ -7961,7 +7807,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "gl_generator-0.14.0.crate",
     sha256 = "1a95dfc23a2b4a9a2f5ab41d194f8bfda3cabec42af4e39f08c339eb2a0c124d",
-    size_bytes = 22330,
     strip_prefix = "gl_generator-0.14.0",
     urls = ["https://static.crates.io/crates/gl_generator/0.14.0/download"],
     visibility = [],
@@ -8005,7 +7850,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "glow-0.17.0.crate",
     sha256 = "29038e1c483364cc6bb3cf78feee1816002e127c331a1eec55a4d202b9e1adb5",
-    size_bytes = 165357,
     strip_prefix = "glow-0.17.0",
     urls = ["https://static.crates.io/crates/glow/0.17.0/download"],
     visibility = [],
@@ -8045,7 +7889,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "glutin-0.32.3.crate",
     sha256 = "12124de845cacfebedff80e877bb37b5b75c34c5a4c89e47e1cdd67fb6041325",
-    size_bytes = 73773,
     strip_prefix = "glutin-0.32.3",
     urls = ["https://static.crates.io/crates/glutin/0.32.3/download"],
     visibility = [],
@@ -8213,7 +8056,6 @@ buildscript_run(
 cargo.http_archive(
     name = "glutin-winit-0.5.0.crate",
     sha256 = "85edca7075f8fc728f28cb8fbb111a96c3b89e930574369e3e9c27eb75d3788f",
-    size_bytes = 6076,
     strip_prefix = "glutin-winit-0.5.0",
     urls = ["https://static.crates.io/crates/glutin-winit/0.5.0/download"],
     visibility = [],
@@ -8337,7 +8179,6 @@ buildscript_run(
 cargo.http_archive(
     name = "glutin_egl_sys-0.7.1.crate",
     sha256 = "4c4680ba6195f424febdc3ba46e7a42a0e58743f2edb115297b86d7f8ecc02d2",
-    size_bytes = 7530,
     strip_prefix = "glutin_egl_sys-0.7.1",
     urls = ["https://static.crates.io/crates/glutin_egl_sys/0.7.1/download"],
     visibility = [],
@@ -8434,7 +8275,6 @@ buildscript_run(
 cargo.http_archive(
     name = "glutin_glx_sys-0.6.1.crate",
     sha256 = "8a7bb2938045a88b612499fbcba375a77198e01306f52272e692f8c1f3751185",
-    size_bytes = 5946,
     strip_prefix = "glutin_glx_sys-0.6.1",
     urls = ["https://static.crates.io/crates/glutin_glx_sys/0.6.1/download"],
     visibility = [],
@@ -8527,7 +8367,6 @@ buildscript_run(
 cargo.http_archive(
     name = "glutin_wgl_sys-0.6.1.crate",
     sha256 = "2c4ee00b289aba7a9e5306d57c2d05499b2e5dc427f84ac708bd2c090212cf3e",
-    size_bytes = 5567,
     strip_prefix = "glutin_wgl_sys-0.6.1",
     urls = ["https://static.crates.io/crates/glutin_wgl_sys/0.6.1/download"],
     visibility = [],
@@ -8619,7 +8458,6 @@ buildscript_run(
 cargo.http_archive(
     name = "guillotiere-0.7.0.crate",
     sha256 = "6b17e70c989c36bad147b27a58d148c0741c51448aa5653436547323e524d0ab",
-    size_bytes = 19983,
     strip_prefix = "guillotiere-0.7.0",
     urls = ["https://static.crates.io/crates/guillotiere/0.7.0/download"],
     visibility = [],
@@ -8660,7 +8498,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "half-2.7.1.crate",
     sha256 = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b",
-    size_bytes = 61040,
     strip_prefix = "half-2.7.1",
     urls = ["https://static.crates.io/crates/half/2.7.1/download"],
     visibility = [],
@@ -8704,7 +8541,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "harfrust-0.12.0.crate",
     sha256 = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9",
-    size_bytes = 291579,
     strip_prefix = "harfrust-0.12.0",
     urls = ["https://static.crates.io/crates/harfrust/0.12.0/download"],
     visibility = [],
@@ -8754,7 +8590,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "hashbrown-0.16.1.crate",
     sha256 = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100",
-    size_bytes = 147785,
     strip_prefix = "hashbrown-0.16.1",
     urls = ["https://static.crates.io/crates/hashbrown/0.16.1/download"],
     visibility = [],
@@ -8794,7 +8629,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "hashbrown-0.17.1.crate",
     sha256 = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a",
-    size_bytes = 155512,
     strip_prefix = "hashbrown-0.17.1",
     urls = ["https://static.crates.io/crates/hashbrown/0.17.1/download"],
     visibility = [],
@@ -8839,7 +8673,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "heck-0.5.0.crate",
     sha256 = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea",
-    size_bytes = 11517,
     strip_prefix = "heck-0.5.0",
     urls = ["https://static.crates.io/crates/heck/0.5.0/download"],
     visibility = [],
@@ -8885,7 +8718,6 @@ alias(
 cargo.http_archive(
     name = "hex-0.4.3.crate",
     sha256 = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70",
-    size_bytes = 13299,
     strip_prefix = "hex-0.4.3",
     urls = ["https://static.crates.io/crates/hex/0.4.3/download"],
     visibility = [],
@@ -8936,7 +8768,6 @@ alias(
 cargo.http_archive(
     name = "humansize-2.1.3.crate",
     sha256 = "6cb51c9a029ddc91b07a787f1d86b53ccfa49b0e86688c946ebe8d3555685dd7",
-    size_bytes = 11953,
     strip_prefix = "humansize-2.1.3",
     urls = ["https://static.crates.io/crates/humansize/2.1.3/download"],
     visibility = [],
@@ -8983,7 +8814,6 @@ alias(
 cargo.http_archive(
     name = "hxy-core-0.5.0.crate",
     sha256 = "8c20d2b8d1935ec9ea5aba6d76783d87900248b3985c4ca7524ecd303256afd7",
-    size_bytes = 27611,
     strip_prefix = "hxy-core-0.5.0",
     urls = ["https://static.crates.io/crates/hxy-core/0.5.0/download"],
     visibility = [],
@@ -9035,7 +8865,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "hxy-editor-0.5.0.crate",
     sha256 = "804100f49a8ab1ff9ca72182e249fa1aeb4c79c1eee94ad0240d91f4a20865b6",
-    size_bytes = 37777,
     strip_prefix = "hxy-editor-0.5.0",
     urls = ["https://static.crates.io/crates/hxy-editor/0.5.0/download"],
     visibility = [],
@@ -9082,7 +8911,6 @@ alias(
 cargo.http_archive(
     name = "hxy-view-0.5.1.crate",
     sha256 = "306ccba93e139516f5735081df36f6f71f6ada623ce92f63bb77798920168b93",
-    size_bytes = 43100,
     strip_prefix = "hxy-view-0.5.1",
     urls = ["https://static.crates.io/crates/hxy-view/0.5.1/download"],
     visibility = [],
@@ -9128,7 +8956,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "hybrid-array-0.4.15.crate",
     sha256 = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17",
-    size_bytes = 36801,
     strip_prefix = "hybrid-array-0.4.15",
     urls = ["https://static.crates.io/crates/hybrid-array/0.4.15/download"],
     visibility = [],
@@ -9175,7 +9002,6 @@ alias(
 cargo.http_archive(
     name = "image-0.25.10.crate",
     sha256 = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104",
-    size_bytes = 303647,
     strip_prefix = "image-0.25.10",
     urls = ["https://static.crates.io/crates/image/0.25.10/download"],
     visibility = [],
@@ -9228,7 +9054,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "indexmap-2.14.2.crate",
     sha256 = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855",
-    size_bytes = 103014,
     strip_prefix = "indexmap-2.14.2",
     urls = ["https://static.crates.io/crates/indexmap/2.14.2/download"],
     visibility = [],
@@ -9276,7 +9101,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "inout-0.2.3.crate",
     sha256 = "d8c0d789294fb457b791f7797a04478704788f30b407e5d0b01deaa846572d9f",
-    size_bytes = 13358,
     strip_prefix = "inout-0.2.3",
     urls = ["https://static.crates.io/crates/inout/0.2.3/download"],
     visibility = [],
@@ -9327,7 +9151,6 @@ alias(
 cargo.http_archive(
     name = "insta-1.49.0.crate",
     sha256 = "b67d3d2e287e4b86c10b3f3b641033d1f89b74bdb39d05f34952e2b9a6fe21cd",
-    size_bytes = 120986,
     strip_prefix = "insta-1.49.0",
     urls = ["https://static.crates.io/crates/insta/1.49.0/download"],
     visibility = [],
@@ -9384,7 +9207,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "is_terminal_polyfill-1.70.2.crate",
     sha256 = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695",
-    size_bytes = 7548,
     strip_prefix = "is_terminal_polyfill-1.70.2",
     urls = ["https://static.crates.io/crates/is_terminal_polyfill/1.70.2/download"],
     visibility = [],
@@ -9425,7 +9247,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "itertools-0.13.0.crate",
     sha256 = "413ee7dfc52ee1a4949ceeb7dbc8a33f2d6c088194d9f922fb8318faf1f01186",
-    size_bytes = 146261,
     strip_prefix = "itertools-0.13.0",
     urls = ["https://static.crates.io/crates/itertools/0.13.0/download"],
     visibility = [],
@@ -9471,7 +9292,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "itertools-0.15.0.crate",
     sha256 = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc",
-    size_bytes = 164131,
     strip_prefix = "itertools-0.15.0",
     urls = ["https://static.crates.io/crates/itertools/0.15.0/download"],
     visibility = [],
@@ -9517,7 +9337,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "itoa-1.0.18.crate",
     sha256 = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682",
-    size_bytes = 15935,
     strip_prefix = "itoa-1.0.18",
     urls = ["https://static.crates.io/crates/itoa/1.0.18/download"],
     visibility = [],
@@ -9563,7 +9382,6 @@ alias(
 cargo.http_archive(
     name = "jiff-0.2.38.crate",
     sha256 = "b2b005715dcbeb0089a3c0dab99f2ff1cc3b2525323552703d648585d342a383",
-    size_bytes = 678074,
     strip_prefix = "jiff-0.2.38",
     urls = ["https://static.crates.io/crates/jiff/0.2.38/download"],
     visibility = [],
@@ -9624,7 +9442,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "jiff-core-0.1.1.crate",
     sha256 = "5e52fe76043ccecc9005d2305ebaadf7d7fc0cc89ca6baa10a94d6bc68c7128c",
-    size_bytes = 129192,
     strip_prefix = "jiff-core-0.1.1",
     urls = ["https://static.crates.io/crates/jiff-core/0.1.1/download"],
     visibility = [],
@@ -9669,7 +9486,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "jiff-tzdb-0.1.8.crate",
     sha256 = "142bd39932ad231f10513df9ab62661fead8719872150b7ad02a2df79f4e141e",
-    size_bytes = 62066,
     strip_prefix = "jiff-tzdb-0.1.8",
     urls = ["https://static.crates.io/crates/jiff-tzdb/0.1.8/download"],
     visibility = [],
@@ -9707,7 +9523,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "jiff-tzdb-platform-0.1.3.crate",
     sha256 = "875a5a69ac2bab1a891711cf5eccbec1ce0341ea805560dcd90b7a2e925132e8",
-    size_bytes = 3179,
     strip_prefix = "jiff-tzdb-platform-0.1.3",
     urls = ["https://static.crates.io/crates/jiff-tzdb-platform/0.1.3/download"],
     visibility = [],
@@ -9746,7 +9561,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "khronos_api-3.1.0.crate",
     sha256 = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc",
-    size_bytes = 599718,
     strip_prefix = "khronos_api-3.1.0",
     urls = ["https://static.crates.io/crates/khronos_api/3.1.0/download"],
     visibility = [],
@@ -9846,7 +9660,6 @@ buildscript_run(
 cargo.http_archive(
     name = "kurbo-0.13.1.crate",
     sha256 = "4b60dfc32f652b926df6192e55525b16d186c69d47876c3ead4da5cc9f8450e2",
-    size_bytes = 169000,
     strip_prefix = "kurbo-0.13.1",
     urls = ["https://static.crates.io/crates/kurbo/0.13.1/download"],
     visibility = [],
@@ -9892,7 +9705,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "kv-log-macro-1.0.7.crate",
     sha256 = "0de8b303297635ad57c9f5059fd9cee7a47f8e8daa09df0fcd07dd39fb22977f",
-    size_bytes = 16842,
     strip_prefix = "kv-log-macro-1.0.7",
     urls = ["https://static.crates.io/crates/kv-log-macro/1.0.7/download"],
     visibility = [],
@@ -9933,7 +9745,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "lazy_static-1.5.1.crate",
     sha256 = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb",
-    size_bytes = 13937,
     strip_prefix = "lazy_static-1.5.1",
     urls = ["https://static.crates.io/crates/lazy_static/1.5.1/download"],
     visibility = [],
@@ -9984,7 +9795,6 @@ alias(
 cargo.http_archive(
     name = "libc-0.2.190.crate",
     sha256 = "ce5d3ddc6d3fa000eb1536d85e147bfe31aacaba692ed6a876f95cb7c855be78",
-    size_bytes = 853678,
     strip_prefix = "libc-0.2.190",
     urls = ["https://static.crates.io/crates/libc/0.2.190/download"],
     visibility = [],
@@ -10105,7 +9915,6 @@ buildscript_run(
 cargo.http_archive(
     name = "libloading-0.8.9.crate",
     sha256 = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55",
-    size_bytes = 30222,
     strip_prefix = "libloading-0.8.9",
     urls = ["https://static.crates.io/crates/libloading/0.8.9/download"],
     visibility = [],
@@ -10151,7 +9960,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "libm-0.2.16.crate",
     sha256 = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981",
-    size_bytes = 164243,
     strip_prefix = "libm-0.2.16",
     urls = ["https://static.crates.io/crates/libm/0.2.16/download"],
     visibility = [],
@@ -10261,7 +10069,6 @@ buildscript_run(
 cargo.http_archive(
     name = "linebender_resource_handle-0.1.1.crate",
     sha256 = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4",
-    size_bytes = 10920,
     strip_prefix = "linebender_resource_handle-0.1.1",
     urls = ["https://static.crates.io/crates/linebender_resource_handle/0.1.1/download"],
     visibility = [],
@@ -10302,7 +10109,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "linux-raw-sys-0.4.15.crate",
     sha256 = "d26c52dbd32dccf2d10cac7725f8eae5296885fb5703b261f7d0a0739ec807ab",
-    size_bytes = 2150898,
     strip_prefix = "linux-raw-sys-0.4.15",
     urls = ["https://static.crates.io/crates/linux-raw-sys/0.4.15/download"],
     visibility = [],
@@ -10349,7 +10155,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "linux-raw-sys-0.12.1.crate",
     sha256 = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53",
-    size_bytes = 3006116,
     strip_prefix = "linux-raw-sys-0.12.1",
     urls = ["https://static.crates.io/crates/linux-raw-sys/0.12.1/download"],
     visibility = [],
@@ -10401,7 +10206,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "litrs-1.0.1.crate",
     sha256 = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70",
-    size_bytes = 47449,
     strip_prefix = "litrs-1.0.1",
     urls = ["https://static.crates.io/crates/litrs/1.0.1/download"],
     visibility = [],
@@ -10441,7 +10245,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "lock_api-0.4.14.crate",
     sha256 = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965",
-    size_bytes = 29249,
     strip_prefix = "lock_api-0.4.14",
     urls = ["https://static.crates.io/crates/lock_api/0.4.14/download"],
     visibility = [],
@@ -10492,7 +10295,6 @@ alias(
 cargo.http_archive(
     name = "log-0.4.34.crate",
     sha256 = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6",
-    size_bytes = 53395,
     strip_prefix = "log-0.4.34",
     urls = ["https://static.crates.io/crates/log/0.4.34/download"],
     visibility = [],
@@ -10540,7 +10342,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "lru-0.18.5.crate",
     sha256 = "ef9ac18847474e638e3702b76c65d4eb93428471a74778ef0f1be711717f89b5",
-    size_bytes = 19761,
     strip_prefix = "lru-0.18.5",
     urls = ["https://static.crates.io/crates/lru/0.18.5/download"],
     visibility = [],
@@ -10591,7 +10392,6 @@ alias(
 cargo.http_archive(
     name = "lzxd-0.2.7.crate",
     sha256 = "c17f346186eccb574ba5581acefc514f0c70a642db4f96e245034a0a158a7168",
-    size_bytes = 23145,
     strip_prefix = "lzxd-0.2.7",
     urls = ["https://static.crates.io/crates/lzxd/0.2.7/download"],
     visibility = [],
@@ -10631,7 +10431,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "matchers-0.2.0.crate",
     sha256 = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9",
-    size_bytes = 7075,
     strip_prefix = "matchers-0.2.0",
     urls = ["https://static.crates.io/crates/matchers/0.2.0/download"],
     visibility = [],
@@ -10672,7 +10471,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "memchr-2.8.3.crate",
     sha256 = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
-    size_bytes = 99165,
     strip_prefix = "memchr-2.8.3",
     urls = ["https://static.crates.io/crates/memchr/2.8.3/download"],
     visibility = [],
@@ -10723,7 +10521,6 @@ alias(
 cargo.http_archive(
     name = "memmap2-0.9.11.crate",
     sha256 = "d1219ed1b7f229ee7104d281dd01d6802fe28bb6e95d292942c4daacdeb798c0",
-    size_bytes = 35116,
     strip_prefix = "memmap2-0.9.11",
     urls = ["https://static.crates.io/crates/memmap2/0.9.11/download"],
     visibility = [],
@@ -10767,7 +10564,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "miniz_oxide-0.8.9.crate",
     sha256 = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316",
-    size_bytes = 67132,
     strip_prefix = "miniz_oxide-0.8.9",
     urls = ["https://static.crates.io/crates/miniz_oxide/0.8.9/download"],
     visibility = [],
@@ -10823,7 +10619,6 @@ alias(
 cargo.http_archive(
     name = "miniz_oxide-0.9.1.crate",
     sha256 = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c",
-    size_bytes = 70519,
     strip_prefix = "miniz_oxide-0.9.1",
     urls = ["https://static.crates.io/crates/miniz_oxide/0.9.1/download"],
     visibility = [],
@@ -10873,7 +10668,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "mintex-0.1.4.crate",
     sha256 = "c505b3e17ed6b70a7ed2e67fbb2c560ee327353556120d6e72f5232b6880d536",
-    size_bytes = 6899,
     strip_prefix = "mintex-0.1.4",
     urls = ["https://static.crates.io/crates/mintex/0.1.4/download"],
     visibility = [],
@@ -10913,7 +10707,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "mio-1.2.5.crate",
     sha256 = "20521a903f02b0a573cd6840e9d0a5a0cc043d361fe924092cd70f8556cc9c4a",
-    size_bytes = 112931,
     strip_prefix = "mio-1.2.5",
     urls = ["https://static.crates.io/crates/mio/1.2.5/download"],
     visibility = [],
@@ -10964,7 +10757,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "moxcms-0.8.1.crate",
     sha256 = "bb85c154ba489f01b25c0d36ae69a87e4a1c73a72631fc6c0eb6dde34a73e44b",
-    size_bytes = 188252,
     strip_prefix = "moxcms-0.8.1",
     urls = ["https://static.crates.io/crates/moxcms/0.8.1/download"],
     visibility = [],
@@ -11024,7 +10816,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "nix-0.32.0.crate",
     sha256 = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc",
-    size_bytes = 349366,
     strip_prefix = "nix-0.32.0",
     urls = ["https://static.crates.io/crates/nix/0.32.0/download"],
     visibility = [],
@@ -11124,7 +10915,6 @@ buildscript_run(
 cargo.http_archive(
     name = "nohash-hasher-0.2.0.crate",
     sha256 = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451",
-    size_bytes = 8051,
     strip_prefix = "nohash-hasher-0.2.0",
     urls = ["https://static.crates.io/crates/nohash-hasher/0.2.0/download"],
     visibility = [],
@@ -11168,7 +10958,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "nu-ansi-term-0.50.3.crate",
     sha256 = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5",
-    size_bytes = 29597,
     strip_prefix = "nu-ansi-term-0.50.3",
     urls = ["https://static.crates.io/crates/nu-ansi-term/0.50.3/download"],
     visibility = [],
@@ -11216,7 +11005,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "nucleo-matcher-0.3.1.crate",
     sha256 = "bf33f538733d1a5a3494b836ba913207f14d9d4a1d3cd67030c5061bdd2cac85",
-    size_bytes = 50501,
     strip_prefix = "nucleo-matcher-0.3.1",
     urls = ["https://static.crates.io/crates/nucleo-matcher/0.3.1/download"],
     visibility = [],
@@ -11266,7 +11054,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "num-bigint-dig-0.8.6.crate",
     sha256 = "e661dda6640fad38e827a6d4a310ff4763082116fe217f279885c97f511bb0b7",
-    size_bytes = 126196,
     strip_prefix = "num-bigint-dig-0.8.6",
     urls = ["https://static.crates.io/crates/num-bigint-dig/0.8.6/download"],
     visibility = [],
@@ -11394,7 +11181,6 @@ buildscript_run(
 cargo.http_archive(
     name = "num-integer-0.1.47.crate",
     sha256 = "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b",
-    size_bytes = 23502,
     strip_prefix = "num-integer-0.1.47",
     urls = ["https://static.crates.io/crates/num-integer/0.1.47/download"],
     visibility = [],
@@ -11436,7 +11222,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "num-iter-0.1.46.crate",
     sha256 = "c92800bd69a1eac91786bcfe9da64a897eb72911b8dc3095decbd07429e8048b",
-    size_bytes = 10763,
     strip_prefix = "num-iter-0.1.46",
     urls = ["https://static.crates.io/crates/num-iter/0.1.46/download"],
     visibility = [],
@@ -11480,7 +11265,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "num-traits-0.2.19.crate",
     sha256 = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841",
-    size_bytes = 51631,
     strip_prefix = "num-traits-0.2.19",
     urls = ["https://static.crates.io/crates/num-traits/0.2.19/download"],
     visibility = [],
@@ -11603,7 +11387,6 @@ alias(
 cargo.http_archive(
     name = "num_enum-0.7.6.crate",
     sha256 = "5d0bca838442ec211fa11de3a8b0e0e8f3a4522575b5c4c06ed722e005036f26",
-    size_bytes = 21741,
     strip_prefix = "num_enum-0.7.6",
     urls = ["https://static.crates.io/crates/num_enum/0.7.6/download"],
     visibility = [],
@@ -11651,7 +11434,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "num_enum_derive-0.7.6.crate",
     sha256 = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8",
-    size_bytes = 18789,
     strip_prefix = "num_enum_derive-0.7.6",
     urls = ["https://static.crates.io/crates/num_enum_derive/0.7.6/download"],
     visibility = [],
@@ -11702,7 +11484,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "objc-sys-0.3.5.crate",
     sha256 = "cdb91bdd390c7ce1a8607f35f3ca7151b65afc0ff5ff3b34fa350f7d7c7e4310",
-    size_bytes = 20560,
     strip_prefix = "objc-sys-0.3.5",
     urls = ["https://static.crates.io/crates/objc-sys/0.3.5/download"],
     visibility = [],
@@ -11806,7 +11587,6 @@ buildscript_run(
 cargo.http_archive(
     name = "objc2-0.5.3.crate",
     sha256 = "19d5490aaf8f1d7cf7688dfa9b0ce07900e168852c45cd2c03f534dfd27cfd0b",
-    size_bytes = 201184,
     strip_prefix = "objc2-0.5.3",
     urls = ["https://static.crates.io/crates/objc2/0.5.3/download"],
     visibility = [],
@@ -11854,7 +11634,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "objc2-0.6.4.crate",
     sha256 = "3a12a8ed07aefc768292f076dc3ac8c48f3781c8f2d5851dd3d98950e8c5a89f",
-    size_bytes = 275200,
     strip_prefix = "objc2-0.6.4",
     urls = ["https://static.crates.io/crates/objc2/0.6.4/download"],
     visibility = [],
@@ -11961,7 +11740,6 @@ buildscript_run(
 cargo.http_archive(
     name = "objc2-app-kit-0.2.2.crate",
     sha256 = "e4e89ad9e3d7d297152b17d39ed92cd50ca8063a89a9fa569046d41568891eff",
-    size_bytes = 337435,
     strip_prefix = "objc2-app-kit-0.2.2",
     urls = ["https://static.crates.io/crates/objc2-app-kit/0.2.2/download"],
     visibility = [],
@@ -12036,7 +11814,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "objc2-app-kit-0.3.2.crate",
     sha256 = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c",
-    size_bytes = 531744,
     strip_prefix = "objc2-app-kit-0.3.2",
     urls = ["https://static.crates.io/crates/objc2-app-kit/0.3.2/download"],
     visibility = [],
@@ -12112,7 +11889,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "objc2-core-foundation-0.3.2.crate",
     sha256 = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536",
-    size_bytes = 180804,
     strip_prefix = "objc2-core-foundation-0.3.2",
     urls = ["https://static.crates.io/crates/objc2-core-foundation/0.3.2/download"],
     visibility = [],
@@ -12181,7 +11957,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "objc2-encode-4.1.0.crate",
     sha256 = "ef25abbcd74fb2609453eb695bd2f860d389e457f67dc17cafc8b8cbc89d0c33",
-    size_bytes = 21004,
     strip_prefix = "objc2-encode-4.1.0",
     urls = ["https://static.crates.io/crates/objc2-encode/4.1.0/download"],
     visibility = [],
@@ -12223,7 +11998,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "objc2-foundation-0.2.2.crate",
     sha256 = "0ee638a5da3799329310ad4cfa62fbf045d5f56e3ef5ba4149e7452dcf89d5a8",
-    size_bytes = 249330,
     strip_prefix = "objc2-foundation-0.2.2",
     urls = ["https://static.crates.io/crates/objc2-foundation/0.2.2/download"],
     visibility = [],
@@ -12310,7 +12084,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "objc2-foundation-0.3.2.crate",
     sha256 = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272",
-    size_bytes = 345384,
     strip_prefix = "objc2-foundation-0.3.2",
     urls = ["https://static.crates.io/crates/objc2-foundation/0.3.2/download"],
     visibility = [],
@@ -12389,7 +12162,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "objc2-uniform-type-identifiers-0.3.2.crate",
     sha256 = "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4",
-    size_bytes = 16935,
     strip_prefix = "objc2-uniform-type-identifiers-0.3.2",
     urls = ["https://static.crates.io/crates/objc2-uniform-type-identifiers/0.3.2/download"],
     visibility = [],
@@ -12436,7 +12208,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "object-0.37.3.crate",
     sha256 = "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe",
-    size_bytes = 344032,
     strip_prefix = "object-0.37.3",
     urls = ["https://static.crates.io/crates/object/0.37.3/download"],
     visibility = [],
@@ -12561,7 +12332,6 @@ buildscript_run(
 cargo.http_archive(
     name = "once_cell-1.21.4.crate",
     sha256 = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50",
-    size_bytes = 35010,
     strip_prefix = "once_cell-1.21.4",
     urls = ["https://static.crates.io/crates/once_cell/1.21.4/download"],
     visibility = [],
@@ -12607,7 +12377,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "once_cell_polyfill-1.70.2.crate",
     sha256 = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe",
-    size_bytes = 7448,
     strip_prefix = "once_cell_polyfill-1.70.2",
     urls = ["https://static.crates.io/crates/once_cell_polyfill/1.70.2/download"],
     visibility = [],
@@ -12646,7 +12415,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "oorandom-11.1.5.crate",
     sha256 = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e",
-    size_bytes = 23750,
     strip_prefix = "oorandom-11.1.5",
     urls = ["https://static.crates.io/crates/oorandom/11.1.5/download"],
     visibility = [],
@@ -12691,14 +12459,14 @@ alias(
 
 cargo.rust_library(
     name = "openxbdm-client-0.1",
-    srcs = [":openxbdm-3ffe34e469332bbc.git"],
+    srcs = [":openxbdm-ed7ff08b119d9430.git"],
     crate = "openxbdm_client",
-    crate_root = "openxbdm-3ffe34e469332bbc/openxbdm/client/src/lib.rs",
+    crate_root = "openxbdm-ed7ff08b119d9430/openxbdm/client/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_BIN_NAME": "openxbdm_client",
         "CARGO_CRATE_NAME": "openxbdm_client",
-        "CARGO_MANIFEST_DIR": "openxbdm-3ffe34e469332bbc/openxbdm/client",
+        "CARGO_MANIFEST_DIR": "openxbdm-ed7ff08b119d9430",
         "CARGO_PKG_AUTHORS": "",
         "CARGO_PKG_DESCRIPTION": "Async-first Rust reimplementation of the XBDM (Xbox Debug Monitor) protocol",
         "CARGO_PKG_HOMEPAGE": "",
@@ -12741,14 +12509,14 @@ cargo.rust_library(
 
 cargo.rust_library(
     name = "openxbdm-core-0.1",
-    srcs = [":openxbdm-3ffe34e469332bbc.git"],
+    srcs = [":openxbdm-ed7ff08b119d9430.git"],
     crate = "openxbdm_core",
-    crate_root = "openxbdm-3ffe34e469332bbc/openxbdm/core/src/lib.rs",
+    crate_root = "openxbdm-ed7ff08b119d9430/openxbdm/core/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_BIN_NAME": "openxbdm_core",
         "CARGO_CRATE_NAME": "openxbdm_core",
-        "CARGO_MANIFEST_DIR": "openxbdm-3ffe34e469332bbc/openxbdm/core",
+        "CARGO_MANIFEST_DIR": "openxbdm-ed7ff08b119d9430",
         "CARGO_PKG_AUTHORS": "",
         "CARGO_PKG_DESCRIPTION": "XBDM wire-protocol definitions shared by the openxbdm client and server",
         "CARGO_PKG_HOMEPAGE": "",
@@ -12774,7 +12542,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "page_size-0.6.0.crate",
     sha256 = "30d5b2194ed13191c1999ae0704b7839fb18384fa22e49b57eeaa97d79ce40da",
-    size_bytes = 8479,
     strip_prefix = "page_size-0.6.0",
     urls = ["https://static.crates.io/crates/page_size/0.6.0/download"],
     visibility = [],
@@ -12820,7 +12587,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "papergrid-0.17.0.crate",
     sha256 = "6978128c8b51d8f4080631ceb2302ab51e32cc6e8615f735ee2f83fd269ae3f1",
-    size_bytes = 63686,
     strip_prefix = "papergrid-0.17.0",
     urls = ["https://static.crates.io/crates/papergrid/0.17.0/download"],
     visibility = [],
@@ -12869,7 +12635,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "parking-2.2.1.crate",
     sha256 = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba",
-    size_bytes = 10685,
     strip_prefix = "parking-2.2.1",
     urls = ["https://static.crates.io/crates/parking/2.2.1/download"],
     visibility = [],
@@ -12915,7 +12680,6 @@ alias(
 cargo.http_archive(
     name = "parking_lot-0.12.5.crate",
     sha256 = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a",
-    size_bytes = 46735,
     strip_prefix = "parking_lot-0.12.5",
     urls = ["https://static.crates.io/crates/parking_lot/0.12.5/download"],
     visibility = [],
@@ -12960,7 +12724,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "parking_lot_core-0.9.12.crate",
     sha256 = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1",
-    size_bytes = 34110,
     strip_prefix = "parking_lot_core-0.9.12",
     urls = ["https://static.crates.io/crates/parking_lot_core/0.9.12/download"],
     visibility = [],
@@ -13067,7 +12830,6 @@ buildscript_run(
 cargo.http_archive(
     name = "paste-1.0.15.crate",
     sha256 = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a",
-    size_bytes = 18374,
     strip_prefix = "paste-1.0.15",
     urls = ["https://static.crates.io/crates/paste/1.0.15/download"],
     visibility = [],
@@ -13165,7 +12927,6 @@ buildscript_run(
 cargo.http_archive(
     name = "pem-rfc7468-0.7.0.crate",
     sha256 = "88b39c9bfcfc231068454382784bb460aae594343fb030d46e9f50a645418412",
-    size_bytes = 24159,
     strip_prefix = "pem-rfc7468-0.7.0",
     urls = ["https://static.crates.io/crates/pem-rfc7468/0.7.0/download"],
     visibility = [],
@@ -13207,7 +12968,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "peniko-0.6.1.crate",
     sha256 = "839c8299360d2e998bdb106dc0a6cd71dcc5f4df51df1b620361bf50e283cca6",
-    size_bytes = 21265,
     strip_prefix = "peniko-0.6.1",
     urls = ["https://static.crates.io/crates/peniko/0.6.1/download"],
     visibility = [],
@@ -13258,7 +13018,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "percent-encoding-2.3.2.crate",
     sha256 = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220",
-    size_bytes = 11583,
     strip_prefix = "percent-encoding-2.3.2",
     urls = ["https://static.crates.io/crates/percent-encoding/2.3.2/download"],
     visibility = [],
@@ -13301,7 +13060,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "pin-project-lite-0.2.17.crate",
     sha256 = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd",
-    size_bytes = 31034,
     strip_prefix = "pin-project-lite-0.2.17",
     urls = ["https://static.crates.io/crates/pin-project-lite/0.2.17/download"],
     visibility = [],
@@ -13341,7 +13099,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "pin-utils-0.1.0.crate",
     sha256 = "8b870d8c151b6f2fb93e84a13146138f05d02ed11c7e7c54f8826aaaf7c9f184",
-    size_bytes = 7580,
     strip_prefix = "pin-utils-0.1.0",
     urls = ["https://static.crates.io/crates/pin-utils/0.1.0/download"],
     visibility = [],
@@ -13381,7 +13138,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "piper-0.2.5.crate",
     sha256 = "c835479a4443ded371d6c535cbfd8d31ad92c5d23ae9770a61bc155e4992a3c1",
-    size_bytes = 23908,
     strip_prefix = "piper-0.2.5",
     urls = ["https://static.crates.io/crates/piper/0.2.5/download"],
     visibility = [],
@@ -13431,7 +13187,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "pkcs1-0.7.5.crate",
     sha256 = "c8ffb9f10fa047879315e6625af03c164b16962a5368d724ed16323b68ace47f",
-    size_bytes = 35790,
     strip_prefix = "pkcs1-0.7.5",
     urls = ["https://static.crates.io/crates/pkcs1/0.7.5/download"],
     visibility = [],
@@ -13483,7 +13238,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "pkcs8-0.10.2.crate",
     sha256 = "f950b2377845cebe5cf8b5165cb3cc1a5e0fa5cfa3e1f7f55707d8fd82e0a7b7",
-    size_bytes = 26360,
     strip_prefix = "pkcs8-0.10.2",
     urls = ["https://static.crates.io/crates/pkcs8/0.10.2/download"],
     visibility = [],
@@ -13532,7 +13286,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "pkg-config-0.3.34.crate",
     sha256 = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548",
-    size_bytes = 21370,
     strip_prefix = "pkg-config-0.3.34",
     urls = ["https://static.crates.io/crates/pkg-config/0.3.34/download"],
     visibility = [],
@@ -13570,7 +13323,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "plotters-0.3.7.crate",
     sha256 = "5aeb6f403d7a4911efb1e33402027fc44f29b5bf6def3effcc22d7bb75f2b747",
-    size_bytes = 149031,
     strip_prefix = "plotters-0.3.7",
     urls = ["https://static.crates.io/crates/plotters/0.3.7/download"],
     visibility = [],
@@ -13621,7 +13373,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "plotters-backend-0.3.7.crate",
     sha256 = "df42e13c12958a16b3f7f4386b9ab1f3e7933914ecea48da7139435263a4172a",
-    size_bytes = 13709,
     strip_prefix = "plotters-backend-0.3.7",
     urls = ["https://static.crates.io/crates/plotters-backend/0.3.7/download"],
     visibility = [],
@@ -13661,7 +13412,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "plotters-svg-0.3.7.crate",
     sha256 = "51bae2ac328883f7acdfea3d66a7c35751187f870bc81f94563733a154d7a670",
-    size_bytes = 6715,
     strip_prefix = "plotters-svg-0.3.7",
     urls = ["https://static.crates.io/crates/plotters-svg/0.3.7/download"],
     visibility = [],
@@ -13702,7 +13452,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "png-0.18.1.crate",
     sha256 = "60769b8b31b2a9f263dae2776c37b1b28ae246943cf719eb6946a1db05128a61",
-    size_bytes = 125800,
     strip_prefix = "png-0.18.1",
     urls = ["https://static.crates.io/crates/png/0.18.1/download"],
     visibility = [],
@@ -13749,7 +13498,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "polling-3.11.0.crate",
     sha256 = "5d0e4f59085d47d8241c88ead0f274e8a0cb551f3625263c05eb8dd897c34218",
-    size_bytes = 59387,
     strip_prefix = "polling-3.11.0",
     urls = ["https://static.crates.io/crates/polling/3.11.0/download"],
     visibility = [],
@@ -13800,7 +13548,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "pollster-1.0.3.crate",
     sha256 = "7e9b9cf600136f5b976fbc5727d58c26e1ecab8ee23088d44ef1c7af793550ab",
-    size_bytes = 12759,
     strip_prefix = "pollster-1.0.3",
     urls = ["https://static.crates.io/crates/pollster/1.0.3/download"],
     visibility = [],
@@ -13838,7 +13585,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "polycool-0.4.0.crate",
     sha256 = "50596ddc09eb5ad5f75cacd40209568e66df71baf86e1499a0e99c4cff12a5a6",
-    size_bytes = 22738,
     strip_prefix = "polycool-0.4.0",
     urls = ["https://static.crates.io/crates/polycool/0.4.0/download"],
     visibility = [],
@@ -13886,7 +13632,6 @@ alias(
 cargo.http_archive(
     name = "postcard-1.2.0.crate",
     sha256 = "5431b3dcfdf6d1985c87d11f267a171c0dec0a8cd544c6727b747d36365f1fca",
-    size_bytes = 52990,
     strip_prefix = "postcard-1.2.0",
     urls = ["https://static.crates.io/crates/postcard/1.2.0/download"],
     visibility = [],
@@ -13931,7 +13676,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "ppv-lite86-0.2.21.crate",
     sha256 = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9",
-    size_bytes = 22522,
     strip_prefix = "ppv-lite86-0.2.21",
     urls = ["https://static.crates.io/crates/ppv-lite86/0.2.21/download"],
     visibility = [],
@@ -13973,7 +13717,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "proc-macro-crate-3.5.0.crate",
     sha256 = "e67ba7e9b2b56446f1d419b1d807906278ffa1a658a8a5d8a39dcb1f5a78614f",
-    size_bytes = 12709,
     strip_prefix = "proc-macro-crate-3.5.0",
     urls = ["https://static.crates.io/crates/proc-macro-crate/3.5.0/download"],
     visibility = [],
@@ -14014,7 +13757,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "proc-macro-error-attr2-2.0.0.crate",
     sha256 = "96de42df36bb9bba5542fe9f1a054b8cc87e172759a1868aa05c1f3acc89dfc5",
-    size_bytes = 7745,
     strip_prefix = "proc-macro-error-attr2-2.0.0",
     urls = ["https://static.crates.io/crates/proc-macro-error-attr2/2.0.0/download"],
     visibility = [],
@@ -14059,7 +13801,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "proc-macro-error2-2.0.1.crate",
     sha256 = "11ec05c52be0a07b08061f7dd003e7d7092e0472bc731b4af7bb1ef876109802",
-    size_bytes = 24807,
     strip_prefix = "proc-macro-error2-2.0.1",
     urls = ["https://static.crates.io/crates/proc-macro-error2/2.0.1/download"],
     visibility = [],
@@ -14109,7 +13850,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "proc-macro2-1.0.107.crate",
     sha256 = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9",
-    size_bytes = 59588,
     strip_prefix = "proc-macro2-1.0.107",
     urls = ["https://static.crates.io/crates/proc-macro2/1.0.107/download"],
     visibility = [],
@@ -14219,7 +13959,6 @@ buildscript_run(
 cargo.http_archive(
     name = "proc-macro2-diagnostics-0.10.1.crate",
     sha256 = "af066a9c399a26e020ada66a034357a868728e72cd426f3adcd35f80d88d88c8",
-    size_bytes = 12219,
     strip_prefix = "proc-macro2-diagnostics-0.10.1",
     urls = ["https://static.crates.io/crates/proc-macro2-diagnostics/0.10.1/download"],
     visibility = [],
@@ -14322,7 +14061,6 @@ buildscript_run(
 cargo.http_archive(
     name = "profiling-1.0.18.crate",
     sha256 = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5",
-    size_bytes = 11931,
     strip_prefix = "profiling-1.0.18",
     urls = ["https://static.crates.io/crates/profiling/1.0.18/download"],
     visibility = [],
@@ -14362,7 +14100,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "pxfm-0.1.30.crate",
     sha256 = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea",
-    size_bytes = 879463,
     strip_prefix = "pxfm-0.1.30",
     urls = ["https://static.crates.io/crates/pxfm/0.1.30/download"],
     visibility = [],
@@ -14402,7 +14139,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "quick-xml-0.41.0.crate",
     sha256 = "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1",
-    size_bytes = 231661,
     strip_prefix = "quick-xml-0.41.0",
     urls = ["https://static.crates.io/crates/quick-xml/0.41.0/download"],
     visibility = [],
@@ -14442,7 +14178,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "quote-1.0.47.crate",
     sha256 = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001",
-    size_bytes = 31622,
     strip_prefix = "quote-1.0.47",
     urls = ["https://static.crates.io/crates/quote/1.0.47/download"],
     visibility = [],
@@ -14552,7 +14287,6 @@ buildscript_run(
 cargo.http_archive(
     name = "rand-0.8.8.crate",
     sha256 = "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c",
-    size_bytes = 84217,
     strip_prefix = "rand-0.8.8",
     urls = ["https://static.crates.io/crates/rand/0.8.8/download"],
     visibility = [],
@@ -14600,7 +14334,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "rand_chacha-0.3.1.crate",
     sha256 = "e6c10a63a0fa32252be49d21e7709d4d4baf8d231c2dbce1eaa8141b9b127d88",
-    size_bytes = 15251,
     strip_prefix = "rand_chacha-0.3.1",
     urls = ["https://static.crates.io/crates/rand_chacha/0.3.1/download"],
     visibility = [],
@@ -14644,7 +14377,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "rand_core-0.6.4.crate",
     sha256 = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c",
-    size_bytes = 22666,
     strip_prefix = "rand_core-0.6.4",
     urls = ["https://static.crates.io/crates/rand_core/0.6.4/download"],
     visibility = [],
@@ -14690,7 +14422,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "raw-window-handle-0.6.2.crate",
     sha256 = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539",
-    size_bytes = 20234,
     strip_prefix = "raw-window-handle-0.6.2",
     urls = ["https://static.crates.io/crates/raw-window-handle/0.6.2/download"],
     visibility = [],
@@ -14734,7 +14465,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "rayon-1.12.0.crate",
     sha256 = "fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d",
-    size_bytes = 183391,
     strip_prefix = "rayon-1.12.0",
     urls = ["https://static.crates.io/crates/rayon/1.12.0/download"],
     visibility = [],
@@ -14778,7 +14508,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "rayon-core-1.13.0.crate",
     sha256 = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91",
-    size_bytes = 73151,
     strip_prefix = "rayon-core-1.13.0",
     urls = ["https://static.crates.io/crates/rayon-core/1.13.0/download"],
     visibility = [],
@@ -14880,7 +14609,6 @@ buildscript_run(
 cargo.http_archive(
     name = "read-fonts-0.41.0.crate",
     sha256 = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709",
-    size_bytes = 567271,
     strip_prefix = "read-fonts-0.41.0",
     urls = ["https://static.crates.io/crates/read-fonts/0.41.0/download"],
     visibility = [],
@@ -14929,7 +14657,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "regex-1.13.1.crate",
     sha256 = "f020237b6c8eed93db2e2cb53c00c60a8e1bc73da7d073199a1180401450218d",
-    size_bytes = 157118,
     strip_prefix = "regex-1.13.1",
     urls = ["https://static.crates.io/crates/regex/1.13.1/download"],
     visibility = [],
@@ -14974,7 +14701,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "regex-automata-0.4.18.crate",
     sha256 = "ad8553b9b26413251cbf30e620595c7a41b3887f03da04579c0e6b0d6a06b4b2",
-    size_bytes = 628707,
     strip_prefix = "regex-automata-0.4.18",
     urls = ["https://static.crates.io/crates/regex-automata/0.4.18/download"],
     visibility = [],
@@ -15025,7 +14751,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "regex-syntax-0.8.11.crate",
     sha256 = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4",
-    size_bytes = 359055,
     strip_prefix = "regex-syntax-0.8.11",
     urls = ["https://static.crates.io/crates/regex-syntax/0.8.11/download"],
     visibility = [],
@@ -15072,7 +14797,6 @@ alias(
 cargo.http_archive(
     name = "rfd-0.18.0.crate",
     sha256 = "c4b9d4857b10297ffb0f64cae711e983a7aeaee561848d56d429d3858bd8ed93",
-    size_bytes = 64282,
     strip_prefix = "rfd-0.18.0",
     urls = ["https://static.crates.io/crates/rfd/0.18.0/download"],
     visibility = [],
@@ -15224,7 +14948,6 @@ buildscript_run(
 cargo.http_archive(
     name = "ron-0.12.3.crate",
     sha256 = "97b3fe97c18ff24299ea56f802c5693eb34266fb0bc8317f4e101debc8a3ceaf",
-    size_bytes = 138486,
     strip_prefix = "ron-0.12.3",
     urls = ["https://static.crates.io/crates/ron/0.12.3/download"],
     visibility = [],
@@ -15282,7 +15005,6 @@ alias(
 cargo.http_archive(
     name = "rootcause-0.12.1.crate",
     sha256 = "4fc4bd36159c7ce180fe2de1e5371ef107a2885f0048430f631e78202e2255d4",
-    size_bytes = 226409,
     strip_prefix = "rootcause-0.12.1",
     urls = ["https://static.crates.io/crates/rootcause/0.12.1/download"],
     visibility = [],
@@ -15334,7 +15056,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "rootcause-0.13.0.crate",
     sha256 = "b660d9968fae12f4e691f2b2be5d9a3a6de875300c682e8d2cb89a618dd60875",
-    size_bytes = 231187,
     strip_prefix = "rootcause-0.13.0",
     urls = ["https://static.crates.io/crates/rootcause/0.13.0/download"],
     visibility = [],
@@ -15382,7 +15103,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "rootcause-internals-0.12.1.crate",
     sha256 = "4d0df4f84d119d09b5c9c9e8db0fe9bfb5b47b04d0bb95b0763cf81bd9baa559",
-    size_bytes = 42875,
     strip_prefix = "rootcause-internals-0.12.1",
     urls = ["https://static.crates.io/crates/rootcause-internals/0.12.1/download"],
     visibility = [],
@@ -15423,7 +15143,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "rootcause-internals-0.13.0.crate",
     sha256 = "0184f6fcff3b58b7c963aee6e3cc915c04331aa6eef974f79d7d44d21e246c24",
-    size_bytes = 44181,
     strip_prefix = "rootcause-internals-0.13.0",
     urls = ["https://static.crates.io/crates/rootcause-internals/0.13.0/download"],
     visibility = [],
@@ -15470,7 +15189,6 @@ alias(
 cargo.http_archive(
     name = "rsa-0.9.10.crate",
     sha256 = "b8573f03f5883dcaebdfcf4725caa1ecb9c15b2ef50c43a07b816e06799bb12d",
-    size_bytes = 86417,
     strip_prefix = "rsa-0.9.10",
     urls = ["https://static.crates.io/crates/rsa/0.9.10/download"],
     visibility = [],
@@ -15534,7 +15252,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "rustc-demangle-0.1.28.crate",
     sha256 = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb",
-    size_bytes = 30857,
     strip_prefix = "rustc-demangle-0.1.28",
     urls = ["https://static.crates.io/crates/rustc-demangle/0.1.28/download"],
     visibility = [],
@@ -15574,7 +15291,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "rustc-hash-1.1.0.crate",
     sha256 = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2",
-    size_bytes = 9331,
     strip_prefix = "rustc-hash-1.1.0",
     urls = ["https://static.crates.io/crates/rustc-hash/1.1.0/download"],
     visibility = [],
@@ -15618,7 +15334,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "rustc-hash-2.1.3.crate",
     sha256 = "6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d",
-    size_bytes = 14811,
     strip_prefix = "rustc-hash-2.1.3",
     urls = ["https://static.crates.io/crates/rustc-hash/2.1.3/download"],
     visibility = [],
@@ -15662,7 +15377,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "rustix-0.38.44.crate",
     sha256 = "fdb5bc1ae2baa591800df16c9ca78619bf65c0488b41b96ccec5d11220d8c154",
-    size_bytes = 379347,
     strip_prefix = "rustix-0.38.44",
     urls = ["https://static.crates.io/crates/rustix/0.38.44/download"],
     visibility = [],
@@ -15799,7 +15513,6 @@ buildscript_run(
 cargo.http_archive(
     name = "rustix-1.1.5.crate",
     sha256 = "891efababe418670775f199f0d233d84843c227a0949a883ce15b37c78d6629d",
-    size_bytes = 425681,
     strip_prefix = "rustix-1.1.5",
     urls = ["https://static.crates.io/crates/rustix/1.1.5/download"],
     visibility = [],
@@ -15979,7 +15692,6 @@ buildscript_run(
 cargo.http_archive(
     name = "rustversion-1.0.23.crate",
     sha256 = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f",
-    size_bytes = 21013,
     strip_prefix = "rustversion-1.0.23",
     urls = ["https://static.crates.io/crates/rustversion/1.0.23/download"],
     visibility = [],
@@ -16083,7 +15795,6 @@ alias(
 cargo.http_archive(
     name = "same-file-1.0.6.crate",
     sha256 = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502",
-    size_bytes = 10183,
     strip_prefix = "same-file-1.0.6",
     urls = ["https://static.crates.io/crates/same-file/1.0.6/download"],
     visibility = [],
@@ -16125,7 +15836,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "scoped-tls-1.0.1.crate",
     sha256 = "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294",
-    size_bytes = 8202,
     strip_prefix = "scoped-tls-1.0.1",
     urls = ["https://static.crates.io/crates/scoped-tls/1.0.1/download"],
     visibility = [],
@@ -16163,7 +15873,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "scopeguard-1.2.0.crate",
     sha256 = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49",
-    size_bytes = 11619,
     strip_prefix = "scopeguard-1.2.0",
     urls = ["https://static.crates.io/crates/scopeguard/1.2.0/download"],
     visibility = [],
@@ -16203,7 +15912,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "self_cell-1.3.0.crate",
     sha256 = "2ab42ca02749e120097e328d91d415325bdf43b1c72c4c8badf37375fe40a813",
-    size_bytes = 23869,
     strip_prefix = "self_cell-1.3.0",
     urls = ["https://static.crates.io/crates/self_cell/1.3.0/download"],
     visibility = [],
@@ -16249,7 +15957,6 @@ alias(
 cargo.http_archive(
     name = "serde-1.0.229.crate",
     sha256 = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
-    size_bytes = 83669,
     strip_prefix = "serde-1.0.229",
     urls = ["https://static.crates.io/crates/serde/1.0.229/download"],
     visibility = [],
@@ -16374,7 +16081,6 @@ buildscript_run(
 cargo.http_archive(
     name = "serde_core-1.0.229.crate",
     sha256 = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
-    size_bytes = 63100,
     strip_prefix = "serde_core-1.0.229",
     urls = ["https://static.crates.io/crates/serde_core/1.0.229/download"],
     visibility = [],
@@ -16492,7 +16198,6 @@ buildscript_run(
 cargo.http_archive(
     name = "serde_derive-1.0.229.crate",
     sha256 = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
-    size_bytes = 59864,
     strip_prefix = "serde_derive-1.0.229",
     urls = ["https://static.crates.io/crates/serde_derive/1.0.229/download"],
     visibility = [],
@@ -16545,7 +16250,6 @@ alias(
 cargo.http_archive(
     name = "serde_json-1.0.154.crate",
     sha256 = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6",
-    size_bytes = 158079,
     strip_prefix = "serde_json-1.0.154",
     urls = ["https://static.crates.io/crates/serde_json/1.0.154/download"],
     visibility = [],
@@ -16660,7 +16364,6 @@ buildscript_run(
 cargo.http_archive(
     name = "serde_spanned-1.1.2.crate",
     sha256 = "4e7523beb55eece201a2356bee0bbca0d1ab466c14c07703b2e0ee6d42cb0c2c",
-    size_bytes = 11124,
     strip_prefix = "serde_spanned-1.1.2",
     urls = ["https://static.crates.io/crates/serde_spanned/1.1.2/download"],
     visibility = [],
@@ -16713,7 +16416,6 @@ alias(
 cargo.http_archive(
     name = "sha-1-0.10.1.crate",
     sha256 = "f5058ada175748e33390e40e872bd0fe59a19f265d0158daa551c5a88a76009c",
-    size_bytes = 12018,
     strip_prefix = "sha-1-0.10.1",
     urls = ["https://static.crates.io/crates/sha-1/0.10.1/download"],
     visibility = [],
@@ -16762,7 +16464,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "sha1-0.10.7.crate",
     sha256 = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8",
-    size_bytes = 14582,
     strip_prefix = "sha1-0.10.7",
     urls = ["https://static.crates.io/crates/sha1/0.10.7/download"],
     visibility = [],
@@ -16814,7 +16515,6 @@ alias(
 cargo.http_archive(
     name = "sha1-0.11.0.crate",
     sha256 = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214",
-    size_bytes = 15458,
     strip_prefix = "sha1-0.11.0",
     urls = ["https://static.crates.io/crates/sha1/0.11.0/download"],
     visibility = [],
@@ -16870,7 +16570,6 @@ alias(
 cargo.http_archive(
     name = "sha2-0.11.3.crate",
     sha256 = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c",
-    size_bytes = 33999,
     strip_prefix = "sha2-0.11.3",
     urls = ["https://static.crates.io/crates/sha2/0.11.3/download"],
     visibility = [],
@@ -16920,7 +16619,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "sharded-slab-0.1.7.crate",
     sha256 = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6",
-    size_bytes = 58227,
     strip_prefix = "sharded-slab-0.1.7",
     urls = ["https://static.crates.io/crates/sharded-slab/0.1.7/download"],
     visibility = [],
@@ -16961,7 +16659,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "shlex-2.0.1.crate",
     sha256 = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba",
-    size_bytes = 19332,
     strip_prefix = "shlex-2.0.1",
     urls = ["https://static.crates.io/crates/shlex/2.0.1/download"],
     visibility = [],
@@ -17005,7 +16702,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "signature-2.2.0.crate",
     sha256 = "77549399552de45a898a580c1b41d445bf730df867cc44e6c0233bbc4b8329de",
-    size_bytes = 15531,
     strip_prefix = "signature-2.2.0",
     urls = ["https://static.crates.io/crates/signature/2.2.0/download"],
     visibility = [],
@@ -17055,7 +16751,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "simd-adler32-0.3.10.crate",
     sha256 = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea",
-    size_bytes = 18760,
     strip_prefix = "simd-adler32-0.3.10",
     urls = ["https://static.crates.io/crates/simd-adler32/0.3.10/download"],
     visibility = [],
@@ -17100,7 +16795,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "similar-2.7.0.crate",
     sha256 = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa",
-    size_bytes = 53928,
     strip_prefix = "similar-2.7.0",
     urls = ["https://static.crates.io/crates/similar/2.7.0/download"],
     visibility = [],
@@ -17145,7 +16839,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "skrifa-0.44.0.crate",
     sha256 = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68",
-    size_bytes = 299025,
     strip_prefix = "skrifa-0.44.0",
     urls = ["https://static.crates.io/crates/skrifa/0.44.0/download"],
     visibility = [],
@@ -17193,7 +16886,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "slab-0.4.12.crate",
     sha256 = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5",
-    size_bytes = 19080,
     strip_prefix = "slab-0.4.12",
     urls = ["https://static.crates.io/crates/slab/0.4.12/download"],
     visibility = [],
@@ -17237,7 +16929,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "smallvec-1.16.3.crate",
     sha256 = "5b3dc8af474f516a851ff4bd12db780f948b9250ad37211e4eec0bccea54e01b",
-    size_bytes = 34825,
     strip_prefix = "smallvec-1.16.3",
     urls = ["https://static.crates.io/crates/smallvec/1.16.3/download"],
     visibility = [],
@@ -17285,7 +16976,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "smithay-client-toolkit-0.19.2.crate",
     sha256 = "3457dea1f0eb631b4034d61d4d8c32074caa6cd1ab2d59f2327bd8461e2c0016",
-    size_bytes = 131504,
     strip_prefix = "smithay-client-toolkit-0.19.2",
     urls = ["https://static.crates.io/crates/smithay-client-toolkit/0.19.2/download"],
     visibility = [],
@@ -17407,7 +17097,6 @@ buildscript_run(
 cargo.http_archive(
     name = "smol_str-0.2.2.crate",
     sha256 = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead",
-    size_bytes = 15840,
     strip_prefix = "smol_str-0.2.2",
     urls = ["https://static.crates.io/crates/smol_str/0.2.2/download"],
     visibility = [],
@@ -17451,7 +17140,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "socket2-0.6.5.crate",
     sha256 = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4",
-    size_bytes = 60031,
     strip_prefix = "socket2-0.6.5",
     urls = ["https://static.crates.io/crates/socket2/0.6.5/download"],
     visibility = [],
@@ -17498,7 +17186,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "spin-0.9.9.crate",
     sha256 = "3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b80155fa0e",
-    size_bytes = 39817,
     strip_prefix = "spin-0.9.9",
     urls = ["https://static.crates.io/crates/spin/0.9.9/download"],
     visibility = [],
@@ -17539,7 +17226,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "spki-0.7.3.crate",
     sha256 = "d91ed6c858b01f942cd56b37a94b3e0a1798290327d1236e4d9cf4eaca44d29d",
-    size_bytes = 16409,
     strip_prefix = "spki-0.7.3",
     urls = ["https://static.crates.io/crates/spki/0.7.3/download"],
     visibility = [],
@@ -17585,7 +17271,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "static_assertions-1.1.0.crate",
     sha256 = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f",
-    size_bytes = 18480,
     strip_prefix = "static_assertions-1.1.0",
     urls = ["https://static.crates.io/crates/static_assertions/1.1.0/download"],
     visibility = [],
@@ -17625,7 +17310,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "strck-1.0.0.crate",
     sha256 = "42316e70da376f3d113a68d138a60d8a9883c604fe97942721ec2068dab13a9f",
-    size_bytes = 10262,
     strip_prefix = "strck-1.0.0",
     urls = ["https://static.crates.io/crates/strck/1.0.0/download"],
     visibility = [],
@@ -17667,7 +17351,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "strsim-0.11.1.crate",
     sha256 = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f",
-    size_bytes = 14266,
     strip_prefix = "strsim-0.11.1",
     urls = ["https://static.crates.io/crates/strsim/0.11.1/download"],
     visibility = [],
@@ -17707,7 +17390,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "subtle-2.6.1.crate",
     sha256 = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292",
-    size_bytes = 14562,
     strip_prefix = "subtle-2.6.1",
     urls = ["https://static.crates.io/crates/subtle/2.6.1/download"],
     visibility = [],
@@ -17753,7 +17435,6 @@ alias(
 cargo.http_archive(
     name = "suture-0.3.0.crate",
     sha256 = "1e3ab3cb24b117a07c0dc7488aea7b6f16044b890b4f3d2deb5ecf2582821cd3",
-    size_bytes = 40917,
     strip_prefix = "suture-0.3.0",
     urls = ["https://static.crates.io/crates/suture/0.3.0/download"],
     visibility = [],
@@ -17798,7 +17479,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "syn-2.0.119.crate",
     sha256 = "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297",
-    size_bytes = 307407,
     strip_prefix = "syn-2.0.119",
     urls = ["https://static.crates.io/crates/syn/2.0.119/download"],
     visibility = [],
@@ -17855,7 +17535,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "syn-3.0.9.crate",
     sha256 = "d78c8dee4c7bf0e14673097256fed6142ce9d3b85a408189d07482442145823b",
-    size_bytes = 313970,
     strip_prefix = "syn-3.0.9",
     urls = ["https://static.crates.io/crates/syn/3.0.9/download"],
     visibility = [],
@@ -17916,7 +17595,6 @@ alias(
 cargo.http_archive(
     name = "tabled-0.20.0.crate",
     sha256 = "e39a2ee1fbcd360805a771e1b300f78cc88fec7b8d3e2f71cd37bbf23e725c7d",
-    size_bytes = 228466,
     strip_prefix = "tabled-0.20.0",
     urls = ["https://static.crates.io/crates/tabled/0.20.0/download"],
     visibility = [],
@@ -17970,7 +17648,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "tabled_derive-0.11.0.crate",
     sha256 = "0ea5d1b13ca6cff1f9231ffd62f15eefd72543dab5e468735f1a456728a02846",
-    size_bytes = 12860,
     strip_prefix = "tabled_derive-0.11.0",
     urls = ["https://static.crates.io/crates/tabled_derive/0.11.0/download"],
     visibility = [],
@@ -18024,7 +17701,6 @@ alias(
 cargo.http_archive(
     name = "tempfile-3.27.0.crate",
     sha256 = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd",
-    size_bytes = 44780,
     strip_prefix = "tempfile-3.27.0",
     urls = ["https://static.crates.io/crates/tempfile/3.27.0/download"],
     visibility = [],
@@ -18079,7 +17755,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "testing_table-0.3.0.crate",
     sha256 = "0f8daae29995a24f65619e19d8d31dea5b389f3d853d8bf297bbf607cd0014cc",
-    size_bytes = 3611,
     strip_prefix = "testing_table-0.3.0",
     urls = ["https://static.crates.io/crates/testing_table/0.3.0/download"],
     visibility = [],
@@ -18121,7 +17796,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "thiserror-1.0.69.crate",
     sha256 = "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52",
-    size_bytes = 22198,
     strip_prefix = "thiserror-1.0.69",
     urls = ["https://static.crates.io/crates/thiserror/1.0.69/download"],
     visibility = [],
@@ -18219,7 +17893,6 @@ alias(
 cargo.http_archive(
     name = "thiserror-2.0.21.crate",
     sha256 = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e",
-    size_bytes = 29021,
     strip_prefix = "thiserror-2.0.21",
     urls = ["https://static.crates.io/crates/thiserror/2.0.21/download"],
     visibility = [],
@@ -18329,7 +18002,6 @@ buildscript_run(
 cargo.http_archive(
     name = "thiserror-impl-1.0.69.crate",
     sha256 = "4fee6c4efc90059e10f81e6d42c60a18f76588c3d74cb83a0b242a2b6c7504c1",
-    size_bytes = 18365,
     strip_prefix = "thiserror-impl-1.0.69",
     urls = ["https://static.crates.io/crates/thiserror-impl/1.0.69/download"],
     visibility = [],
@@ -18373,7 +18045,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "thiserror-impl-2.0.21.crate",
     sha256 = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524",
-    size_bytes = 21637,
     strip_prefix = "thiserror-impl-2.0.21",
     urls = ["https://static.crates.io/crates/thiserror-impl/2.0.21/download"],
     visibility = [],
@@ -18419,7 +18090,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "thousands-0.2.0.crate",
     sha256 = "3bf63baf9f5039dadc247375c29eb13706706cfde997d0330d05aa63a77d8820",
-    size_bytes = 11060,
     strip_prefix = "thousands-0.2.0",
     urls = ["https://static.crates.io/crates/thousands/0.2.0/download"],
     visibility = [],
@@ -18459,7 +18129,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "thread_local-1.1.10.crate",
     sha256 = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070",
-    size_bytes = 16361,
     strip_prefix = "thread_local-1.1.10",
     urls = ["https://static.crates.io/crates/thread_local/1.1.10/download"],
     visibility = [],
@@ -18500,7 +18169,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "tinytemplate-1.2.1.crate",
     sha256 = "be4d6b5f19ff7664e8c98d03e2139cb510db9b0a60b55f8e8709b689d939b6bc",
-    size_bytes = 26490,
     strip_prefix = "tinytemplate-1.2.1",
     urls = ["https://static.crates.io/crates/tinytemplate/1.2.1/download"],
     visibility = [],
@@ -18550,7 +18218,6 @@ alias(
 cargo.http_archive(
     name = "tokio-1.53.2.crate",
     sha256 = "e95f91fcc7a621e8b030f6aa23c71fe9838ae2fb4d8118b75602a328f5144044",
-    size_bytes = 928280,
     strip_prefix = "tokio-1.53.2",
     urls = ["https://static.crates.io/crates/tokio/1.53.2/download"],
     visibility = [],
@@ -18621,7 +18288,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "tokio-macros-2.7.2.crate",
     sha256 = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e",
-    size_bytes = 16081,
     strip_prefix = "tokio-macros-2.7.2",
     urls = ["https://static.crates.io/crates/tokio-macros/2.7.2/download"],
     visibility = [],
@@ -18667,7 +18333,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "tokio-util-0.7.20.crate",
     sha256 = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b",
-    size_bytes = 149783,
     strip_prefix = "tokio-util-0.7.20",
     urls = ["https://static.crates.io/crates/tokio-util/0.7.20/download"],
     visibility = [],
@@ -18720,7 +18385,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "toml_datetime-1.1.2+spec-1.1.0.crate",
     sha256 = "2b86d767906c6c42421dcba507eb9d203e779497710a47782a224bb871653053",
-    size_bytes = 18204,
     strip_prefix = "toml_datetime-1.1.2+spec-1.1.0",
     urls = ["https://static.crates.io/crates/toml_datetime/1.1.2+spec-1.1.0/download"],
     visibility = [],
@@ -18767,7 +18431,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "toml_edit-0.25.17+spec-1.1.0.crate",
     sha256 = "e3641d5bbb5349a79e1020a242d251efbc546ad8048d133958323ce9c40a9c9c",
-    size_bytes = 68812,
     strip_prefix = "toml_edit-0.25.17+spec-1.1.0",
     urls = ["https://static.crates.io/crates/toml_edit/0.25.17+spec-1.1.0/download"],
     visibility = [],
@@ -18822,7 +18485,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "toml_parser-1.1.5+spec-1.1.0.crate",
     sha256 = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c",
-    size_bytes = 36159,
     strip_prefix = "toml_parser-1.1.5+spec-1.1.0",
     urls = ["https://static.crates.io/crates/toml_parser/1.1.5+spec-1.1.0/download"],
     visibility = [],
@@ -18868,7 +18530,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "toml_writer-1.1.3+spec-1.1.0.crate",
     sha256 = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770",
-    size_bytes = 19114,
     strip_prefix = "toml_writer-1.1.3+spec-1.1.0",
     urls = ["https://static.crates.io/crates/toml_writer/1.1.3+spec-1.1.0/download"],
     visibility = [],
@@ -18919,7 +18580,6 @@ alias(
 cargo.http_archive(
     name = "tracing-0.1.44.crate",
     sha256 = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100",
-    size_bytes = 463135,
     strip_prefix = "tracing-0.1.44",
     urls = ["https://static.crates.io/crates/tracing/0.1.44/download"],
     visibility = [],
@@ -18970,7 +18630,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "tracing-attributes-0.1.31.crate",
     sha256 = "7490cfa5ec963746568740651ac6781f701c9c5ea257c58e057f3ba8cf69e8da",
-    size_bytes = 39733,
     strip_prefix = "tracing-attributes-0.1.31",
     urls = ["https://static.crates.io/crates/tracing-attributes/0.1.31/download"],
     visibility = [],
@@ -19016,7 +18675,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "tracing-core-0.1.36.crate",
     sha256 = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a",
-    size_bytes = 63967,
     strip_prefix = "tracing-core-0.1.36",
     urls = ["https://static.crates.io/crates/tracing-core/0.1.36/download"],
     visibility = [],
@@ -19062,7 +18720,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "tracing-log-0.2.0.crate",
     sha256 = "ee855f1f400bd0e5c02d150ae5de3840039a3f54b025156404e34c23c03f47c3",
-    size_bytes = 17561,
     strip_prefix = "tracing-log-0.2.0",
     urls = ["https://static.crates.io/crates/tracing-log/0.2.0/download"],
     visibility = [],
@@ -19117,7 +18774,6 @@ alias(
 cargo.http_archive(
     name = "tracing-subscriber-0.3.23.crate",
     sha256 = "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319",
-    size_bytes = 213773,
     strip_prefix = "tracing-subscriber-0.3.23",
     urls = ["https://static.crates.io/crates/tracing-subscriber/0.3.23/download"],
     visibility = [],
@@ -19186,7 +18842,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "triomphe-0.1.17.crate",
     sha256 = "0d15f4f5898bcfc5d8a8e45ed30b2f108d710c1a2e5489dbf80e078f707181bc",
-    size_bytes = 41935,
     strip_prefix = "triomphe-0.1.17",
     urls = ["https://static.crates.io/crates/triomphe/0.1.17/download"],
     visibility = [],
@@ -19226,7 +18881,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "typed-path-0.13.0.crate",
     sha256 = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e",
-    size_bytes = 122136,
     strip_prefix = "typed-path-0.13.0",
     urls = ["https://static.crates.io/crates/typed-path/0.13.0/download"],
     visibility = [],
@@ -19266,7 +18920,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "typeid-1.0.3.crate",
     sha256 = "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c",
-    size_bytes = 9006,
     strip_prefix = "typeid-1.0.3",
     urls = ["https://static.crates.io/crates/typeid/1.0.3/download"],
     visibility = [],
@@ -19363,7 +19016,6 @@ buildscript_run(
 cargo.http_archive(
     name = "typenum-1.20.1.crate",
     sha256 = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20",
-    size_bytes = 105479,
     strip_prefix = "typenum-1.20.1",
     urls = ["https://static.crates.io/crates/typenum/1.20.1/download"],
     visibility = [],
@@ -19404,7 +19056,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "unicode-general-category-1.1.0.crate",
     sha256 = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f",
-    size_bytes = 36486,
     strip_prefix = "unicode-general-category-1.1.0",
     urls = ["https://static.crates.io/crates/unicode-general-category/1.1.0/download"],
     visibility = [],
@@ -19501,7 +19152,6 @@ buildscript_run(
 cargo.http_archive(
     name = "unicode-ident-1.0.27.crate",
     sha256 = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563",
-    size_bytes = 48807,
     strip_prefix = "unicode-ident-1.0.27",
     urls = ["https://static.crates.io/crates/unicode-ident/1.0.27/download"],
     visibility = [],
@@ -19541,7 +19191,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "unicode-properties-0.1.5.crate",
     sha256 = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833",
-    size_bytes = 40636,
     strip_prefix = "unicode-properties-0.1.5",
     urls = ["https://static.crates.io/crates/unicode-properties/0.1.5/download"],
     visibility = [],
@@ -19582,7 +19231,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "unicode-segmentation-1.13.3.crate",
     sha256 = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8",
-    size_bytes = 112325,
     strip_prefix = "unicode-segmentation-1.13.3",
     urls = ["https://static.crates.io/crates/unicode-segmentation/1.13.3/download"],
     visibility = [],
@@ -19622,7 +19270,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "unicode-width-0.2.2.crate",
     sha256 = "b4ac048d71ede7ee76d585517add45da530660ef4390e49b098733c6e897f254",
-    size_bytes = 282768,
     strip_prefix = "unicode-width-0.2.2",
     urls = ["https://static.crates.io/crates/unicode-width/0.2.2/download"],
     visibility = [],
@@ -19666,7 +19313,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "utf8parse-0.2.2.crate",
     sha256 = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821",
-    size_bytes = 13499,
     strip_prefix = "utf8parse-0.2.2",
     urls = ["https://static.crates.io/crates/utf8parse/0.2.2/download"],
     visibility = [],
@@ -19707,7 +19353,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "uuid-1.29.3.crate",
     sha256 = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64",
-    size_bytes = 70392,
     strip_prefix = "uuid-1.29.3",
     urls = ["https://static.crates.io/crates/uuid/1.29.3/download"],
     visibility = [],
@@ -19749,7 +19394,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "value-bag-1.13.2.crate",
     sha256 = "068e763e8279de7ab94b6afebded2cb701678af094feb1c12ccb061b4783c1be",
-    size_bytes = 50758,
     strip_prefix = "value-bag-1.13.2",
     urls = ["https://static.crates.io/crates/value-bag/1.13.2/download"],
     visibility = [],
@@ -19790,7 +19434,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "vello_common-0.2.0.crate",
     sha256 = "bbb2141a2bca6e6d598e471fd4d1d7eed8e020aad6a28187edda07f091a325dd",
-    size_bytes = 132078,
     strip_prefix = "vello_common-0.2.0",
     urls = ["https://static.crates.io/crates/vello_common/0.2.0/download"],
     visibility = [],
@@ -19840,7 +19483,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "vello_cpu-0.2.0.crate",
     sha256 = "ace506ca414548966fcf3c283be94eb1cad8254de488791ee698bf438b0890a9",
-    size_bytes = 126331,
     strip_prefix = "vello_cpu-0.2.0",
     urls = ["https://static.crates.io/crates/vello_cpu/0.2.0/download"],
     visibility = [],
@@ -19890,7 +19532,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "version_check-0.9.5.crate",
     sha256 = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a",
-    size_bytes = 15554,
     strip_prefix = "version_check-0.9.5",
     urls = ["https://static.crates.io/crates/version_check/0.9.5/download"],
     visibility = [],
@@ -19936,7 +19577,6 @@ alias(
 cargo.http_archive(
     name = "vfs-0.13.0.crate",
     sha256 = "69d33cbe2ac48f2a446f04c33aef4906078ffd224888df5ae60b7ed401ded771",
-    size_bytes = 56752,
     strip_prefix = "vfs-0.13.0",
     urls = ["https://static.crates.io/crates/vfs/0.13.0/download"],
     visibility = [],
@@ -19992,7 +19632,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "walkdir-2.5.0.crate",
     sha256 = "29790946404f91d9c5d06f9874efddea1dc06c5efe94541a7d6863108e3a5e4b",
-    size_bytes = 23951,
     strip_prefix = "walkdir-2.5.0",
     urls = ["https://static.crates.io/crates/walkdir/2.5.0/download"],
     visibility = [],
@@ -20035,7 +19674,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "wayland-backend-0.3.17.crate",
     sha256 = "38a91b4eaddff87b1cd1074985e3713da4af2c49742d1b356b2c01670a67a078",
-    size_bytes = 81255,
     strip_prefix = "wayland-backend-0.3.17",
     urls = ["https://static.crates.io/crates/wayland-backend/0.3.17/download"],
     visibility = [],
@@ -20137,7 +19775,6 @@ buildscript_run(
 cargo.http_archive(
     name = "wayland-client-0.31.15.crate",
     sha256 = "e3c36a0f861ad76d0901f2800b46321410d9f73f2ea88aac0650d86c32688073",
-    size_bytes = 67091,
     strip_prefix = "wayland-client-0.31.15",
     urls = ["https://static.crates.io/crates/wayland-client/0.31.15/download"],
     visibility = [],
@@ -20234,7 +19871,6 @@ buildscript_run(
 cargo.http_archive(
     name = "wayland-csd-frame-0.3.0.crate",
     sha256 = "625c5029dbd43d25e6aa9615e88b829a5cad13b2819c4ae129fdbb7c31ab4c7e",
-    size_bytes = 5696,
     strip_prefix = "wayland-csd-frame-0.3.0",
     urls = ["https://static.crates.io/crates/wayland-csd-frame/0.3.0/download"],
     visibility = [],
@@ -20277,7 +19913,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "wayland-cursor-0.31.14.crate",
     sha256 = "4a52d18780be9b1314328a3de5f930b73d2200112e3849ca6cb11822793fb34d",
-    size_bytes = 9331,
     strip_prefix = "wayland-cursor-0.31.14",
     urls = ["https://static.crates.io/crates/wayland-cursor/0.31.14/download"],
     visibility = [],
@@ -20320,7 +19955,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "wayland-protocols-0.32.13.crate",
     sha256 = "23d0c813de3daa2ed6520af85a3bd49b0e722a3078506899aa9686fea58dc4b6",
-    size_bytes = 162090,
     strip_prefix = "wayland-protocols-0.32.13",
     urls = ["https://static.crates.io/crates/wayland-protocols/0.32.13/download"],
     visibility = [],
@@ -20370,7 +20004,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "wayland-protocols-plasma-0.3.12.crate",
     sha256 = "2b6d8cf1eb2c1c31ed1f5643c88a6e53538129d4af80030c8cabd1f9fa884d91",
-    size_bytes = 68806,
     strip_prefix = "wayland-protocols-plasma-0.3.12",
     urls = ["https://static.crates.io/crates/wayland-protocols-plasma/0.3.12/download"],
     visibility = [],
@@ -20419,7 +20052,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "wayland-protocols-wlr-0.3.12.crate",
     sha256 = "eb04e52f7836d7c7976c78ca0250d61e33873c34156a2a1fc9474828ec268234",
-    size_bytes = 28366,
     strip_prefix = "wayland-protocols-wlr-0.3.12",
     urls = ["https://static.crates.io/crates/wayland-protocols-wlr/0.3.12/download"],
     visibility = [],
@@ -20468,7 +20100,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "wayland-scanner-0.31.11.crate",
     sha256 = "338e30461b3a2b67d70eb30a6d89f8e0c93a833e07d2ae89085cd070c4a00ac0",
-    size_bytes = 37536,
     strip_prefix = "wayland-scanner-0.31.11",
     urls = ["https://static.crates.io/crates/wayland-scanner/0.31.11/download"],
     visibility = [],
@@ -20512,7 +20143,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "wayland-sys-0.31.11.crate",
     sha256 = "d8eab23fefc9e41f8e841df4a9c707e8a8c4ed26e944ef69297184de2785e3be",
-    size_bytes = 9727,
     strip_prefix = "wayland-sys-0.31.11",
     urls = ["https://static.crates.io/crates/wayland-sys/0.31.11/download"],
     visibility = [],
@@ -20627,7 +20257,6 @@ buildscript_run(
 cargo.http_archive(
     name = "web-time-1.1.0.crate",
     sha256 = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb",
-    size_bytes = 18026,
     strip_prefix = "web-time-1.1.0",
     urls = ["https://static.crates.io/crates/web-time/1.1.0/download"],
     visibility = [],
@@ -20667,7 +20296,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "winapi-0.3.9.crate",
     sha256 = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419",
-    size_bytes = 1200382,
     strip_prefix = "winapi-0.3.9",
     urls = ["https://static.crates.io/crates/winapi/0.3.9/download"],
     visibility = [],
@@ -20761,7 +20389,6 @@ buildscript_run(
 cargo.http_archive(
     name = "winapi-util-0.1.11.crate",
     sha256 = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22",
-    size_bytes = 13368,
     strip_prefix = "winapi-util-0.1.11",
     urls = ["https://static.crates.io/crates/winapi-util/0.1.11/download"],
     visibility = [],
@@ -20800,7 +20427,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "windows-link-0.2.1.crate",
     sha256 = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5",
-    size_bytes = 6133,
     strip_prefix = "windows-link-0.2.1",
     urls = ["https://static.crates.io/crates/windows-link/0.2.1/download"],
     visibility = [],
@@ -20838,7 +20464,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "windows-sys-0.52.0.crate",
     sha256 = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d",
-    size_bytes = 2576877,
     strip_prefix = "windows-sys-0.52.0",
     urls = ["https://static.crates.io/crates/windows-sys/0.52.0/download"],
     visibility = [],
@@ -20918,7 +20543,6 @@ alias(
 cargo.http_archive(
     name = "windows-sys-0.61.2.crate",
     sha256 = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc",
-    size_bytes = 2517186,
     strip_prefix = "windows-sys-0.61.2",
     urls = ["https://static.crates.io/crates/windows-sys/0.61.2/download"],
     visibility = [],
@@ -20995,7 +20619,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "windows-targets-0.52.6.crate",
     sha256 = "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973",
-    size_bytes = 6403,
     strip_prefix = "windows-targets-0.52.6",
     urls = ["https://static.crates.io/crates/windows-targets/0.52.6/download"],
     visibility = [],
@@ -21034,7 +20657,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "windows_x86_64_msvc-0.52.6.crate",
     sha256 = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec",
-    size_bytes = 832564,
     strip_prefix = "windows_x86_64_msvc-0.52.6",
     urls = ["https://static.crates.io/crates/windows_x86_64_msvc/0.52.6/download"],
     visibility = [],
@@ -21063,6 +20685,7 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PATCH": "6",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    linker_flags = ["/LIBPATH:$(location :windows_x86_64_msvc-0.52.6.crate)/lib"],
     platform = {
         "windows-msvc": dict(),
     },
@@ -21072,7 +20695,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "winit-0.30.13.crate",
     sha256 = "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d",
-    size_bytes = 605180,
     strip_prefix = "winit-0.30.13",
     urls = ["https://static.crates.io/crates/winit/0.30.13/download"],
     visibility = [],
@@ -21268,7 +20890,6 @@ alias(
 cargo.http_archive(
     name = "winnow-1.0.4.crate",
     sha256 = "23b97319f7b8343df12cc98938e5c3eb436064524c8d2b4e30a1d3a36eecdf81",
-    size_bytes = 188513,
     strip_prefix = "winnow-1.0.4",
     urls = ["https://static.crates.io/crates/winnow/1.0.4/download"],
     visibility = [],
@@ -21316,7 +20937,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "x11-dl-2.21.0.crate",
     sha256 = "38735924fedd5314a6e548792904ed8c6de6636285cb9fec04d5b1db85c1516f",
-    size_bytes = 66823,
     strip_prefix = "x11-dl-2.21.0",
     urls = ["https://static.crates.io/crates/x11-dl/2.21.0/download"],
     visibility = [],
@@ -21412,7 +21032,6 @@ buildscript_run(
 cargo.http_archive(
     name = "x11rb-0.13.2.crate",
     sha256 = "9993aa5be5a26815fe2c3eacfc1fde061fc1a1f094bf1ad2a18bf9c495dd7414",
-    size_bytes = 220549,
     strip_prefix = "x11rb-0.13.2",
     urls = ["https://static.crates.io/crates/x11rb/0.13.2/download"],
     visibility = [],
@@ -21474,7 +21093,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "x11rb-protocol-0.13.2.crate",
     sha256 = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd",
-    size_bytes = 514069,
     strip_prefix = "x11rb-protocol-0.13.2",
     urls = ["https://static.crates.io/crates/x11rb-protocol/0.13.2/download"],
     visibility = [],
@@ -21522,7 +21140,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "xbox360-sys-0.2.0.crate",
     sha256 = "01f1c536e005153e25b91c2fd21e05e388d335ebdd76d9e519e5a77d6baab7f6",
-    size_bytes = 67982,
     strip_prefix = "xbox360-sys-0.2.0",
     urls = ["https://static.crates.io/crates/xbox360-sys/0.2.0/download"],
     visibility = [],
@@ -21562,7 +21179,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "xcursor-0.3.11.crate",
     sha256 = "163b33ed8786455e2fa5d72f554057ce3f3182425434f756cd39c99839d88e23",
-    size_bytes = 8292,
     strip_prefix = "xcursor-0.3.11",
     urls = ["https://static.crates.io/crates/xcursor/0.3.11/download"],
     visibility = [],
@@ -21600,7 +21216,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "xkbcommon-dl-0.4.2.crate",
     sha256 = "d039de8032a9a8856a6be89cea3e5d12fdd82306ab7c94d74e6deab2460651c5",
-    size_bytes = 5879,
     strip_prefix = "xkbcommon-dl-0.4.2",
     urls = ["https://static.crates.io/crates/xkbcommon-dl/0.4.2/download"],
     visibility = [],
@@ -21646,7 +21261,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "xkeysym-0.2.1.crate",
     sha256 = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56",
-    size_bytes = 103129,
     strip_prefix = "xkeysym-0.2.1",
     urls = ["https://static.crates.io/crates/xkeysym/0.2.1/download"],
     visibility = [],
@@ -21684,7 +21298,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "xml-rs-0.8.29.crate",
     sha256 = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7",
-    size_bytes = 52816,
     strip_prefix = "xml-rs-0.8.29",
     urls = ["https://static.crates.io/crates/xml-rs/0.8.29/download"],
     visibility = [],
@@ -21723,7 +21336,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "zerocopy-0.8.63.crate",
     sha256 = "e5fe1f8f1b06191a00962174c61aa5005e0bb391a6d80d07e24d115c01a92ed8",
-    size_bytes = 333272,
     strip_prefix = "zerocopy-0.8.63",
     urls = ["https://static.crates.io/crates/zerocopy/0.8.63/download"],
     visibility = [],
@@ -21836,7 +21448,6 @@ buildscript_run(
 cargo.http_archive(
     name = "zerocopy-derive-0.8.63.crate",
     sha256 = "863ad3ac83293fb4d740aedbfdc9240dd8d1a50c1099acd76ce80ce7c7230c7f",
-    size_bytes = 137261,
     strip_prefix = "zerocopy-derive-0.8.63",
     urls = ["https://static.crates.io/crates/zerocopy-derive/0.8.63/download"],
     visibility = [],
@@ -21882,7 +21493,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "zeroize-1.9.1.crate",
     sha256 = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879",
-    size_bytes = 25043,
     strip_prefix = "zeroize-1.9.1",
     urls = ["https://static.crates.io/crates/zeroize/1.9.1/download"],
     visibility = [],
@@ -21929,7 +21539,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "zeroize_derive-1.5.0.crate",
     sha256 = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328",
-    size_bytes = 12034,
     strip_prefix = "zeroize_derive-1.5.0",
     urls = ["https://static.crates.io/crates/zeroize_derive/1.5.0/download"],
     visibility = [],
@@ -21981,7 +21590,6 @@ alias(
 cargo.http_archive(
     name = "zip-9.9.0.crate",
     sha256 = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9",
-    size_bytes = 263763,
     strip_prefix = "zip-9.9.0",
     urls = ["https://static.crates.io/crates/zip/9.9.0/download"],
     visibility = [],
@@ -22048,7 +21656,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "zlib-rs-0.6.8.crate",
     sha256 = "b268e58e7c693d7c271f93ffc4ba3b380412554231c85bf61ca7af91042a4112",
-    size_bytes = 215857,
     strip_prefix = "zlib-rs-0.6.8",
     urls = ["https://static.crates.io/crates/zlib-rs/0.6.8/download"],
     visibility = [],
@@ -22092,7 +21699,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "zmij-1.0.23.crate",
     sha256 = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b",
-    size_bytes = 28612,
     strip_prefix = "zmij-1.0.23",
     urls = ["https://static.crates.io/crates/zmij/1.0.23/download"],
     visibility = [],
@@ -22189,7 +21795,6 @@ buildscript_run(
 cargo.http_archive(
     name = "zopfli-0.8.4.crate",
     sha256 = "aaf7fc5d30c28483d93805c4a5e12b05bbb52407fa67c5f8bd552374cd01fb11",
-    size_bytes = 52551,
     strip_prefix = "zopfli-0.8.4",
     urls = ["https://static.crates.io/crates/zopfli/0.8.4/download"],
     visibility = [],
@@ -22241,7 +21846,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "zune-core-0.5.3.crate",
     sha256 = "d56377fd46368984a170bc5aac5567e52ca5da874caa60bea39fcbca78fb658b",
-    size_bytes = 30419,
     strip_prefix = "zune-core-0.5.3",
     urls = ["https://static.crates.io/crates/zune-core/0.5.3/download"],
     visibility = [],
@@ -22282,7 +21886,6 @@ cargo.rust_library(
 cargo.http_archive(
     name = "zune-jpeg-0.5.15.crate",
     sha256 = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296",
-    size_bytes = 88879,
     strip_prefix = "zune-jpeg-0.5.15",
     urls = ["https://static.crates.io/crates/zune-jpeg/0.5.15/download"],
     visibility = [],

@@ -6,5 +6,5 @@
 # that names its archive.
 buildscript.run = false
 
-['cfg(version = "=0.48.5")']
-linker_flags = ["/LIBPATH:$(location :windows_x86_64_msvc-0.48.5.crate)/lib"]
+['cfg(version = "=0.52.6")']
+linker_flags = ["/LIBPATH:$(location :windows_x86_64_msvc-0.52.6.crate)/lib"]
