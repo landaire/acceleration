@@ -76,14 +76,63 @@ fn slots_after_the_last_written_slot_stay_erased() {
 	assert!(encoding.raw()[first_slot..block_end].iter().all(|byte| *byte == 0xff));
 }
 
+/// A mobile file block that the reference lacks is rebuilt as the kernel writes it: the copies of
+/// the other files first, then the new version, each with its file, size, free pages and the
+/// block's sequence number, and versions the reference does not store take the file they resemble.
+#[test]
+fn mobile_file_blocks_are_rebuilt() {
+	const SETTINGS: u8 = 49;
+	const INI: u8 = 57;
+
+	let settings: Vec<u8> = (0..0x800).map(|index| (index % 239) as u8).collect();
+	let ini: Vec<u8> = b"[xbdm]\r\nname=console\r\n".iter().copied().cycle().take(300).collect();
+	let mut logical = logical_with_empty_file_system();
+	let first = FILE_SYSTEM_FIRST_BLOCK + 2;
+	write_pages(&mut logical, first, &[&ini, &settings]);
+	let mut reference = reference_raw(&logical);
+	write_sector(&mut reference, &logical, first, 0, [44, 1, 63], INI, 1);
+	for sector in 4..8 {
+		write_sector(&mut reference, &logical, first, sector, [0, 8, 62], SETTINGS, 1);
+	}
+
+	// The next block: the settings copied, then a new ini, then new settings.
+	let mut new_ini = ini.clone();
+	new_ini.extend_from_slice(b"debug=1\r\n");
+	let mut new_settings = settings.clone();
+	new_settings[0x10..0x18].fill(0x55);
+	let second = first + 1;
+	write_pages(&mut logical, second, &[&settings, &new_ini, &new_settings]);
+
+	let encoding = encode_raw(&reference, &logical, Reuse::UnchangedBlocks).unwrap();
+	assert_eq!(encoding.warnings(), []);
+	let encoding = encoding.ignore_warnings();
+	assert_eq!(encoding.blocks()[first], BlockEncoding::Mobile { sequence: 1, versions: 2, nearest: 0 });
+	assert_eq!(encoding.blocks()[second], BlockEncoding::Mobile { sequence: 2, versions: 3, nearest: 2 });
+
+	let raw = encoding.raw();
+	let first_records = first * SECTORS_PER_BLOCK * RAW_SECTOR_SIZE..second * SECTORS_PER_BLOCK * RAW_SECTOR_SIZE;
+	assert!(raw[first_records.clone()] == reference[first_records], "the reference's block is reproduced");
+
+	let mut expected = reference_raw(&logical);
+	for sector in 0..4 {
+		write_sector(&mut expected, &logical, second, sector, [0, 8, 62], SETTINGS, 2);
+	}
+	let [size_low, size_high] = (new_ini.len() as u16).to_le_bytes();
+	write_sector(&mut expected, &logical, second, 4, [size_low, size_high, 62], INI, 2);
+	for sector in 8..12 {
+		write_sector(&mut expected, &logical, second, sector, [0, 8, 61], SETTINGS, 2);
+	}
+	let second_records =
+		second * SECTORS_PER_BLOCK * RAW_SECTOR_SIZE..(second + 1) * SECTORS_PER_BLOCK * RAW_SECTOR_SIZE;
+	assert!(raw[second_records.clone()] == expected[second_records]);
+}
+
 /// Runs against a private raw NAND dump named by `SFCX_RAW_IMAGE`: decoding it and encoding the
-/// logical image on it reproduces it. Encoding every block from its data reproduces every
-/// sector outside the blocks of mobile files, whose metadata the logical image does not hold.
+/// logical image on it reproduces it, with and without copying unchanged blocks. The mobile file
+/// blocks are rebuilt from their data, and every version is one the dump stores.
 #[test]
 #[ignore = "requires SFCX_RAW_IMAGE"]
 fn raw_dump_round_trips() {
-	const FIRST_MOBILE_BLOCK_TYPE: u8 = 49;
-
 	let path = std::env::var_os("SFCX_RAW_IMAGE").expect("SFCX_RAW_IMAGE is set");
 	let raw = std::fs::read(path).unwrap();
 	let source = SliceSource(raw.as_slice());
@@ -95,28 +144,25 @@ fn raw_dump_round_trips() {
 
 	let encoded = encode_raw(&raw, &logical, Reuse::Nothing).unwrap().deny_warnings().unwrap();
 	let block_records = SECTORS_PER_BLOCK * RAW_SECTOR_SIZE;
-	let mut mobile_blocks = 0;
-	for (block, (expected, actual)) in raw.chunks(block_records).zip(encoded.raw().chunks(block_records)).enumerate() {
-		if expected == actual {
-			continue;
-		}
-		let block_type = expected
-			.chunks(RAW_SECTOR_SIZE)
-			.map(|record| &record[SECTOR_DATA_SIZE..])
-			.find(|spare| spare.iter().any(|byte| *byte != 0xff))
-			.map(|spare| spare[12] & 0x3f);
-		assert!(
-			block_type.is_some_and(|block_type| block_type >= FIRST_MOBILE_BLOCK_TYPE),
-			"block {block:#x} of type {block_type:?} is not reproduced"
-		);
-		mobile_blocks += 1;
-	}
-	assert_ne!(mobile_blocks, 0);
+	let differing: Vec<usize> = raw
+		.chunks(block_records)
+		.zip(encoded.raw().chunks(block_records))
+		.enumerate()
+		.filter_map(|(block, (expected, actual))| (expected != actual).then_some(block))
+		.collect();
+	assert_eq!(differing, [], "blocks not reproduced");
 
-	let source = SliceSource(encoded.raw());
-	let image =
-		FlashImage::open(&source, encoded.raw().len() as u64, FormatSelection::Auto).unwrap().deny_warnings().unwrap();
-	assert!(image.read(&source, 0..image.logical_size()).unwrap().deny_warnings().unwrap() == logical);
+	let mobile: Vec<(u32, usize)> = encoded
+		.blocks()
+		.iter()
+		.filter_map(|block| match block {
+			BlockEncoding::Mobile { sequence, nearest, .. } => Some((*sequence, *nearest)),
+			_ => None,
+		})
+		.collect();
+	assert_ne!(mobile, []);
+	assert!(mobile.iter().all(|(_, nearest)| *nearest == 0));
+	assert!(mobile.iter().map(|(sequence, _)| *sequence).eq(1..=mobile.len() as u32));
 }
 
 /// A logical image with a boot region in block 0 and an empty root directory copy in the first
@@ -155,13 +201,24 @@ fn reference_raw(logical: &[u8]) -> Vec<u8> {
 	raw
 }
 
-/// Writes sector `sector` of logical block `block` in the big-block spare layout.
+/// Writes `contents` into consecutive 2 KiB pages of logical block `block`, each from a page
+/// boundary.
+fn write_pages(logical: &mut [u8], block: usize, contents: &[&[u8]]) {
+	let mut offset = block * BLOCK_SIZE;
+	for data in contents {
+		logical[offset..offset + data.len()].copy_from_slice(data);
+		offset += data.len().next_multiple_of(0x800);
+	}
+}
+
+/// Writes sector `sector` of logical block `block` in the big-block spare layout. `fields` are
+/// spare bytes 7 to 9: the flash regions, or a mobile file's size and the free pages.
 fn write_sector(
 	raw: &mut [u8],
 	logical: &[u8],
 	block: usize,
 	sector: usize,
-	regions: [u8; 3],
+	fields: [u8; 3],
 	block_type: u8,
 	sequence: u8,
 ) {
@@ -171,7 +228,7 @@ fn write_sector(
 	spare[0] = 0xff;
 	spare[1..3].copy_from_slice(&(block as u16).to_le_bytes());
 	spare[5] = sequence;
-	spare[7..10].copy_from_slice(&regions);
+	spare[7..10].copy_from_slice(&fields);
 	spare[12] = block_type;
 	let ecc = sector_ecc(data, &spare).get();
 	spare[12..].copy_from_slice(&(u32::from(block_type) | ecc << 6).to_le_bytes());

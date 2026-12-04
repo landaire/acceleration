@@ -32,7 +32,7 @@ The CLI maps its input read-only. It has no device access or flash-programming c
 xflash /path/to/logical.bin encode-raw --reference /path/to/raw.bin /tmp/raw-new.bin
 ```
 
-Blocks whose data the reference also holds are copied from it as stored. The other blocks get the spare areas the console's flash driver writes, with sequence numbers that make the root directory copy in the highest block the newest. The settings files that the kernel keeps as mobile files cannot be rebuilt from a logical image: their blocks are encoded as unused file data, and the console then finds no mobile files. `--no-reuse` encodes every block from its data, which shows what a round trip changes. Only big-block flash is supported.
+Blocks whose data the reference also holds are copied from it as stored. The other blocks get the spare areas the console's flash driver writes, with sequence numbers that make the root directory copy in the highest block the newest. The blocks of the settings files that the kernel keeps as mobile files (`MobileB.dat` to `MobileJ.dat`) are rebuilt with each version's file, size and free pages and the block's sequence number. The file of a version comes from the reference's mobile file blocks: a version stored there with the same data, or else the file whose stored versions it agrees with in the most bytes. The output lists each mobile file block with its sequence number and how many of its versions were identified the second way (`nearest`). `--no-reuse` encodes every block from its data, which shows what a round trip changes. Only big-block flash is supported.
 
 ## Memory unit
 

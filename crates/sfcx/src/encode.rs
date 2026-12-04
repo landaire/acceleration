@@ -22,14 +22,16 @@
 //!   is one more than the previous copy's, and at least one more than the count of written file
 //!   system blocks before it that hold no root directory copy and no data block that the newest
 //!   copy allocates: the blocks of mobile files take numbers from the same counter.
-//!
-//! Mobile files (the settings files the kernel keeps in their own blocks, block types 49 and up)
-//! record their file index, size and page position only in the spare areas, so they cannot be
-//! rebuilt from a logical image. Their blocks are encoded as file data that no file allocates:
-//! the logical device reads the same, and the mount finds no mobile files.
+//! - Mobile files (the settings files the kernel keeps in their own blocks, block types 49 to 57)
+//!   record their file, size and free pages only in the spare areas. A written file system block
+//!   that holds no root directory copy and no data block that the newest copy allocates is a
+//!   mobile file block when its pages split into versions of mobile files the way the kernel
+//!   writes them; [`crate::mobile`] rebuilds their metadata, with the files of the versions
+//!   that the reference's mobile file blocks hold. Other such blocks are encoded as file data.
 //!
 //! With [`Reuse::UnchangedBlocks`], a logical block whose data equals the reference's is copied
-//! from the reference as stored, which keeps its mobile file metadata.
+//! from the reference as stored. Mobile file blocks are always encoded, so their sequence numbers
+//! are consistent among themselves.
 
 use std::ops::Range;
 
@@ -48,6 +50,12 @@ use crate::image::FlashImage;
 use crate::image::Layout;
 use crate::io;
 use crate::io::SliceSource;
+use crate::mobile::Identification;
+use crate::mobile::LARGE_PAGE_SIZE;
+use crate::mobile::MobileBlockPlan;
+use crate::mobile::PAGE_SECTORS;
+use crate::mobile::PlannedMobileBlock;
+use crate::mobile::VersionCatalog;
 use crate::raw::BlockIndex;
 use crate::raw::Geometry;
 use crate::raw::RAW_SECTOR_SIZE;
@@ -89,6 +97,9 @@ pub enum BlockEncoding {
 	Reserved,
 	/// File system data slots, the last of them a root directory copy when `root` is set.
 	FileSystem { written_slots: usize, root: Option<RootCopy> },
+	/// A mobile file block with `versions` versions, `nearest` of them identified by the stored
+	/// versions they agree with best rather than by a stored version with the same data.
+	Mobile { sequence: u32, versions: usize, nearest: usize },
 }
 
 /// A root directory copy in the last written slot of a file system block.
@@ -157,12 +168,13 @@ pub fn encode_raw(reference: &[u8], logical: &[u8], reuse: Reuse) -> Result<Chec
 	warnings.sort_unstable();
 	warnings.dedup();
 
-	let plan = FileSystemPlan::new(geometry, regions, logical);
+	let catalog = VersionCatalog::from_raw(reference, layout);
+	let plan = FileSystemPlan::new(geometry, regions, logical, &catalog);
 	let mut raw = reference.to_vec();
 	let mut blocks = Vec::with_capacity(geometry.logical_block_count());
 	for (index, unchanged) in unchanged.into_iter().enumerate() {
 		let block = BlockIndex::new(index);
-		if unchanged {
+		if unchanged && plan.mobile.get(block).is_none() {
 			blocks.push(BlockEncoding::Reused);
 			continue;
 		}
@@ -188,11 +200,12 @@ struct FileSystemPlan<'a> {
 	logical: &'a [u8],
 	/// The root directory copies, by logical block.
 	roots: Vec<(BlockIndex, RootCopy)>,
+	mobile: MobileBlockPlan,
 }
 
 impl<'a> FileSystemPlan<'a> {
-	fn new(geometry: Geometry, regions: FlashRegions, logical: &'a [u8]) -> Self {
-		let mut plan = Self { geometry, regions, logical, roots: Vec::new() };
+	fn new(geometry: Geometry, regions: FlashRegions, logical: &'a [u8], catalog: &VersionCatalog) -> Self {
+		let mut plan = Self { geometry, regions, logical, roots: Vec::new(), mobile: MobileBlockPlan::default() };
 
 		let mut candidates = Vec::new();
 		for block in plan.file_system_blocks() {
@@ -208,16 +221,31 @@ impl<'a> FileSystemPlan<'a> {
 
 		// The mount adopts the copy with the highest sequence number, which the numbering below
 		// gives to the copy in the highest block.
-		let Some((_, _, newest)) = candidates.last() else {
-			return plan;
-		};
 		let allocated: Vec<bool> = {
 			let mut allocated = vec![false; geometry.logical_block_count()];
-			for cluster in newest {
-				allocated[plan.cluster_block(*cluster).get()] = true;
+			if let Some((_, _, newest)) = candidates.last() {
+				for cluster in newest {
+					allocated[plan.cluster_block(*cluster).get()] = true;
+				}
 			}
 			allocated
 		};
+
+		let mobile = MobileBlockPlan::new(
+			plan.file_system_blocks()
+				.filter(|block| {
+					plan.written_slots(*block) != 0
+						&& !allocated[block.get()]
+						&& !candidates.iter().any(|(root, _, _)| root == block)
+				})
+				.map(|block| (block, plan.block_data(block))),
+			catalog,
+		);
+		plan.mobile = mobile;
+		if candidates.is_empty() {
+			return plan;
+		}
+
 		let mut unallocated_before = 0u32;
 		let mut sequence = 0u32;
 		let mut candidate = candidates.iter().peekable();
@@ -314,8 +342,12 @@ impl<'a> FileSystemPlan<'a> {
 		}
 
 		let sectors = data.as_chunks::<SECTOR_DATA_SIZE>().0;
+		if let Some(planned) = self.mobile.get(block) {
+			return self.encode_mobile_block(planned, sectors, records);
+		}
+
 		if !self.contains(block) {
-			let metadata = Metadata { block, block_type: BLOCK_TYPE_RESERVED, sequence: 0, regions: None };
+			let metadata = Metadata { block, block_type: BLOCK_TYPE_RESERVED, sequence: 0, fields: [0; 3] };
 			for (unit, records) in sectors.chunks(UNIT_SECTORS).zip(records.chunks_mut(UNIT_SECTORS)) {
 				let written = !is_erased(unit.as_flattened());
 				write_sectors(unit, records, written.then_some(&metadata));
@@ -325,19 +357,46 @@ impl<'a> FileSystemPlan<'a> {
 
 		let written_slots = self.written_slots(block);
 		let root = self.roots.iter().find(|(root, _)| *root == block).map(|(_, copy)| *copy);
-		let regions = Some(region_metadata(self.geometry, self.regions));
+		let regions = region_metadata(self.geometry, self.regions);
 		for (slot, (sectors, records)) in sectors.chunks(SLOT_SECTORS).zip(records.chunks_mut(SLOT_SECTORS)).enumerate()
 		{
 			let metadata = match root {
 				Some(copy) if copy.slot == slot => {
-					Metadata { block, block_type: BLOCK_TYPE_ROOT_DIRECTORY, sequence: copy.sequence, regions }
+					Metadata { block, block_type: BLOCK_TYPE_ROOT_DIRECTORY, sequence: copy.sequence, fields: regions }
 				}
-				_ => Metadata { block, block_type: BLOCK_TYPE_DATA, sequence: 0, regions },
+				_ => Metadata { block, block_type: BLOCK_TYPE_DATA, sequence: 0, fields: regions },
 			};
 			write_sectors(sectors, records, (slot < written_slots).then_some(&metadata));
 		}
 
 		BlockEncoding::FileSystem { written_slots, root }
+	}
+
+	/// Writes the pages of a mobile file block that the kernel wrote and erases the others.
+	fn encode_mobile_block(
+		&self,
+		planned: &PlannedMobileBlock,
+		sectors: &[[u8; SECTOR_DATA_SIZE]],
+		records: &mut [[u8; RAW_SECTOR_SIZE]],
+	) -> BlockEncoding {
+		records.as_flattened_mut().fill(0xff);
+		let pages_per_block = self.geometry.block_size() / LARGE_PAGE_SIZE;
+		for write in planned.page_writes(pages_per_block) {
+			let [size_low, size_high] = write.file_size.to_le_bytes();
+			let metadata = Metadata {
+				block: planned.block,
+				block_type: write.file.block_type(),
+				sequence: planned.sequence,
+				fields: [size_low, size_high, write.free_pages],
+			};
+			let first = write.page * PAGE_SECTORS;
+			let range = first..first + write.sectors;
+			write_sectors(&sectors[range.clone()], &mut records[range], Some(&metadata));
+		}
+
+		let versions = planned.mobile.versions();
+		let nearest = versions.iter().filter(|version| version.identification == Identification::Nearest).count();
+		BlockEncoding::Mobile { sequence: planned.sequence, versions: versions.len(), nearest }
 	}
 }
 
@@ -353,7 +412,9 @@ struct Metadata {
 	block: BlockIndex,
 	block_type: u8,
 	sequence: u32,
-	regions: Option<[u8; 3]>,
+	/// Bytes 7 to 9: the flash regions in file system blocks, the file size and free pages in
+	/// mobile file blocks.
+	fields: [u8; 3],
 }
 
 impl Metadata {
@@ -368,9 +429,7 @@ impl Metadata {
 		spare[4] = sequence[2];
 		spare[5] = sequence[0];
 		spare[6] = sequence[3];
-		if let Some(regions) = self.regions {
-			spare[7..10].copy_from_slice(&regions);
-		}
+		spare[7..10].copy_from_slice(&self.fields);
 		spare[12] = self.block_type & 0x3f;
 		spare
 	}

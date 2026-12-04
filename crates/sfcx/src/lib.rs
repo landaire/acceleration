@@ -44,6 +44,7 @@ pub mod error;
 pub mod format;
 pub mod fs;
 pub mod image;
+pub mod mobile;
 pub mod mu;
 pub mod raw;
 pub mod retail;

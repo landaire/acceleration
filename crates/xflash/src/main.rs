@@ -330,15 +330,22 @@ where
 	let count = |wanted: fn(&BlockEncoding) -> bool| blocks.iter().filter(|block| wanted(block)).count();
 	writeln!(
 		out,
-		"blocks reused={} erased={} reserved={} file-system={}",
+		"blocks reused={} erased={} reserved={} file-system={} mobile={}",
 		count(|block| matches!(block, BlockEncoding::Reused)),
 		count(|block| matches!(block, BlockEncoding::Erased)),
 		count(|block| matches!(block, BlockEncoding::Reserved)),
 		count(|block| matches!(block, BlockEncoding::FileSystem { .. })),
+		count(|block| matches!(block, BlockEncoding::Mobile { .. })),
 	)?;
 	for (index, block) in blocks.iter().enumerate() {
-		if let BlockEncoding::FileSystem { root: Some(root), .. } = block {
-			writeln!(out, "root block={index:#x} slot={} sequence={:#x}", root.slot, root.sequence)?;
+		match block {
+			BlockEncoding::FileSystem { root: Some(root), .. } => {
+				writeln!(out, "root block={index:#x} slot={} sequence={:#x}", root.slot, root.sequence)?;
+			}
+			BlockEncoding::Mobile { sequence, versions, nearest } => {
+				writeln!(out, "mobile block={index:#x} sequence={sequence:#x} versions={versions} nearest={nearest}")?;
+			}
+			_ => {}
 		}
 	}
 	Ok(())
