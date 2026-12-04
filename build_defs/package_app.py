@@ -7,7 +7,8 @@ Usage: build_defs/package_app.py --version VERSION --target TRIPLE
 
 Runs from the repository root on the platform it packages for:
 - x86_64-unknown-linux-gnu: `Acceleration-VERSION-x86_64.flatpak`, a single-file Flatpak bundle.
-  Needs `flatpak` with the org.freedesktop.Platform runtime of FLATPAK_BRANCH installed.
+  Needs `flatpak` with the org.freedesktop.Platform runtime and org.freedesktop.Sdk of
+  FLATPAK_BRANCH installed.
 - aarch64-apple-darwin: `Acceleration-VERSION-macos-arm64.dmg` holding `Acceleration.app`.
 - x86_64-pc-windows-msvc: `Acceleration-VERSION-windows-x86_64-portable.zip` holding an
   `Acceleration` directory with `Acceleration.exe`.

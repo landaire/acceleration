@@ -70,16 +70,17 @@ jobs:
           devenv shell -- python3 build_defs/package_release.py
           --version "$VERSION" --target "$TARGET" --out-dir dist
 
-      # The Flatpak bundle needs flatpak and the runtime it targets
-      # (FLATPAK_BRANCH in build_defs/package_app.py); patchelf removes a
-      # runpath the dev shell may add.
+      # The Flatpak bundle needs flatpak and the runtime and SDK it targets
+      # (FLATPAK_BRANCH in build_defs/package_app.py; build-init requires the
+      # SDK although nothing is compiled in it); patchelf removes a runpath the
+      # dev shell may add.
       - name: Install Flatpak
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y flatpak
           flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//26.08
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08
           nix profile install nixpkgs#patchelf
 
       - name: Package the desktop app
