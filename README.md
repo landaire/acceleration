@@ -9,6 +9,7 @@ Libraries and tools for Xbox 360 file formats.
 - Reimplement the kernel's AES, RSA and RotSumSha primitives (`xecrypt`).
 - Read, edit and create XContent packages (CON/LIVE/PIRS over STFS or SVOD): browse and change their files through one read/write filesystem, edit their metadata, and commit the changes in place, rehashed and signed (`xcontent`, `stfs`, `svod`).
 - List and extract the files of Xbox and Xbox 360 game disc images (`gdf`, `acceleration`).
+- Unpack Xbox Live Marketplace downloads (XCP), decrypting cabinets with their package key, and open the package inside (`xcp`, `acceleration`).
 - Inspect devkit flash captures and their internal memory unit, and compile shadowboot images (`xflash`, `shadowboot`).
 - List, extract and recover files of FATX volumes, including deleted ones, and format and change volumes in image files (`fatx`, `fatxtool`).
 - Identify hard disk, memory unit and USB storage images, list their partitions, and write devkit partition tables (`xenon_disk`, `fatxtool`).
@@ -30,6 +31,7 @@ Libraries and tools for Xbox 360 file formats.
 | [`shadowboot`](crates/shadowboot/) | Layer compiler for deanxbox shadowboot images |
 | [`expansion`](crates/expansion/) | Builder, devkit signer and verifier for hypervisor expansion packages (HXPC) |
 | [`xcontent`](crates/xcontent/) | XContent package (CON/LIVE/PIRS) reader, editor, builder and signer |
+| [`xcp`](crates/xcp/) | Sans-io reader for Xbox Live Marketplace downloads (XCP): encrypted or plain cabinets and compressed SVOD packages |
 | [`stfs`](crates/stfs/) | STFS read/write filesystem and VFS |
 | [`gdf`](crates/gdf/) | Reader for Xbox and Xbox 360 game disc images (GDF, also called XDVDFS), with a VFS |
 | [`system_update`](crates/system_update/) | Installs a system update package over a set of system flash files |
@@ -37,6 +39,7 @@ Libraries and tools for Xbox 360 file formats.
 | [`xenon_types`](crates/xenon_types/) | Shared newtypes (`TitleId`, `Sha1Hash`, `AesKey`, etc.) |
 | [`xenon_io`](crates/xenon_io/) | Sans-io machine, read driver and integrity-check types shared by the storage readers |
 | [`xenon_disk`](crates/xenon_disk/) | Partition layouts, devkit partition tables and device detection for hard disks, memory units and USB storage |
+| [`acceleration_ui`](crates/ui/) | Desktop and web app for packages, executables, FATX volumes, flash images, keyvaults, shadowboot images, game discs and devkits |
 
 ## Executables
 

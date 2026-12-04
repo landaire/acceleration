@@ -19,6 +19,7 @@ members = [
 	"crates/xflash",
 	"crates/xex2-ffi",
 	"crates/xex2ool",
+	"crates/xcp",
 	"crates/xenon_io",
 	"crates/xenon_disk",
 	"crates/xenon_lzx",

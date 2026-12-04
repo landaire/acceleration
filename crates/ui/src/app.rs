@@ -1,518 +1,811 @@
-use std::io::Cursor;
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::mpsc::Receiver;
-use std::sync::mpsc::Sender;
-use std::sync::mpsc::channel;
+use std::collections::HashMap;
 
-use egui::Image;
-use egui::ImageSource;
+use egui::Align;
+use egui::Key;
+use egui::KeyboardShortcut;
+use egui::Layout;
+use egui::Modifiers;
+use egui::Pos2;
+use egui::Rect;
+use egui::RichText;
 use egui::Ui;
-use egui_extras::Column;
+use egui::WidgetText;
+use egui_dock::DockArea;
+use egui_dock::DockState;
+use egui_dock::NodePath;
+use egui_dock::TabViewer;
+use egui_phosphor::regular as icons;
 
-use egui::Label;
-use egui::Sense;
-use egui::Spinner;
-use log::info;
-use rfd::AsyncFileDialog;
-#[cfg(not(target_arch = "wasm32"))]
-use rfd::FileDialog;
-use stfs::SliceSource;
-use vfs::VfsPath;
-use xcontent::Package;
-use xcontent::XContentHeader;
+use crate::detect::FileKind;
+use crate::io::FileHandle;
+use crate::notify::Notifier;
+use crate::settings::Settings;
+use crate::tasks::Task;
+use crate::tasks::TaskSlot;
+use crate::theme;
+use crate::theme::ThemeChoice;
+use crate::tools::AppRequest;
+use crate::tools::Dropped;
+use crate::tools::Tool;
+use crate::tools::ToolContext;
+use crate::tools::ToolKind;
+use crate::views::settings::SettingsView;
+use crate::views::start;
 
-#[cfg(target_arch = "wasm32")]
-use eframe::wasm_bindgen;
-#[cfg(target_arch = "wasm32")]
-use eframe::wasm_bindgen::prelude::*;
+const STORAGE_KEY: &str = "acceleration";
 
-use zip::write::SimpleFileOptions;
-
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen]
-extern "C" {
-	fn download_file(file: &web_sys::File);
+/// What a tab shows.
+enum TabContent {
+	Start,
+	Settings(SettingsView),
+	Tool(Box<dyn Tool>),
 }
 
-#[derive(Debug)]
-struct XContentPackageReference {
-	header: XContentHeader,
-	fs: VfsPath,
+pub struct Tab {
+	id: u64,
+	content: TabContent,
 }
 
-enum BackgroundTaskMessage {
-	StfsPackageRead(PathBuf, Arc<XContentPackageReference>),
-	ZipFileUpdate(String),
-	ZipDone,
+/// The kind of a tab, which is what the layout keeps between sessions. Open files are not kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum TabSpec {
+	Start,
+	Settings,
+	Tool(ToolKind),
 }
 
-/// We derive Deserialize/Serialize so we can persist app state on shutdown.
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(default)] // if we add new fields, give them default values when deserializing old state
-pub struct AccelerationApp {
-	active_stfs_file: Option<PathBuf>,
-
-	#[serde(skip)]
-	stfs_package: Option<Arc<XContentPackageReference>>,
-
-	#[serde(skip)]
-	stfs_package_display_image: Option<Vec<u8>>,
-
-	#[serde(skip)]
-	stfs_package_title_image: Option<Vec<u8>>,
-
-	#[serde(skip)]
-	send: Sender<BackgroundTaskMessage>,
-
-	#[serde(skip)]
-	recv: Receiver<BackgroundTaskMessage>,
-
-	#[serde(skip)]
-	status_message: Option<String>,
-
-	#[serde(skip)]
-	package_files: Vec<StfsFileModel>,
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Persisted {
+	settings: Settings,
+	layout: Option<DockState<TabSpec>>,
 }
 
-#[derive(Debug)]
-struct StfsFileModel {
-	name: String,
-	path: String,
-	size: String,
-	file_ref: VfsPath,
+/// Requests from the tab strip and the start page.
+enum ShellRequest {
+	NewTab {
+		spec: TabSpec,
+		leaf: Option<NodePath>,
+	},
+	PickFile,
+	/// A tab with unsaved changes was asked to close.
+	ConfirmClose(u64),
 }
 
-impl Default for AccelerationApp {
-	fn default() -> Self {
-		let (send, recv) = channel();
-		Self {
-			active_stfs_file: None,
-			stfs_package: None,
-			stfs_package_display_image: None,
-			stfs_package_title_image: None,
-			send,
-			recv,
-			status_message: None,
-			package_files: Vec::new(),
-		}
-	}
+/// Files being identified before they open, and where they were dropped.
+struct Opening {
+	target: Option<u64>,
+	pointer: Option<Pos2>,
+	task: Task<Vec<Dropped>>,
 }
 
-impl AccelerationApp {
-	/// Called once before the first frame.
+/// An action chosen in the command palette.
+#[derive(Clone)]
+enum PaletteAction {
+	NewTab(ToolKind),
+	Launch(ToolKind, &'static str),
+	TabCommand(&'static str),
+	OpenFile,
+	OpenSettings,
+	Theme(ThemeChoice),
+	Start,
+}
+
+pub struct App {
+	dock: DockState<Tab>,
+	settings: Settings,
+	notify: Notifier,
+	next_tab_id: u64,
+	requests: Vec<AppRequest>,
+	shell_requests: Vec<ShellRequest>,
+	openings: Vec<Opening>,
+	picking: TaskSlot<Option<FileHandle>>,
+	palette: egui_palette::State,
+	tab_rects: HashMap<u64, Rect>,
+	/// Tab buttons in the tab strips, so a drop on an inactive tab reaches that tab.
+	tab_headers: HashMap<u64, Rect>,
+	drop_pointer: Option<Pos2>,
+	/// A tab with unsaved changes waiting for the user to confirm closing it.
+	confirm_close: Option<u64>,
+	/// Set while the user is asked whether to quit with unsaved changes.
+	confirm_exit: bool,
+	/// Set once the user chose to quit without saving.
+	exit_confirmed: bool,
+}
+
+impl App {
 	pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-		// This is also where you can customized the look at feel of egui using
-		// `cc.egui_ctx.set_visuals` and `cc.egui_ctx.set_fonts`.
+		theme::install(&cc.egui_ctx);
 
-		// Load previous app state (if any).
-		// Note that you must enable the `persistence` feature for this to work.
-		if let Some(storage) = cc.storage {
-			return eframe::get_value(storage, eframe::APP_KEY).unwrap_or_default();
+		let persisted: Persisted =
+			cc.storage.and_then(|storage| eframe::get_value(storage, STORAGE_KEY)).unwrap_or_default();
+		theme::apply(&cc.egui_ctx, persisted.settings.theme);
+
+		let mut app = Self {
+			dock: DockState::new(Vec::new()),
+			settings: persisted.settings,
+			notify: Notifier::new(),
+			next_tab_id: 0,
+			requests: Vec::new(),
+			shell_requests: Vec::new(),
+			openings: Vec::new(),
+			picking: TaskSlot::new(),
+			palette: egui_palette::State::default(),
+			tab_rects: HashMap::new(),
+			tab_headers: HashMap::new(),
+			drop_pointer: None,
+			confirm_close: None,
+			confirm_exit: false,
+			exit_confirmed: false,
+		};
+
+		// A layout saved where the Devkit tool runs may be restored where it cannot.
+		let layout = persisted
+			.layout
+			.map(|mut layout| {
+				layout.retain_tabs(|spec| !matches!(spec, TabSpec::Tool(kind) if !kind.is_available()));
+				layout
+			})
+			.filter(|layout| layout.iter_all_tabs().next().is_some());
+		app.dock = match layout {
+			Some(layout) => {
+				let mut next_id = 0;
+				let mut dock = layout.map_tabs(|spec| {
+					next_id += 1;
+					Tab { id: next_id, content: content_for(*spec) }
+				});
+				// Document tabs are dropped when the layout is saved, which can leave a leaf's
+				// active index past its last tab; such a leaf draws nothing until clicked.
+				for (_, leaf) in dock.iter_leaves_mut() {
+					if leaf.active.0 >= leaf.tabs.len() {
+						leaf.active = egui_dock::TabIndex(leaf.tabs.len().saturating_sub(1));
+					}
+				}
+				app.next_tab_id = next_id;
+				dock
+			}
+			None => DockState::new(vec![app.make_tab(TabSpec::Start)]),
+		};
+
+		app
+	}
+
+	fn make_tab(&mut self, spec: TabSpec) -> Tab {
+		self.make_tab_with(content_for(spec))
+	}
+
+	fn make_tab_with(&mut self, content: TabContent) -> Tab {
+		self.next_tab_id += 1;
+
+		Tab { id: self.next_tab_id, content }
+	}
+
+	/// Adds `tab` next to the focused one and focuses it, so its commands are in the palette
+	/// right away, including after a drop that opened it.
+	fn push_tab(&mut self, tab: Tab) {
+		let id = tab.id;
+		self.dock.push_to_focused_leaf(tab);
+		if let Some(path) = self.dock.find_tab_from(|tab| tab.id == id) {
+			let _ = self.dock.set_active_tab(path);
+			self.dock.set_focused_node_and_surface(NodePath { surface: path.surface, node: path.node });
+		}
+	}
+
+	fn open_tool(&mut self, tool: Box<dyn Tool>) {
+		let tab = self.make_tab_with(TabContent::Tool(tool));
+		self.push_tab(tab);
+	}
+
+	/// Focuses the settings tab, opening it when it is closed.
+	fn show_settings(&mut self) {
+		let existing = self.dock.find_tab_from(|tab| matches!(tab.content, TabContent::Settings(_)));
+		match existing {
+			Some(path) => {
+				let _ = self.dock.set_active_tab(path);
+				self.dock.set_focused_node_and_surface(NodePath { surface: path.surface, node: path.node });
+			}
+			None => {
+				let tab = self.make_tab(TabSpec::Settings);
+				self.push_tab(tab);
+			}
+		}
+	}
+
+	fn tool_context<'a>(
+		settings: &'a mut Settings,
+		notify: &'a mut Notifier,
+		requests: &'a mut Vec<AppRequest>,
+	) -> ToolContext<'a> {
+		ToolContext { settings, notify, requests }
+	}
+
+	/// Identifies `files` in the background, then hands them to the tab under the pointer or to
+	/// new tabs.
+	fn begin_opening(
+		&mut self,
+		ctx: &egui::Context,
+		files: Vec<FileHandle>,
+		target: Option<u64>,
+		pointer: Option<Pos2>,
+	) {
+		if files.is_empty() {
+			return;
 		}
 
-		Default::default()
+		let task = Task::spawn(ctx, async move {
+			let mut dropped = Vec::with_capacity(files.len());
+			for file in files {
+				#[cfg(not(target_arch = "wasm32"))]
+				if let FileHandle::Native(native) = &file
+					&& native.path().is_dir()
+				{
+					dropped.push(Dropped::Folder(crate::io::FolderHandle::new(native.path().to_path_buf())));
+					continue;
+				}
+				let kind = FileKind::detect(&file).await;
+				dropped.push(Dropped::File { file, kind });
+			}
+			dropped
+		});
+		self.openings.push(Opening { target, pointer, task });
 	}
-}
 
-async fn open_stfs_package(sender: Sender<BackgroundTaskMessage>) -> anyhow::Result<()> {
-	let task = AsyncFileDialog::new().pick_file();
-	if let Some(file) = task.await {
-		#[cfg(not(target_arch = "wasm32"))]
-		let file_path = file.path().to_owned();
+	fn finish_openings(&mut self) {
+		let mut finished = Vec::new();
+		self.openings.retain_mut(|opening| match opening.task.take() {
+			Some(dropped) => {
+				finished.push((opening.target, opening.pointer, dropped));
+				false
+			}
+			None => true,
+		});
+
+		for (target, pointer, dropped) in finished {
+			let rest = self.offer_to_tab(target, pointer, dropped);
+			self.open_in_new_tabs(rest);
+		}
+	}
+
+	fn offer_to_tab(&mut self, target: Option<u64>, pointer: Option<Pos2>, dropped: Vec<Dropped>) -> Vec<Dropped> {
+		let Some(target) = target else {
+			return dropped;
+		};
+		let Self { dock, settings, notify, requests, .. } = self;
+		let Some((_, tab)) = dock.iter_all_tabs_mut().find(|(_, tab)| tab.id == target) else {
+			return dropped;
+		};
+		let TabContent::Tool(tool) = &mut tab.content else {
+			return dropped;
+		};
+		let mut cx = Self::tool_context(settings, notify, requests);
+
+		tool.drop_files(dropped, pointer, &mut cx)
+	}
+
+	fn open_in_new_tabs(&mut self, dropped: Vec<Dropped>) {
+		for item in dropped {
+			match item {
+				Dropped::File { file, kind } => {
+					let Some(tool_kind) = kind.tool() else {
+						self.notify.warning(format!("{} is not a file this app opens", file.name()));
+						continue;
+					};
+					let mut tool = tool_kind.create();
+					let mut cx = Self::tool_context(&mut self.settings, &mut self.notify, &mut self.requests);
+					tool.open(file, &mut cx);
+					self.open_tool(tool);
+				}
+				Dropped::Folder(folder) => {
+					let mut tool = ToolKind::Fatx.create();
+					let mut cx = Self::tool_context(&mut self.settings, &mut self.notify, &mut self.requests);
+					let rest = tool.drop_files(vec![Dropped::Folder(folder)], None, &mut cx);
+					if !rest.is_empty() {
+						self.notify.warning("The folder is not a USB storage folder");
+						continue;
+					}
+					self.open_tool(tool);
+				}
+			}
+		}
+	}
+
+	fn handle_requests(&mut self, ctx: &egui::Context) {
+		for request in std::mem::take(&mut self.requests) {
+			match request {
+				AppRequest::OpenFile(file) => self.begin_opening(ctx, vec![file], None, None),
+				AppRequest::OpenFileIn(kind, file) => {
+					let mut tool = kind.create();
+					let mut cx = Self::tool_context(&mut self.settings, &mut self.notify, &mut self.requests);
+					tool.open(file, &mut cx);
+					self.open_tool(tool);
+				}
+				AppRequest::OpenTool(tool) => self.open_tool(tool),
+			}
+		}
+
+		for request in std::mem::take(&mut self.shell_requests) {
+			match request {
+				ShellRequest::NewTab { spec: TabSpec::Settings, .. } => self.show_settings(),
+				ShellRequest::NewTab { spec, leaf } => {
+					if let Some(leaf) = leaf {
+						self.dock.set_focused_node_and_surface(leaf);
+					}
+					let tab = self.make_tab(spec);
+					self.push_tab(tab);
+				}
+				ShellRequest::PickFile => self.picking.set(crate::io::pick_file(ctx, &[])),
+				ShellRequest::ConfirmClose(id) => self.confirm_close = Some(id),
+			}
+		}
+
+		if let Some(picked) = self.picking.poll() {
+			self.begin_opening(ctx, picked.into_iter().collect(), None, None);
+		}
+	}
+
+	/// Asks before closing a tab whose changes are not saved.
+	fn confirm_close_dialog(&mut self, ctx: &egui::Context) {
+		let Some(id) = self.confirm_close else {
+			return;
+		};
+		let Some(path) = self.dock.find_tab_from(|tab| tab.id == id) else {
+			self.confirm_close = None;
+			return;
+		};
+		let title = match &self.dock[path.surface][path.node].tabs().and_then(|tabs| tabs.get(path.tab.0)) {
+			Some(Tab { content: TabContent::Tool(tool), .. }) => tool.title(),
+			_ => String::new(),
+		};
+
+		let mut close = false;
+		let mut cancel = false;
+		let response = egui::Modal::new(egui::Id::unique("confirm close")).show(ctx, |ui| {
+			ui.set_width(360.0);
+			ui.label(RichText::new(format!("Close {title}?")).strong());
+			ui.add_space(4.0);
+			ui.label("Its changes are not saved and will be lost.");
+			ui.add_space(10.0);
+			ui.horizontal(|ui| {
+				if ui.button(format!("{}  Close without saving", icons::TRASH)).clicked() {
+					close = true;
+				}
+				if ui.button("Cancel").clicked() {
+					cancel = true;
+				}
+			});
+		});
+		if response.should_close() {
+			cancel = true;
+		}
+
+		if close {
+			let _ = self.dock.remove_tab(path);
+		}
+		if close || cancel {
+			self.confirm_close = None;
+		}
+	}
+
+	fn unsaved_tab_count(&self) -> usize {
+		self.dock
+			.iter_all_tabs()
+			.filter(|(_, tab)| matches!(&tab.content, TabContent::Tool(tool) if tool.has_unsaved_changes()))
+			.count()
+	}
+
+	/// Holds a window close while tabs have unsaved changes and asks first. The browser has
+	/// no such request; the page asks through its unload prompt instead.
+	fn guard_exit(&mut self, ctx: &egui::Context) {
 		#[cfg(target_arch = "wasm32")]
-		let file_path = PathBuf::from(file.file_name());
+		crate::io::guard_unload(self.unsaved_tab_count() > 0);
 
-		let source = Arc::new(SliceSource(file.read().await));
-		let package = Package::open_stfs(&*source)?;
-		let package_ref =
-			XContentPackageReference { header: package.parsed_header()?, fs: VfsPath::new(package.vfs(source)) };
+		if ctx.input(|input| input.viewport().close_requested()) && !self.exit_confirmed && self.unsaved_tab_count() > 0
+		{
+			ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+			self.confirm_exit = true;
+		}
+		if !self.confirm_exit {
+			return;
+		}
 
-		sender
-			.send(BackgroundTaskMessage::StfsPackageRead(file_path, Arc::new(package_ref)))
-			.expect("failed to send parsed STFS package to main thread");
-	}
-	Ok(())
-}
+		let unsaved = self.unsaved_tab_count();
+		let mut quit = false;
+		let mut cancel = false;
+		let response = egui::Modal::new(egui::Id::unique("confirm exit")).show(ctx, |ui| {
+			ui.set_width(360.0);
+			ui.label(RichText::new("Quit Acceleration?").strong());
+			ui.add_space(4.0);
+			let tabs = if unsaved == 1 { "1 tab has".to_owned() } else { format!("{unsaved} tabs have") };
+			ui.label(format!("{tabs} changes that are not saved and will be lost."));
+			ui.add_space(10.0);
+			ui.horizontal(|ui| {
+				if ui.button(format!("{}  Quit without saving", icons::SIGN_OUT)).clicked() {
+					quit = true;
+				}
+				if ui.button("Cancel").clicked() {
+					cancel = true;
+				}
+			});
+		});
+		if response.should_close() {
+			cancel = true;
+		}
 
-#[cfg(not(target_arch = "wasm32"))]
-fn save_file(file: VfsPath) -> anyhow::Result<()> {
-	if let Some(path) = FileDialog::new().set_file_name(file.filename().as_str()).save_file() {
-		let mut out_file = std::fs::File::create(path).expect("failed to create output file");
-		std::io::copy(&mut file.open_file()?, &mut out_file)?;
-	}
-
-	Ok(())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn save_file(file: VfsPath) -> anyhow::Result<()> {
-	let mut out = Vec::with_capacity(file.file_size);
-	std::io::copy(&mut file.open_file()?, &mut out)?;
-
-	unsafe {
-		download_file(gloo_file::File::new(file.filename().as_str(), out.as_slice()).as_ref());
-	}
-
-	Ok(())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn extract_all(root: VfsPath) -> anyhow::Result<()> {
-	use std::fs::File;
-
-	if let Some(folder_root) = FileDialog::new().set_file_name("GAME_NAME_HERE").pick_folder() {
-		// We're extracting a dir
-		for file in root.walk_dir()? {
-			let file = file?;
-			let target_path = folder_root.join(&file.as_str().strip_prefix(root.parent().as_str()).unwrap()[1..]);
-			if file.is_dir()? {
-				std::fs::create_dir_all(&target_path)?;
-			} else {
-				let mut out_file = File::create(&target_path)?;
-				println!("writing output file: {:?}, {:?}", target_path, file.metadata()?);
-				std::io::copy(&mut file.open_file()?, &mut out_file)?;
-			}
+		if quit {
+			self.exit_confirmed = true;
+			ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+		}
+		if quit || cancel {
+			self.confirm_exit = false;
 		}
 	}
 
-	Ok(())
-}
-
-fn create_zip(path: VfsPath, sender: Sender<BackgroundTaskMessage>) -> anyhow::Result<Vec<u8>> {
-	let mut zip_contents = Vec::new();
-	let writer = Cursor::new(&mut zip_contents);
-	let mut zip = zip::ZipWriter::new(writer);
-	let options =
-		SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).unix_permissions(0o755);
-
-	for file in path.read_dir()? {
-		let path_str = file.as_str().to_owned();
-		match file.metadata()?.file_type {
-			vfs::VfsFileType::File => {
-				zip.start_file(path_str.clone(), options)?;
-				let mut reader = file.open_file()?;
-				std::io::copy(&mut reader, &mut zip)?;
+	/// Tracks hovered files and opens dropped ones.
+	fn handle_drops(&mut self, ctx: &egui::Context) {
+		let (hovering, dropped, pointer) = ctx.input(|input| {
+			(!input.raw.hovered_files.is_empty(), input.raw.dropped_files.clone(), input.pointer.latest_pos())
+		});
+		// The browser reports no pointer movement during a file drag, only drag events.
+		#[cfg(target_arch = "wasm32")]
+		let pointer = crate::io::drag_pointer(ctx).or(pointer);
+		if hovering {
+			if let Some(pointer) = pointer {
+				self.drop_pointer = Some(pointer);
 			}
-			vfs::VfsFileType::Directory => {
-				zip.add_directory(path_str.clone(), options)?;
-			}
+			self.paint_drop_overlay(ctx);
+		}
+		if dropped.is_empty() {
+			return;
 		}
 
-		let _ = sender.send(BackgroundTaskMessage::ZipFileUpdate(path_str));
+		let pointer = self.drop_pointer.take().or(pointer);
+		let header = pointer
+			.and_then(|pointer| self.tab_headers.iter().find(|(_, rect)| rect.contains(pointer)).map(|(id, _)| *id));
+		if let Some(id) = header
+			&& let Some(path) = self.dock.find_tab_from(|tab| tab.id == id)
+		{
+			let _ = self.dock.set_active_tab(path);
+		}
+		let target = header
+			.or_else(|| {
+				pointer.and_then(|pointer| {
+					self.tab_rects.iter().find(|(_, rect)| rect.contains(pointer)).map(|(id, _)| *id)
+				})
+			})
+			.or_else(|| self.dock.find_active_focused().map(|(_, tab)| tab.id));
+		let files: Vec<FileHandle> = dropped.iter().filter_map(FileHandle::from_dropped).collect();
+		self.begin_opening(ctx, files, target, pointer);
 	}
 
-	zip.finish().expect("failed to finish zip");
-	drop(zip);
-
-	let _ = sender.send(BackgroundTaskMessage::ZipDone);
-
-	Ok(zip_contents)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn save_as_zip(path: VfsPath, sender: Sender<BackgroundTaskMessage>) -> anyhow::Result<()> {
-	if let Some(zip_path) = FileDialog::new().set_file_name("package.zip").save_file() {
-		std::fs::write(zip_path, create_zip(path, sender)?.as_slice()).expect("failed to write out zip file");
-	}
-
-	Ok(())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn save_as_zip(path: VfsPath, sender: Sender<BackgroundTaskMessage>) -> anyhow::Result<()> {
-	let contents = create_zip(path, sender)?;
-	unsafe {
-		download_file(
-			gloo_file::File::new(
-				format!("{}.zip", stfs_package.header.display_name.as_str()).as_str(),
-				contents.as_slice(),
-			)
-			.as_ref(),
+	fn paint_drop_overlay(&self, ctx: &egui::Context) {
+		let screen = ctx.content_rect();
+		let rect = self
+			.drop_pointer
+			.and_then(|pointer| {
+				let header = self.tab_headers.values().find(|rect| rect.contains(pointer));
+				header.or_else(|| self.tab_rects.values().find(|rect| rect.contains(pointer))).copied()
+			})
+			.unwrap_or(screen);
+		let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("drop overlay")));
+		let dark = ctx.global_style().visuals.dark_mode;
+		let (fill, stroke, text) = if dark {
+			(egui::Color32::from_black_alpha(150), egui::Color32::from_gray(200), egui::Color32::from_gray(230))
+		} else {
+			(egui::Color32::from_white_alpha(170), egui::Color32::from_gray(60), egui::Color32::from_gray(20))
+		};
+		painter.rect_filled(rect, 0.0, fill);
+		painter.rect_stroke(rect.shrink(6.0), 6.0, egui::Stroke::new(1.5, stroke), egui::StrokeKind::Inside);
+		painter.text(
+			rect.center(),
+			egui::Align2::CENTER_CENTER,
+			format!("{}  Drop to open", icons::DOWNLOAD_SIMPLE),
+			egui::FontId::proportional(18.0),
+			text,
 		);
 	}
 
-	Ok(())
-}
+	fn top_bar(&mut self, ui: &mut Ui) {
+		egui::Panel::top("top bar").exact_size(38.0).show(ui, |ui| {
+			ui.horizontal_centered(|ui| {
+				ui.add_space(4.0);
+				ui.label(RichText::new("Acceleration").strong());
+				ui.add_space(10.0);
 
-fn human_readable_size(size: u64) -> String {
-	const KB: u64 = 1024;
-	const MB: u64 = KB * KB;
-	const GB: u64 = KB * KB * KB;
+				if ui.button(format!("{}  Open", icons::FOLDER_OPEN)).clicked() {
+					self.shell_requests.push(ShellRequest::PickFile);
+				}
+				ui.menu_button(format!("{}  New", icons::PLUS), |ui| {
+					for kind in ToolKind::available() {
+						if ui.button(format!("{}  {}", kind.icon(), kind.name())).clicked() {
+							self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Tool(kind), leaf: None });
+						}
+					}
+					ui.separator();
+					if ui.button(format!("{}  Start", icons::HOUSE)).clicked() {
+						self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Start, leaf: None });
+					}
+				});
 
-	const BYTES_END: u64 = KB - 1;
-	const KB_END: u64 = MB - 1;
-	const MB_END: u64 = GB - 1;
+				ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+					ui.add_space(4.0);
+					if ui
+						.add(egui::Button::new(RichText::new(icons::GEAR_SIX).size(16.0)).frame(false))
+						.on_hover_text("Settings")
+						.clicked()
+					{
+						self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Settings, leaf: None });
+					}
+					let palette_hint = format!(
+						"{}  Commands  {}",
+						icons::MAGNIFYING_GLASS,
+						ui.ctx().format_shortcut(&palette_shortcut())
+					);
+					if ui.button(palette_hint).clicked() {
+						self.palette.open();
+					}
+				});
+			});
+		});
+	}
 
-	match size {
-		0..=BYTES_END => {
-			format!("{} Bytes", size)
+	fn palette_entries(&mut self) -> Vec<egui_palette::Entry<'static, PaletteAction>> {
+		let mut entries = Vec::new();
+
+		if let Some((_, tab)) = self.dock.find_active_focused()
+			&& let TabContent::Tool(tool) = &tab.content
+		{
+			let name = tool.kind().name();
+			for command in tool.commands() {
+				entries.push(
+					egui_palette::Entry::new(command.title, PaletteAction::TabCommand(command.id))
+						.with_subtitle(name)
+						.with_icon_glyph(tool.kind().icon()),
+				);
+			}
 		}
-		KB..=KB_END => {
-			format!("{} KB", size / KB)
+
+		entries
+			.push(egui_palette::Entry::new("Open file", PaletteAction::OpenFile).with_icon_glyph(icons::FOLDER_OPEN));
+		for kind in ToolKind::available() {
+			for command in kind.launch_commands() {
+				entries.push(
+					egui_palette::Entry::new(command.title, PaletteAction::Launch(kind, command.id))
+						.with_icon_glyph(kind.icon()),
+				);
+			}
 		}
-		MB..=MB_END => {
-			format!("{} MB", size / MB)
+		for kind in ToolKind::available() {
+			entries.push(
+				egui_palette::Entry::new(format!("New {} tab", kind.name()), PaletteAction::NewTab(kind))
+					.with_icon_glyph(kind.icon()),
+			);
 		}
-		_ => {
-			format!("{} GB", size / GB)
+		entries.push(egui_palette::Entry::new("Start page", PaletteAction::Start).with_icon_glyph(icons::HOUSE));
+		entries
+			.push(egui_palette::Entry::new("Settings", PaletteAction::OpenSettings).with_icon_glyph(icons::GEAR_SIX));
+		for choice in ThemeChoice::ALL {
+			entries.push(
+				egui_palette::Entry::new(format!("Theme: {}", choice.label()), PaletteAction::Theme(choice))
+					.with_icon_glyph(icons::PALETTE),
+			);
+		}
+
+		entries
+	}
+
+	fn command_palette(&mut self, ctx: &egui::Context) {
+		if ctx.input_mut(|input| input.consume_shortcut(&palette_shortcut())) {
+			if self.palette.open {
+				self.palette.close();
+			} else {
+				self.palette.open();
+			}
+		}
+		if !self.palette.open {
+			return;
+		}
+
+		let entries = self.palette_entries();
+		let Some(egui_palette::Outcome::Picked { data, .. }) =
+			egui_palette::show(ctx, &mut self.palette, &entries, "Type a command")
+		else {
+			return;
+		};
+		self.palette.close();
+
+		match data {
+			PaletteAction::NewTab(kind) => {
+				self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Tool(kind), leaf: None })
+			}
+			PaletteAction::Launch(kind, id) => {
+				let mut tool = kind.create();
+				let mut cx = Self::tool_context(&mut self.settings, &mut self.notify, &mut self.requests);
+				tool.run_command(id, &mut cx);
+				self.open_tool(tool);
+			}
+			PaletteAction::TabCommand(id) => {
+				let Self { dock, settings, notify, requests, .. } = self;
+				if let Some((_, tab)) = dock.find_active_focused()
+					&& let TabContent::Tool(tool) = &mut tab.content
+				{
+					let mut cx = Self::tool_context(settings, notify, requests);
+					tool.run_command(id, &mut cx);
+				}
+			}
+			PaletteAction::OpenFile => self.shell_requests.push(ShellRequest::PickFile),
+			PaletteAction::OpenSettings => {
+				self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Settings, leaf: None })
+			}
+			PaletteAction::Theme(choice) => {
+				self.settings.theme = choice;
+				theme::apply(ctx, choice);
+			}
+			PaletteAction::Start => self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Start, leaf: None }),
 		}
 	}
 }
 
-impl eframe::App for AccelerationApp {
-	/// Called by the frame work to save state before shutdown.
+impl eframe::App for App {
+	fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+		let ctx = ui.ctx().clone();
+
+		self.top_bar(ui);
+
+		self.tab_rects.clear();
+		self.tab_headers.clear();
+		let has_tabs = self.dock.iter_all_tabs().next().is_some();
+		if has_tabs {
+			let style = theme::dock_style(&ctx.global_style());
+			let mut viewer = Viewer {
+				settings: &mut self.settings,
+				notify: &mut self.notify,
+				requests: &mut self.requests,
+				shell_requests: &mut self.shell_requests,
+				tab_rects: &mut self.tab_rects,
+				tab_headers: &mut self.tab_headers,
+			};
+			DockArea::new(&mut self.dock)
+				.id(egui::Id::unique("dock"))
+				.style(style)
+				.show_add_buttons(true)
+				.show_add_popup(true)
+				.show_leaf_collapse_buttons(false)
+				.show_leaf_close_all_buttons(false)
+				.show_inside(ui, &mut viewer);
+		} else {
+			egui::CentralPanel::default().show(ui, |ui| {
+				start::show(ui, &mut |spec| match spec {
+					start::StartAction::New(kind) => {
+						self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Tool(kind), leaf: None })
+					}
+					start::StartAction::Open => self.shell_requests.push(ShellRequest::PickFile),
+				})
+			});
+		}
+
+		self.confirm_close_dialog(&ctx);
+		self.guard_exit(&ctx);
+		self.handle_drops(&ctx);
+		self.command_palette(&ctx);
+		self.handle_requests(&ctx);
+		self.finish_openings();
+		self.notify.show(&ctx);
+	}
+
 	fn save(&mut self, storage: &mut dyn eframe::Storage) {
-		eframe::set_value(storage, eframe::APP_KEY, self);
+		// Open documents are not kept, so a tab showing one would come back empty; only empty
+		// tool tabs, the start page and settings are restored.
+		let layout = self.dock.filter_map_tabs(|tab| match &tab.content {
+			TabContent::Start => Some(TabSpec::Start),
+			TabContent::Settings(_) => Some(TabSpec::Settings),
+			TabContent::Tool(tool) if tool.has_document() => None,
+			TabContent::Tool(tool) => Some(TabSpec::Tool(tool.kind())),
+		});
+		let persisted = Persisted { settings: self.settings.clone(), layout: Some(layout) };
+		eframe::set_value(storage, STORAGE_KEY, &persisted);
+	}
+}
+
+fn content_for(spec: TabSpec) -> TabContent {
+	match spec {
+		TabSpec::Start => TabContent::Start,
+		TabSpec::Settings => TabContent::Settings(SettingsView::new()),
+		TabSpec::Tool(kind) => TabContent::Tool(kind.create()),
+	}
+}
+
+fn palette_shortcut() -> KeyboardShortcut {
+	KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::P)
+}
+
+struct Viewer<'a> {
+	settings: &'a mut Settings,
+	notify: &'a mut Notifier,
+	requests: &'a mut Vec<AppRequest>,
+	shell_requests: &'a mut Vec<ShellRequest>,
+	tab_rects: &'a mut HashMap<u64, Rect>,
+	tab_headers: &'a mut HashMap<u64, Rect>,
+}
+
+impl TabViewer for Viewer<'_> {
+	type Tab = Tab;
+
+	fn id(&mut self, tab: &mut Tab) -> egui::Id {
+		egui::Id::unique(("tab", tab.id))
 	}
 
-	/// Called each time the UI needs repainting, which may be many times per second.
-	/// Put your widgets into a `SidePanel`, `TopPanel`, `CentralPanel`, `Window` or `Area`.
-	fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-		let Self {
-			active_stfs_file,
-			stfs_package,
-			stfs_package_display_image,
-			stfs_package_title_image,
-			send,
-			recv,
-			status_message,
-			package_files,
-		} = self;
+	fn title(&mut self, tab: &mut Tab) -> WidgetText {
+		let (icon, title) = match &tab.content {
+			TabContent::Start => (icons::HOUSE, "Start".to_owned()),
+			TabContent::Settings(_) => (icons::GEAR_SIX, "Settings".to_owned()),
+			TabContent::Tool(tool) => (tool.kind().icon(), tool.title()),
+		};
 
-		egui_extras::install_image_loaders(ctx);
+		format!("{icon}  {title}").into()
+	}
 
-		// We open the file on another thread. Check if that thread has sent us any data yet.
-		match recv.try_recv() {
-			Ok(BackgroundTaskMessage::StfsPackageRead(file_path, received_stfs_package)) => {
-				let root = &received_stfs_package.fs;
-				for file in root.walk_dir().unwrap() {
-					let file = file.unwrap();
-					package_files.push(StfsFileModel {
-						name: file.filename(),
-						path: file.as_str().to_owned(),
-						size: human_readable_size(file.metadata().unwrap().len),
-						file_ref: file,
-					});
-				}
-				// let display_image = ImageReader::new(Cursor::new(
-				// 	received_stfs_package.parsed.header.metadata.thumbnail_image.as_slice(),
-				// ))
-				// .decode()
-				// .expect("display image is not a PNG");
-				// let size = [display_image.width() as _, display_image.height() as _];
-				// let display_image_buffer = display_image.to_rgba8();
-				// let pixels = display_image_buffer.as_flat_samples();
-
-				// *stfs_package_display_image = Some(ColorImage::from_rgba_unmultiplied(size, pixels.as_slice()));
-				*stfs_package_display_image = Some(received_stfs_package.header.metadata.thumbnail_image.clone());
-
-				// let title_image =
-				// 	ImageReader::new(Cursor::new(received_stfs_package.parsed.header.metadata.title_image.as_slice()))
-				// 		.decode()
-				// 		.expect("title image is not a PNG");
-				// let size = [title_image.width() as _, title_image.height() as _];
-				// let title_image_buffer = title_image.to_rgba8();
-				// let pixels = title_image_buffer.as_flat_samples();
-
-				// *stfs_package_title_image = Some(ColorImage::from_rgba_unmultiplied(size, pixels.as_slice()));
-				*stfs_package_title_image = Some(received_stfs_package.header.metadata.title_image.clone());
-
-				*active_stfs_file = Some(file_path);
-				*stfs_package = Some(received_stfs_package);
+	fn ui(&mut self, ui: &mut Ui, tab: &mut Tab) {
+		self.tab_rects.insert(tab.id, ui.max_rect());
+		match &mut tab.content {
+			TabContent::Start => {
+				let shell_requests = &mut *self.shell_requests;
+				start::show(ui, &mut |action| match action {
+					start::StartAction::New(kind) => {
+						shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Tool(kind), leaf: None })
+					}
+					start::StartAction::Open => shell_requests.push(ShellRequest::PickFile),
+				});
 			}
-			Ok(BackgroundTaskMessage::ZipFileUpdate(path)) => {
-				*status_message = Some(format!("Extracting {}", path));
-			}
-			Ok(BackgroundTaskMessage::ZipDone) => {
-				*status_message = None;
-			}
-			Err(_) => {
-				// Do nothing
+			TabContent::Settings(view) => view.ui(ui, self.settings, self.notify),
+			TabContent::Tool(tool) => {
+				let mut cx = ToolContext { settings: self.settings, notify: self.notify, requests: self.requests };
+				tool.ui(ui, &mut cx);
 			}
 		}
+	}
 
-		if let Some(_file_path) = active_stfs_file.as_ref() {
+	fn on_tab_button(&mut self, tab: &mut Tab, response: &egui::Response) {
+		self.tab_headers.insert(tab.id, response.rect);
+	}
 
-			// frame.set_window_title(&format!("acceleration - {:?}", file_path));
+	fn context_menu(&mut self, ui: &mut Ui, tab: &mut Tab, path: NodePath) {
+		let TabContent::Tool(tool) = &tab.content else {
+			return;
+		};
+		if ui.button(format!("{}  New {} tab", icons::COPY, tool.kind().name())).clicked() {
+			self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Tool(tool.kind()), leaf: Some(path) });
+		}
+	}
+
+	fn add_popup(&mut self, ui: &mut Ui, path: NodePath) {
+		ui.set_min_width(220.0);
+		for kind in ToolKind::available() {
+			let text = format!("{}  {}", kind.icon(), kind.name());
+			if ui.button(text).on_hover_text(kind.summary()).clicked() {
+				self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Tool(kind), leaf: Some(path) });
+				ui.close();
+			}
+		}
+		ui.separator();
+		if ui.button(format!("{}  Start", icons::HOUSE)).clicked() {
+			self.shell_requests.push(ShellRequest::NewTab { spec: TabSpec::Start, leaf: Some(path) });
+			ui.close();
+		}
+	}
+
+	fn on_close(&mut self, tab: &mut Tab) -> egui_dock::widgets::tab_viewer::OnCloseResponse {
+		let TabContent::Tool(tool) = &tab.content else {
+			return egui_dock::widgets::tab_viewer::OnCloseResponse::Close;
+		};
+		if !tool.has_unsaved_changes() {
+			return egui_dock::widgets::tab_viewer::OnCloseResponse::Close;
 		}
 
-		// Examples of how to create different panels and windows.
-		// Pick whichever suits you.
-		// Tip: a good default choice is to just keep the `CentralPanel`.
-		// For inspiration and more examples, go to https://emilk.github.io/egui
+		self.shell_requests.push(ShellRequest::ConfirmClose(tab.id));
+		egui_dock::widgets::tab_viewer::OnCloseResponse::Focus
+	}
 
-		egui::TopBottomPanel::top("top_panel").show(ctx, |ui| {
-			// The top panel is often a good place for a menu bar:
-			egui::menu::bar(ui, |ui| {
-				ui.menu_button("File", |ui| {
-					if ui.button("Open").clicked() {
-						let task = open_stfs_package(send.clone());
-
-						#[cfg(target_arch = "wasm32")]
-						wasm_bindgen_futures::spawn_local(task);
-						#[cfg(not(target_arch = "wasm32"))]
-						std::thread::spawn(move || futures::executor::block_on(task));
-
-						ui.close_menu();
-					}
-					if let Some(stfs_package) = stfs_package.as_ref() {
-						#[cfg(not(target_arch = "wasm32"))]
-						if ui.button("Extract All").clicked() {
-							let _ = extract_all(stfs_package.fs.clone());
-
-							ui.close_menu();
-						}
-						if ui.button("Save As Zip").clicked() {
-							let stfs_package = stfs_package.clone();
-							let sender = send.clone();
-							info!("Spawning thread...");
-
-							#[cfg(target_arch = "wasm32")]
-							// wasm_bindgen_futures::spawn_local(async move {
-							save_as_zip(stfs_package.read().borrow_parsed_stfs_package().as_ref().unwrap(), sender);
-							// });
-
-							#[cfg(not(target_arch = "wasm32"))]
-							std::thread::spawn(move || save_as_zip(stfs_package.fs.clone(), sender));
-
-							ui.close_menu();
-						}
-					}
-					if ui.button("Quit").clicked() {
-						ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-					}
-				});
-			});
-		});
-
-		egui::SidePanel::left("side_panel").show(ctx, |ui| {
-			ui.heading("STFS Metadata");
-
-			if let Some(image) = stfs_package_display_image {
-				// TODO: Cache
-				ui.add(Image::new(ImageSource::Bytes { uri: "bytes://asdf".into(), bytes: image.clone().into() }));
-			}
-
-			if let Some(image) = stfs_package_title_image {
-				// TODO: Cache
-				ui.add(Image::new(ImageSource::Bytes { uri: "bytes://asdf2".into(), bytes: image.clone().into() }));
-			}
-
-			if let Some(stfs_package_ref) = stfs_package.as_ref() {
-				let metadata = &stfs_package_ref.header.metadata;
-
-				ui.horizontal(|ui| {
-					ui.label("Name:");
-					let display_name = metadata.display_name[0].to_string();
-					if ui.add(Label::new(&display_name).sense(Sense::click())).double_clicked() {
-						ui.output_mut(|output| output.copied_text = display_name);
-					}
-				});
-
-				ui.horizontal(|ui| {
-					ui.label("Description:");
-					let description = metadata.display_description[0].to_string();
-					if ui.add(Label::new(&description).wrap(true).sense(Sense::click())).double_clicked() {
-						ui.output_mut(|output| output.copied_text = description);
-					}
-				});
-
-				ui.horizontal(|ui| {
-					ui.label("Title ID:");
-					let label_str = format!("{:08X}", metadata.title_id);
-
-					if ui.add(Label::new(&label_str).sense(Sense::click())).double_clicked() {
-						ui.output_mut(|output| output.copied_text = label_str);
-					}
-				});
-
-				ui.horizontal(|ui| {
-					ui.label("Profile ID:");
-					let profile_id = format!("{:016X}", metadata.creator_xuid);
-					if ui.add(Label::new(&profile_id).sense(Sense::click())).double_clicked() {
-						ui.output_mut(|output| output.copied_text = profile_id);
-					}
-				});
-
-				ui.horizontal(|ui| {
-					ui.label("Console ID:");
-					let console_id = metadata.console_id.to_string();
-					if ui.add(Label::new(&console_id).sense(Sense::click())).double_clicked() {
-						ui.output_mut(|output| output.copied_text = console_id);
-					}
-				});
-
-				ui.horizontal(|ui| {
-					ui.label("Content Type:");
-					let content_type = format!("{:?}", metadata.content_type);
-					if ui.add(Label::new(&content_type).sense(Sense::click())).double_clicked() {
-						ui.output_mut(|output| output.copied_text = content_type);
-					}
-				});
-			}
-		});
-
-		egui::CentralPanel::default().show(ctx, |ui| {
-			use egui_extras::TableBuilder;
-
-			ui.vertical(|ui| {
-				if let Some(status_message) = status_message.as_ref() {
-					ui.horizontal(|ui| {
-						// ui.spacing_mut().item_spacing.x = 0.0;
-						ui.add(Spinner::new());
-
-						ui.label(status_message);
-					});
-				}
-
-				TableBuilder::new(ui)
-					.striped(true)
-					.cell_layout(egui::Layout::left_to_right(egui::Align::Center).with_cross_align(egui::Align::Center))
-					.column(Column::initial(60.0).at_least(40.0))
-					.column(Column::initial(60.0).at_least(40.0))
-					.column(Column::remainder().at_least(60.0))
-					.resizable(true)
-					.header(20.0, |mut header| {
-						header.col(|ui| {
-							ui.heading("Name");
-						});
-						header.col(|ui| {
-							ui.heading("Size");
-						});
-						header.col(|ui| {
-							ui.heading("Path");
-						});
-					})
-					.body(|mut body| {
-						for file in package_files {
-							body.row(18.0, |mut row| {
-								let do_extract = |ui: &mut Ui| {
-									if ui.button("Extract").clicked() {
-										let _ = save_file(file.file_ref.clone());
-
-										ui.close_menu();
-									}
-								};
-
-								let (_, response) = row.col(|ui| {
-									ui.label(file.name.as_str()).context_menu(do_extract);
-								});
-								response.context_menu(do_extract);
-
-								row.col(|ui| {
-									ui.label(file.size.as_str());
-								});
-
-								row.col(|ui| {
-									ui.label(file.path.as_str());
-								});
-							})
-						}
-					});
-
-				// ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-			});
-		});
+	fn scroll_bars(&self, _tab: &Tab) -> [bool; 2] {
+		[false, false]
 	}
 }

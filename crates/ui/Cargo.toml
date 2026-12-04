@@ -5,33 +5,103 @@ authors = ["Lander Brandt <landerbrandt@gmail.com>"]
 edition = "2024"
 publish = false
 
-[lib]
-crate-type = ["cdylib", "rlib"]
-
 [dependencies]
-egui = "0.27"
-eframe = { version = "0.27", features = ["persistence"] }
+egui = "0.37"
+eframe = { version = "0.37", default-features = false, features = [
+	"default_fonts",
+	"glow",
+	"persistence",
+	"wayland",
+	"x11",
+] }
+egui_extras = { version = "0.37", default-features = false, features = ["image"] }
+egui_dock = { version = "0.22", features = ["serde"] }
+egui-phosphor = { package = "egui-pop-phosphor", version = "0.15" }
+egui-notify = "0.24"
+egui-palette = "0.7"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+rfd = { version = "0.18", features = ["file-handle-inner"] }
 serde = { workspace = true }
-stfs = { version = "0.4", path = "../stfs" }
-xcontent = { version = "0.4", path = "../xcontent" }
-rfd = "0.14"
-image = { version = "0.25", features = ["jpeg", "png"], default-features = false }
-egui_extras = { version = "0.27", features = ["image"] }
-log = "0.4"
-wasm-bindgen-futures = "0.4"
+sha2 = "0.11"
 futures = { workspace = true }
-zip = { version = "1.1", default-features = false, features = ["deflate"] }
 parking_lot = "0.12"
-anyhow = { workspace = true }
-vfs = { workspace = true }
+thiserror = { workspace = true }
+tracing = "0.1"
+jiff = { workspace = true }
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+hxy-core = "0.5"
+# 0.5.1 rebuilds its glyph cache when egui clears the font atlas, as on a theme switch.
+hxy-view = { version = "0.5.1", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+openxbdm-client = { git = "https://github.com/landaire/openxbdm", rev = "1f54954c3e837e335e3a529e5553b903a023accc", default-features = false }
 
-# native:
+fatx = { version = "0.4", path = "../fatx" }
+gdf = { version = "0.4", path = "../gdf" }
+sfcx = { version = "0.4", path = "../sfcx", features = ["serde"] }
+shadowboot = { version = "0.4", path = "../shadowboot" }
+stfs = { version = "0.4", path = "../stfs" }
+svod = { version = "0.4", path = "../svod" }
+system_update = { version = "0.4", path = "../system_update" }
+xcontent = { version = "0.4", path = "../xcontent" }
+xcp = { version = "0.4", path = "../xcp" }
+xecrypt = { version = "0.4", path = "../xecrypt" }
+xenon_disk = { version = "0.4", path = "../xenon_disk" }
+xenon_io = { version = "0.4", path = "../xenon_io" }
+xenon_types = { version = "0.4", path = "../xenon_types" }
+xex2 = { version = "0.4", path = "../xex2" }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-tracing-subscriber = "0.3"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+openxbdm-client = { git = "https://github.com/landaire/openxbdm", rev = "1f54954c3e837e335e3a529e5553b903a023accc", features = ["tokio"] }
+tokio = { version = "1", features = ["net", "rt", "time"] }
 
-# web:
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_IO", "Win32_System_Ioctl"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-console_error_panic_hook = "0.1.6"
-tracing-wasm = "0.2"
-gloo-file = "0.2"
-web-sys = "0.3"
+console_error_panic_hook = "0.1"
+# rsa draws on getrandom 0.2, which needs its browser backend chosen on wasm.
+getrandom = { version = "0.2", features = ["js"] }
+js-sys = "0.3"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+tracing-web = "0.1"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+	"Blob",
+	"BlobPropertyBag",
+	"DataTransfer",
+	"Document",
+	"Element",
+	"ErrorEvent",
+	"File",
+	"FileList",
+	"FileSystemDirectoryHandle",
+	"FileSystemFileHandle",
+	"FileSystemGetFileOptions",
+	"FileSystemHandle",
+	"FileSystemHandleKind",
+	"FileSystemWritableFileStream",
+	"FileSystemCreateWritableOptions",
+	"HtmlAnchorElement",
+	"HtmlCanvasElement",
+	"MessageEvent",
+	"ReadableStream",
+	"ReadableStreamDefaultReader",
+	"Storage",
+	"Url",
+	"Window",
+	"WritableStream",
+	"WritableStreamDefaultWriter",
+	"Worker",
+	"WorkerOptions",
+	"WorkerType",
+	"WriteParams",
+	"WriteCommandType",
+] }
+
+[dev-dependencies]
+gdf = { version = "0.4", path = "../gdf", features = ["test-image"] }
