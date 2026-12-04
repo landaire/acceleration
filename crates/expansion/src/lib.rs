@@ -1,11 +1,12 @@
 //! Xbox 360 hypervisor expansion packages (`HXPC`).
 //!
-//! The kernel passes a package to `HvxExpansionInstall` (build 16547
-//! `0x30a98`), which checks the RSA signature over the header and the SHA-1
-//! digest of the body, then `HvpExpansionLoad` (`0x30818`) copies the kernel
-//! section into kernel memory and runs the hypervisor section. This crate
-//! builds packages with `Flags` 0, signs them with the devkit executable key
-//! and verifies them with a model of those two routines.
+//! The kernel passes a package to `HvxExpansionInstall`, which checks the RSA
+//! signature over the header and the SHA-1 digest of the body, then
+//! `HvpExpansionLoad` copies the kernel section into kernel memory and runs the
+//! hypervisor section. This crate builds packages with `Flags` 0, signs them
+//! with the devkit executable key and verifies them with a model of those two
+//! routines for a [`Target`]: the build of a hypervisor image and the sizes of
+//! its expansion areas, which differ between builds.
 //!
 //! All header fields are big-endian:
 //!
@@ -49,8 +50,8 @@ pub const MAGIC: u32 = 0x4858_5043;
 pub const MAGIC_HXPR: u32 = 0x4858_5052;
 /// Ids the kernel uses for its own packages.
 pub const RESERVED_IDS: [u32; 2] = [0x454d_4120, 0x5056_3033];
-/// Hypervisor build the verifier models.
-pub const BUILD: u32 = 16547;
+/// `HvImageHeader.Magic` of a hypervisor image.
+pub const HV_IMAGE_MAGIC: u16 = 0x4e4e;
 /// Size of the fixed header; sections start here.
 pub const HEADER_SIZE: usize = 0x160;
 /// Start of the region covered by `Digest`.
@@ -59,17 +60,56 @@ pub const BODY_OFFSET: usize = 0x130;
 pub const MAX_SIZE: usize = 0x10000;
 /// Required alignment of the install size.
 pub const SIZE_ALIGNMENT: usize = 0x80;
-/// Kernel code area available to packages on build 16547 devkit.
-pub const KERNEL_CODE_LIMIT: u32 = 0x3000;
 /// Kernel data area available to packages.
 pub const KERNEL_DATA_LIMIT: u32 = 0x1000;
-/// Hypervisor area available to packages on build 16547 devkit.
-pub const HV_LIMIT: u32 = 0x4000;
 /// Size of a big-endian `XECRYPT_RSAPUB_2048`.
 pub const PUBLIC_KEY_SIZE: usize = 0x110;
-/// Offset of `HvpKeyBlock.PublicKey39`, the expansion key, in a build 16547
-/// devkit hypervisor image.
-pub const HV_PUBLIC_KEY_OFFSET: u64 = 0x105b8;
+
+/// Sizes of the kernel code area and the hypervisor area of the expansion
+/// region, the limits that `HvpExpansionLoad` of one hypervisor applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegionLayout {
+	pub kernel_code_size: u32,
+	pub hv_code_size: u32,
+}
+
+/// Build number of a hypervisor (`HvImageHeader.BuildNumber`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HvBuild(pub u32);
+
+impl fmt::Display for HvBuild {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "{}", self.0)
+	}
+}
+
+/// The hypervisor a package is verified for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Target {
+	pub build: HvBuild,
+	pub layout: RegionLayout,
+}
+
+#[derive(Debug, Error)]
+pub enum HvImageError {
+	#[error("cannot read hypervisor image {}", path.display())]
+	Io { path: PathBuf, source: io::Error },
+	#[error("hypervisor image {} magic {magic:#06x} is not {HV_IMAGE_MAGIC:#06x}", path.display())]
+	Magic { path: PathBuf, magic: u16 },
+}
+
+/// Read `HvImageHeader.BuildNumber` (offset 2) of a hypervisor image after
+/// checking `Magic` (offset 0).
+pub fn hv_image_build(path: &Path) -> Result<HvBuild, HvImageError> {
+	let io_error = |source| HvImageError::Io { path: path.to_owned(), source };
+	let mut header = [0u8; 4];
+	File::open(path).and_then(|mut file| file.read_exact(&mut header)).map_err(io_error)?;
+	let magic = u16::from_be_bytes([header[0], header[1]]);
+	if magic != HV_IMAGE_MAGIC {
+		return Err(HvImageError::Magic { path: path.to_owned(), magic });
+	}
+	Ok(HvBuild(u16::from_be_bytes([header[2], header[3]]).into()))
+}
 
 const DESCRIPTOR_SIZE: u32 = 0x10;
 
@@ -108,6 +148,9 @@ pub struct PackageSpec {
 	/// 0 for no upper bound; otherwise the first build that rejects the package.
 	pub maximum_build: u32,
 	pub kernel: Option<KernelSection>,
+	/// Expansion areas the sections must fit; `None` checks only the package
+	/// format.
+	pub layout: Option<RegionLayout>,
 	pub hv: Option<HvSection>,
 }
 
@@ -165,8 +208,10 @@ pub fn build(spec: &PackageSpec) -> Result<Vec<u8>, BuildError> {
 			return Err(BuildError::EmptyCode { section: SectionKind::Kernel });
 		}
 		let code_end = DESCRIPTOR_SIZE as u64 + (kernel.code.len() as u64).next_multiple_of(0x10);
-		if code_end > KERNEL_CODE_LIMIT as u64 {
-			return Err(BuildError::KernelCodeLimit { code_end, limit: KERNEL_CODE_LIMIT });
+		if let Some(limit) = spec.layout.map(|layout| layout.kernel_code_size)
+			&& code_end > limit as u64
+		{
+			return Err(BuildError::KernelCodeLimit { code_end, limit });
 		}
 		let code_end = code_end as u32;
 		let data_size = kernel
@@ -196,8 +241,10 @@ pub fn build(spec: &PackageSpec) -> Result<Vec<u8>, BuildError> {
 			return Err(BuildError::HvEntryRange { entry: hv.entry, code_size: hv.code.len() });
 		}
 		let length = DESCRIPTOR_SIZE as u64 + (hv.code.len() as u64).next_multiple_of(0x10);
-		if length > HV_LIMIT as u64 {
-			return Err(BuildError::HvLimit { length, limit: HV_LIMIT });
+		if let Some(limit) = spec.layout.map(|layout| layout.hv_code_size)
+			&& length > limit as u64
+		{
+			return Err(BuildError::HvLimit { length, limit });
 		}
 		let length = length as u32;
 		let offset = package.len();
@@ -259,7 +306,7 @@ pub enum PublicKeyError {
 
 /// Read a big-endian `XECRYPT_RSAPUB_2048` from a file of exactly
 /// [`PUBLIC_KEY_SIZE`] bytes, or from `offset` in a larger file such as a
-/// hypervisor image ([`HV_PUBLIC_KEY_OFFSET`]).
+/// hypervisor image.
 pub fn load_public_key(path: &Path, offset: Option<u64>) -> Result<[u8; PUBLIC_KEY_SIZE], PublicKeyError> {
 	let io_error = |source| PublicKeyError::Io { path: path.to_owned(), source };
 	let mut file = File::open(path).map_err(io_error)?;
@@ -332,10 +379,10 @@ pub enum VerifyError {
 	RequiredFlags { flags: u32 },
 	#[error("RequiredMask {mask:#x} is not 0")]
 	RequiredMask { mask: u64 },
-	#[error("MinimumBuild {minimum} is above build {BUILD}")]
-	MinimumBuild { minimum: u32 },
-	#[error("MaximumBuild {maximum} is not above build {BUILD}")]
-	MaximumBuild { maximum: u32 },
+	#[error("MinimumBuild {minimum} is above build {build}")]
+	MinimumBuild { minimum: u32, build: HvBuild },
+	#[error("MaximumBuild {maximum} is not above build {build}")]
+	MaximumBuild { maximum: u32, build: HvBuild },
 	#[error("{section} section at {offset:#x} with size {size:#x} is outside the {package_size:#x}-byte package")]
 	SectionRange { section: SectionKind, offset: u32, size: u32, package_size: u32 },
 	#[error(
@@ -346,8 +393,8 @@ pub enum VerifyError {
 	KernelCodeOrder { code_start: u32, code_end: u32 },
 	#[error("kernel CodeEnd {code_end:#x} plus DataSize {data_size:#x} exceeds the section size {section_size:#x}")]
 	KernelSectionSize { code_end: u32, data_size: u32, section_size: u32 },
-	#[error("kernel CodeEnd {code_end:#x} exceeds the {KERNEL_CODE_LIMIT:#x}-byte kernel code area")]
-	KernelCodeLimit { code_end: u32 },
+	#[error("kernel CodeEnd {code_end:#x} exceeds the {limit:#x}-byte kernel code area")]
+	KernelCodeLimit { code_end: u32, limit: u32 },
 	#[error("kernel DataSize {data_size:#x} exceeds the {KERNEL_DATA_LIMIT:#x}-byte kernel data area")]
 	KernelDataLimit { data_size: u32 },
 	#[error("hypervisor EntryOffset {entry_offset:#x} or length {length:#x} is not a multiple of 0x10")]
@@ -356,8 +403,8 @@ pub enum VerifyError {
 	HvEntryRange { entry_offset: u32, length: u64 },
 	#[error("hypervisor length {length:#x} exceeds the section size {section_size:#x}")]
 	HvSectionSize { length: u64, section_size: u32 },
-	#[error("hypervisor length {length:#x} exceeds the {HV_LIMIT:#x}-byte hypervisor area")]
-	HvLimit { length: u64 },
+	#[error("hypervisor length {length:#x} exceeds the {limit:#x}-byte hypervisor area")]
+	HvLimit { length: u64, limit: u32 },
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -422,10 +469,11 @@ impl fmt::Display for Report {
 	}
 }
 
-/// Model of `HvxExpansionInstall` and `HvpExpansionLoad` (build 16547
-/// devkit, empty expansion areas) for a package of `package.len()` install
-/// bytes and the big-endian `XECRYPT_RSAPUB_2048` `public_key`.
-pub fn verify(package: &[u8], public_key: &[u8; PUBLIC_KEY_SIZE]) -> Result<Report, VerifyError> {
+/// Model of `HvxExpansionInstall` and `HvpExpansionLoad` of `target` (empty
+/// expansion areas) for a package of `package.len()` install bytes and the
+/// big-endian `XECRYPT_RSAPUB_2048` `public_key`.
+pub fn verify(package: &[u8], public_key: &[u8; PUBLIC_KEY_SIZE], target: &Target) -> Result<Report, VerifyError> {
+	let build = target.build;
 	let install_size = package.len();
 	if !install_size.is_multiple_of(SIZE_ALIGNMENT) {
 		return Err(VerifyError::InstallSizeAlignment { size: install_size });
@@ -487,12 +535,12 @@ pub fn verify(package: &[u8], public_key: &[u8; PUBLIC_KEY_SIZE]) -> Result<Repo
 		return Err(VerifyError::RequiredFlags { flags: required_flags });
 	}
 	let minimum_build = read_u32(package, 0x138);
-	if minimum_build != 0 && BUILD < minimum_build {
-		return Err(VerifyError::MinimumBuild { minimum: minimum_build });
+	if minimum_build != 0 && build.0 < minimum_build {
+		return Err(VerifyError::MinimumBuild { minimum: minimum_build, build });
 	}
 	let maximum_build = read_u32(package, 0x13c);
-	if maximum_build != 0 && BUILD >= maximum_build {
-		return Err(VerifyError::MaximumBuild { maximum: maximum_build });
+	if maximum_build != 0 && build.0 >= maximum_build {
+		return Err(VerifyError::MaximumBuild { maximum: maximum_build, build });
 	}
 	let required_mask = u64::from_be_bytes(package[0x148..0x150].try_into().expect("mask field"));
 	if required_mask != 0 {
@@ -529,8 +577,9 @@ pub fn verify(package: &[u8], public_key: &[u8; PUBLIC_KEY_SIZE]) -> Result<Repo
 			if code_end as u64 + data_size as u64 > section_size as u64 {
 				return Err(VerifyError::KernelSectionSize { code_end, data_size, section_size });
 			}
-			if code_end > KERNEL_CODE_LIMIT {
-				return Err(VerifyError::KernelCodeLimit { code_end });
+			let limit = target.layout.kernel_code_size;
+			if code_end > limit {
+				return Err(VerifyError::KernelCodeLimit { code_end, limit });
 			}
 			if data_size > KERNEL_DATA_LIMIT {
 				return Err(VerifyError::KernelDataLimit { data_size });
@@ -555,8 +604,9 @@ pub fn verify(package: &[u8], public_key: &[u8; PUBLIC_KEY_SIZE]) -> Result<Repo
 			if length > section_size as u64 {
 				return Err(VerifyError::HvSectionSize { length, section_size });
 			}
-			if length > HV_LIMIT as u64 {
-				return Err(VerifyError::HvLimit { length });
+			let limit = target.layout.hv_code_size;
+			if length > limit as u64 {
+				return Err(VerifyError::HvLimit { length, limit });
 			}
 			Some(HvReport { offset, size: section_size, entry_offset, size1, size2 })
 		}
@@ -569,6 +619,16 @@ pub fn verify(package: &[u8], public_key: &[u8; PUBLIC_KEY_SIZE]) -> Result<Repo
 mod tests {
 	use super::*;
 
+	/// Expansion areas of the 16547 and 17489 devkit hypervisors.
+	const DEVKIT_LAYOUT: RegionLayout = RegionLayout { kernel_code_size: 0x3000, hv_code_size: 0x4000 };
+	/// Expansion areas of the 17559 retail hypervisor.
+	const LAYOUT_17559: RegionLayout = RegionLayout { kernel_code_size: 0x5000, hv_code_size: 0x8000 };
+	const TARGET_16547: Target = Target { build: HvBuild(16547), layout: DEVKIT_LAYOUT };
+
+	fn verify(package: &[u8], public_key: &[u8; PUBLIC_KEY_SIZE]) -> Result<Report, VerifyError> {
+		super::verify(package, public_key, &TARGET_16547)
+	}
+
 	fn spec() -> PackageSpec {
 		PackageSpec {
 			id: 0x4f58_4258,
@@ -576,6 +636,7 @@ mod tests {
 			maximum_build: 0,
 			kernel: Some(KernelSection { code: (0..0x24u8).collect(), data_size: 0x18 }),
 			hv: Some(HvSection { code: (0x80..0xa0u8).collect(), entry: 0x10 }),
+			layout: Some(DEVKIT_LAYOUT),
 		}
 	}
 
@@ -610,6 +671,7 @@ mod tests {
 			maximum_build: 17000,
 			kernel: Some(KernelSection { code: vec![0x60, 0, 0, 0], data_size: 0x10 }),
 			hv: Some(HvSection { code: vec![0x4e, 0x80, 0, 0x20], entry: 0 }),
+			layout: Some(DEVKIT_LAYOUT),
 		};
 		let package = build(&spec).unwrap();
 		insta::assert_snapshot!(verify(&package, &key()).unwrap().to_string());
@@ -688,10 +750,63 @@ mod tests {
 
 	#[test]
 	fn build_range_excludes_build_16547() {
-		let package = build(&PackageSpec { maximum_build: BUILD, ..spec() }).unwrap();
-		assert_eq!(verify(&package, &key()), Err(VerifyError::MaximumBuild { maximum: BUILD }));
-		let package = build(&PackageSpec { minimum_build: BUILD + 1, ..spec() }).unwrap();
-		assert_eq!(verify(&package, &key()), Err(VerifyError::MinimumBuild { minimum: BUILD + 1 }));
+		let build = TARGET_16547.build;
+		let package = build_package(&PackageSpec { maximum_build: 16547, ..spec() });
+		assert_eq!(verify(&package, &key()), Err(VerifyError::MaximumBuild { maximum: 16547, build }));
+		let package = build_package(&PackageSpec { minimum_build: 16548, ..spec() });
+		assert_eq!(verify(&package, &key()), Err(VerifyError::MinimumBuild { minimum: 16548, build }));
+	}
+
+	fn build_package(spec: &PackageSpec) -> Vec<u8> {
+		build(spec).unwrap()
+	}
+
+	#[test]
+	fn build_17489_package_verifies_only_for_17489() {
+		let spec = PackageSpec { minimum_build: 17489, maximum_build: 17490, ..spec() };
+		let package = build_package(&spec);
+		let target = Target { build: HvBuild(17489), ..TARGET_16547 };
+		let report = super::verify(&package, &key(), &target).unwrap();
+		assert_eq!((report.minimum_build, report.maximum_build), (17489, 17490));
+		assert_eq!(
+			verify(&package, &key()),
+			Err(VerifyError::MinimumBuild { minimum: 17489, build: HvBuild(16547) })
+		);
+		let target = Target { build: HvBuild(17490), ..TARGET_16547 };
+		assert_eq!(
+			super::verify(&package, &key(), &target),
+			Err(VerifyError::MaximumBuild { maximum: 17490, build: HvBuild(17490) })
+		);
+	}
+
+	#[test]
+	fn region_layout_of_the_target_bounds_sections() {
+		let spec = PackageSpec {
+			kernel: Some(KernelSection { code: vec![0x60; 0x4000], data_size: 0 }),
+			hv: Some(HvSection { code: vec![0x60; 0x6000], entry: 0 }),
+			layout: None,
+			..spec()
+		};
+		let package = build_package(&spec);
+		assert_eq!(verify(&package, &key()), Err(VerifyError::KernelCodeLimit { code_end: 0x4010, limit: 0x3000 }));
+		let target = Target { build: HvBuild(17559), layout: LAYOUT_17559 };
+		assert!(super::verify(&package, &key(), &target).is_ok());
+		assert!(matches!(
+			build(&PackageSpec { layout: Some(DEVKIT_LAYOUT), ..spec }),
+			Err(BuildError::KernelCodeLimit { code_end: 0x4010, limit: 0x3000 })
+		));
+	}
+
+	#[test]
+	fn hv_image_build_reads_the_header() {
+		let directory = std::env::temp_dir().join(format!("expansion-test-{}", std::process::id()));
+		std::fs::create_dir_all(&directory).unwrap();
+		let path = directory.join("hypervisor.bin");
+		std::fs::write(&path, [0x4e, 0x4e, 0x44, 0x51, 0, 0, 0, 0]).unwrap();
+		assert_eq!(hv_image_build(&path).unwrap(), HvBuild(17489));
+		std::fs::write(&path, [0x4e, 0x4f, 0x44, 0x51]).unwrap();
+		assert!(matches!(hv_image_build(&path), Err(HvImageError::Magic { magic: 0x4e4f, .. })));
+		std::fs::remove_dir_all(&directory).unwrap();
 	}
 
 	#[test]

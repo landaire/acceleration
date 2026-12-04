@@ -6,10 +6,14 @@ use std::process::ExitCode;
 use clap::Parser;
 use clap::Subcommand;
 use expansion::BuildError;
+use expansion::HvBuild;
+use expansion::HvImageError;
 use expansion::HvSection;
 use expansion::KernelSection;
 use expansion::PackageSpec;
 use expansion::PublicKeyError;
+use expansion::RegionLayout;
+use expansion::Target;
 use expansion::VerifyError;
 use thiserror::Error;
 
@@ -45,17 +49,35 @@ enum Command {
 		/// First hypervisor build that rejects the package; 0 for none
 		#[arg(long, value_parser = parse_u32, default_value = "0")]
 		maximum_build: u32,
+		/// Size of the kernel code area the kernel section must fit; with --hv-code-size
+		#[arg(long, value_parser = parse_u32, requires = "hv_code_size")]
+		kernel_code_size: Option<u32>,
+		/// Size of the hypervisor area the hypervisor section must fit; with --kernel-code-size
+		#[arg(long, value_parser = parse_u32, requires = "kernel_code_size")]
+		hv_code_size: Option<u32>,
 		#[arg(long, value_name = "FILE")]
 		output: PathBuf,
 	},
-	/// Check a package as hypervisor build 16547 devkit does
+	/// Check a package as the hypervisor of one build does
 	Verify {
 		/// Big-endian XECRYPT_RSAPUB_2048, or a file holding one at --public-key-offset
 		#[arg(long, value_name = "FILE")]
 		public_key: PathBuf,
-		/// Offset of the key in --public-key (0x105b8 in a build 16547 hypervisor image)
+		/// Offset of the key in --public-key, such as HvpKeyBlock in a hypervisor image
 		#[arg(long, value_parser = parse_u64)]
 		public_key_offset: Option<u64>,
+		/// Hypervisor image whose header gives the build checked against MinimumBuild and MaximumBuild
+		#[arg(long, value_name = "FILE", required_unless_present = "build", conflicts_with = "build")]
+		hypervisor: Option<PathBuf>,
+		/// Hypervisor build checked against MinimumBuild and MaximumBuild
+		#[arg(long, value_parser = parse_u32)]
+		build: Option<u32>,
+		/// Size of the kernel code area of the hypervisor's expansion region
+		#[arg(long, value_parser = parse_u32)]
+		kernel_code_size: u32,
+		/// Size of the hypervisor area of the hypervisor's expansion region
+		#[arg(long, value_parser = parse_u32)]
+		hv_code_size: u32,
 		package: PathBuf,
 	},
 }
@@ -82,6 +104,8 @@ enum CliError {
 	Build(#[from] BuildError),
 	#[error(transparent)]
 	PublicKey(#[from] PublicKeyError),
+	#[error(transparent)]
+	HvImage(#[from] HvImageError),
 	#[error("verification failed: {0}")]
 	Verify(#[from] VerifyError),
 }
@@ -100,6 +124,8 @@ fn run(arguments: Arguments) -> Result<(), CliError> {
 			hv_entry,
 			minimum_build,
 			maximum_build,
+			kernel_code_size,
+			hv_code_size,
 			output,
 		} => {
 			let kernel = match &kernel_code {
@@ -110,12 +136,29 @@ fn run(arguments: Arguments) -> Result<(), CliError> {
 				Some(path) => Some(HvSection { code: read(path)?, entry: hv_entry }),
 				None => None,
 			};
-			let package = expansion::build(&PackageSpec { id, minimum_build, maximum_build, kernel, hv })?;
+			let layout = kernel_code_size
+				.zip(hv_code_size)
+				.map(|(kernel_code_size, hv_code_size)| RegionLayout { kernel_code_size, hv_code_size });
+			let package = expansion::build(&PackageSpec { id, minimum_build, maximum_build, kernel, layout, hv })?;
 			fs::write(&output, package).map_err(|source| CliError::Write { path: output, source })
 		}
-		Command::Verify { public_key, public_key_offset, package } => {
+		Command::Verify {
+			public_key,
+			public_key_offset,
+			hypervisor,
+			build,
+			kernel_code_size,
+			hv_code_size,
+			package,
+		} => {
 			let key = expansion::load_public_key(&public_key, public_key_offset)?;
-			let report = expansion::verify(&read(&package)?, &key)?;
+			let build = match (&hypervisor, build) {
+				(Some(path), _) => expansion::hv_image_build(path)?,
+				(None, Some(build)) => HvBuild(build),
+				(None, None) => unreachable!("clap requires --hypervisor or --build"),
+			};
+			let target = Target { build, layout: RegionLayout { kernel_code_size, hv_code_size } };
+			let report = expansion::verify(&read(&package)?, &key, &target)?;
 			println!("{report}");
 			Ok(())
 		}
