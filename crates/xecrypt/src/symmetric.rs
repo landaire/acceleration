@@ -4,6 +4,8 @@
 //! and hypervisor:
 //!
 //! - [`xe_crypt_sha`] -- standard SHA-1
+//! - [`xe_crypt_hmac_sha`] -- HMAC-SHA1
+//! - [`xe_crypt_rc4`] -- RC4, the cipher of boot loaders and keyvaults
 //! - [`xe_crypt_rot_sum`] -- rolling checksum used as part of RotSumSha
 //! - [`xe_crypt_rot_sum_sha`] -- the RotSum+SHA-1 construction used to hash
 //!   XEX ImageInfo before RSA signing
@@ -34,6 +36,79 @@ pub fn xe_crypt_sha(data: &[u8]) -> [u8; 20] {
 	let mut hasher = Sha1::new();
 	hasher.update(data);
 	hasher.finalize().into()
+}
+
+pub fn xe_crypt_hmac_sha(key: &[u8], data: &[u8]) -> [u8; 20] {
+	const BLOCK_SIZE: usize = 64;
+
+	let mut key_block = [0u8; BLOCK_SIZE];
+	if key.len() > BLOCK_SIZE {
+		let digest = Sha1::digest(key);
+		key_block[..digest.len()].copy_from_slice(&digest);
+	} else {
+		key_block[..key.len()].copy_from_slice(key);
+	}
+
+	let mut inner_pad = [0x36u8; BLOCK_SIZE];
+	let mut outer_pad = [0x5cu8; BLOCK_SIZE];
+	for index in 0..BLOCK_SIZE {
+		inner_pad[index] ^= key_block[index];
+		outer_pad[index] ^= key_block[index];
+	}
+
+	let mut inner = Sha1::new();
+	inner.update(inner_pad);
+	inner.update(data);
+	let inner_digest = inner.finalize();
+
+	let mut outer = Sha1::new();
+	outer.update(outer_pad);
+	outer.update(inner_digest);
+	outer.finalize().into()
+}
+
+/// Encrypts or decrypts `data` in place; RC4 is its own inverse. An empty key does not compile:
+///
+/// ```compile_fail
+/// xecrypt::symmetric::xe_crypt_rc4(&[0u8; 0], &mut [0u8; 4]);
+/// ```
+pub fn xe_crypt_rc4<const N: usize>(key: &[u8; N], data: &mut [u8]) {
+	Rc4::new(key).apply(data);
+}
+
+/// An RC4 keystream that continues from one call to the next, for data encrypted as one stream
+/// but processed a piece at a time.
+#[derive(Clone)]
+pub struct Rc4 {
+	state: [u8; 256],
+	i: u8,
+	j: u8,
+}
+
+impl Rc4 {
+	pub fn new<const N: usize>(key: &[u8; N]) -> Self {
+		const { assert!(N > 0, "an RC4 key has at least one byte") };
+
+		let mut state: [u8; 256] = core::array::from_fn(|index| index as u8);
+		let mut j = 0u8;
+		for i in 0..state.len() {
+			j = j.wrapping_add(state[i]).wrapping_add(key[i % N]);
+			state.swap(i, j as usize);
+		}
+
+		Self { state, i: 0, j: 0 }
+	}
+
+	/// Encrypts or decrypts `data` in place with the next bytes of the keystream.
+	pub fn apply(&mut self, data: &mut [u8]) {
+		let state = &mut self.state;
+		for byte in data {
+			self.i = self.i.wrapping_add(1);
+			self.j = self.j.wrapping_add(state[self.i as usize]);
+			state.swap(self.i as usize, self.j as usize);
+			*byte ^= state[state[self.i as usize].wrapping_add(state[self.j as usize]) as usize];
+		}
+	}
 }
 
 pub fn xe_crypt_rot_sum(state: &mut [u64; 4], data: &[u8]) {

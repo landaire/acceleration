@@ -16,6 +16,8 @@ use rsa::traits::PublicKeyParts;
 use sha1::Digest;
 use sha1::Sha1;
 
+use crate::symmetric::xe_crypt_rc4;
+
 /// Salt for a normal XEX signature.
 pub const SALT_XEX: &[u8; 10] = b"XBOX360XEX";
 
@@ -29,22 +31,6 @@ pub const SALT_SHADOWBOOT_SD: &[u8; 10] = b"XBOX_ROM_4";
 
 /// Salt for a hypervisor expansion package signature (`HvxExpansionInstall`).
 pub const SALT_EXPANSION: &[u8; 10] = b"XBOX360EXP";
-
-fn rc4(key: &[u8], data: &mut [u8]) {
-	let mut s: [u8; 256] = core::array::from_fn(|i| i as u8);
-	let mut j = 0u8;
-	for i in 0..256 {
-		j = j.wrapping_add(s[i]).wrapping_add(key[i % key.len()]);
-		s.swap(i, j as usize);
-	}
-	let (mut a, mut b) = (0u8, 0u8);
-	for byte in data.iter_mut() {
-		a = a.wrapping_add(1);
-		b = b.wrapping_add(s[a as usize]);
-		s.swap(a as usize, b as usize);
-		*byte ^= s[(s[a as usize].wrapping_add(s[b as usize])) as usize];
-	}
-}
 
 /// Reverse the order of the 32 8-byte qwords in a 256-byte buffer.
 fn qword_reverse(b: &[u8; 256]) -> [u8; 256] {
@@ -77,7 +63,7 @@ fn natural_block(hash: &[u8; 20], salt: &[u8; 10]) -> [u8; 256] {
 	h.update(salt);
 	let inner: [u8; 20] = h.finalize().into();
 	b[0xEB..0xFF].copy_from_slice(&inner);
-	rc4(&inner, &mut b[0x00..0xEB]);
+	xe_crypt_rc4(&inner, &mut b[0x00..0xEB]);
 	b[0] &= 0x7F;
 	b
 }

@@ -4,9 +4,9 @@ use lzxc::WindowSize as EncoderWindowSize;
 use lzxd::Lzxd;
 use lzxd::WindowSize as DecoderWindowSize;
 use sfcx::StageName;
-use sha1::Digest;
-use sha1::Sha1;
 use thiserror::Error;
+use xecrypt::symmetric::xe_crypt_hmac_sha;
+use xecrypt::symmetric::xe_crypt_rc4;
 
 const STAGE_HEADER_SIZE: usize = 0x20;
 const SE_STREAM_OFFSET: usize = 0x30;
@@ -120,7 +120,7 @@ pub fn decode(sc: &[u8], sd: &[u8], se: &[u8]) -> Result<Payload, Error> {
 
 	let key = derive_key_chain([sc, sd, se])?;
 	let mut plaintext = se.to_vec();
-	rc4(&key, &mut plaintext[STAGE_HEADER_SIZE..]);
+	xe_crypt_rc4(&key, &mut plaintext[STAGE_HEADER_SIZE..]);
 
 	let output_size = u32::from_be_bytes(
 		plaintext[SE_OUTPUT_SIZE_OFFSET..SE_OUTPUT_SIZE_OFFSET + 4].try_into().expect("fixed SE output-size field"),
@@ -200,7 +200,7 @@ pub fn encode(sc: &[u8], sd: &[u8], se_template: &[u8], payload: &Payload) -> Re
 	let stage_size = u32::try_from(stage.len()).map_err(|_| Error::StageTooLarge { size: stage.len() })?;
 	stage[0x0c..0x10].copy_from_slice(&stage_size.to_be_bytes());
 	let key = derive_key_chain([sc, sd, stage.as_slice()])?;
-	rc4(&key, &mut stage[STAGE_HEADER_SIZE..]);
+	xe_crypt_rc4(&key, &mut stage[STAGE_HEADER_SIZE..]);
 	Ok(stage)
 }
 
@@ -210,7 +210,7 @@ pub fn padding(sc: &[u8], sd: &[u8], se: &[u8]) -> Result<Vec<u8>, Error> {
 	let key = derive_key_chain([sc, sd, se])?;
 	let body = se.len() - STAGE_HEADER_SIZE;
 	let mut stream = vec![0u8; se.len().next_multiple_of(SE_ALIGNMENT) - STAGE_HEADER_SIZE];
-	rc4(&key, &mut stream);
+	xe_crypt_rc4(&key, &mut stream);
 	Ok(stream.split_off(body))
 }
 
@@ -226,7 +226,7 @@ pub fn digest(sc: &[u8], sd: &[u8], se: &[u8], padding: &[u8]) -> Result<[u8; 20
 	let mut body = Vec::with_capacity(se.len() + padding.len() - STAGE_HEADER_SIZE);
 	body.extend_from_slice(&se[STAGE_HEADER_SIZE..]);
 	body.extend_from_slice(padding);
-	rc4(&key, &mut body);
+	xe_crypt_rc4(&key, &mut body);
 	Ok(xecrypt::symmetric::xe_crypt_rot_sum_sha(&se[..0x10], &body))
 }
 
@@ -265,7 +265,7 @@ pub fn with_authenticated_sd_se_digest(sc: &[u8], sd: &[u8], digest: &[u8; 20]) 
 	let signature = xecrypt::xex_sig::sign_shadowboot_sd(&signature_digest)?;
 	plaintext[SD_SIGNATURE].copy_from_slice(&signature);
 	let key = derive_key_chain([sc, sd])?;
-	rc4(&key, &mut plaintext[STAGE_HEADER_SIZE..]);
+	xe_crypt_rc4(&key, &mut plaintext[STAGE_HEADER_SIZE..]);
 	Ok(plaintext)
 }
 
@@ -276,7 +276,7 @@ fn sd_plaintext(sc: &[u8], sd: &[u8]) -> Result<Vec<u8>, Error> {
 	}
 	let key = derive_key_chain([sc, sd])?;
 	let mut plaintext = sd.to_vec();
-	rc4(&key, &mut plaintext[STAGE_HEADER_SIZE..]);
+	xe_crypt_rc4(&key, &mut plaintext[STAGE_HEADER_SIZE..]);
 	Ok(plaintext)
 }
 
@@ -293,7 +293,7 @@ fn derive_key_chain<const N: usize>(stages: [&[u8]; N]) -> Result<[u8; 16], Erro
 	let mut state = [0u8; 16];
 	for (index, stage) in stages.into_iter().enumerate() {
 		validate_stage_header(NAMES[index.min(NAMES.len() - 1)], stage)?;
-		let digest = hmac_sha1(&state, &stage[NONCE_OFFSET..NONCE_OFFSET + NONCE_SIZE]);
+		let digest = xe_crypt_hmac_sha(&state, &stage[NONCE_OFFSET..NONCE_OFFSET + NONCE_SIZE]);
 		state.copy_from_slice(&digest[..16]);
 	}
 	Ok(state)
@@ -305,53 +305,6 @@ pub(crate) fn sc_key_state(sc: &[u8]) -> Result<[u8; 16], Error> {
 
 pub(crate) fn sd_key_state(sc: &[u8], sd: &[u8]) -> Result<[u8; 16], Error> {
 	derive_key_chain([sc, sd])
-}
-
-pub(crate) fn hmac_sha1(key: &[u8], data: &[u8]) -> [u8; 20] {
-	const BLOCK_SIZE: usize = 64;
-	let mut key_block = [0u8; BLOCK_SIZE];
-	if key.len() > BLOCK_SIZE {
-		let digest = Sha1::digest(key);
-		key_block[..digest.len()].copy_from_slice(&digest);
-	} else {
-		key_block[..key.len()].copy_from_slice(key);
-	}
-
-	let mut inner_pad = [0x36u8; BLOCK_SIZE];
-	let mut outer_pad = [0x5cu8; BLOCK_SIZE];
-	for index in 0..BLOCK_SIZE {
-		inner_pad[index] ^= key_block[index];
-		outer_pad[index] ^= key_block[index];
-	}
-
-	let mut inner = Sha1::new();
-	inner.update(inner_pad);
-	inner.update(data);
-	let inner_digest = inner.finalize();
-
-	let mut outer = Sha1::new();
-	outer.update(outer_pad);
-	outer.update(inner_digest);
-	outer.finalize().into()
-}
-
-pub(crate) fn rc4(key: &[u8], bytes: &mut [u8]) {
-	let mut state = core::array::from_fn::<u8, 256, _>(|index| index as u8);
-	let mut j = 0u8;
-	for i in 0..state.len() {
-		j = j.wrapping_add(state[i]).wrapping_add(key[i % key.len()]);
-		state.swap(i, j as usize);
-	}
-
-	let mut i = 0u8;
-	j = 0;
-	for byte in bytes {
-		i = i.wrapping_add(1);
-		j = j.wrapping_add(state[i as usize]);
-		state.swap(i as usize, j as usize);
-		let key_byte = state[state[i as usize].wrapping_add(state[j as usize]) as usize];
-		*byte ^= key_byte;
-	}
 }
 
 #[cfg(test)]
@@ -415,7 +368,7 @@ mod tests {
 		assert_eq!((se.len() + padding.len()) % SE_ALIGNMENT, 0);
 		let key = derive_key_chain([sc.as_slice(), sd.as_slice(), se.as_slice()]).unwrap();
 		let mut plaintext = [se.as_slice(), padding.as_slice()].concat();
-		rc4(&key, &mut plaintext[STAGE_HEADER_SIZE..]);
+		xe_crypt_rc4(&key, &mut plaintext[STAGE_HEADER_SIZE..]);
 		assert!(plaintext[se.len()..].iter().all(|&byte| byte == 0));
 
 		let digest = digest(&sc, &sd, &se, &padding).unwrap();

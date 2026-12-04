@@ -8,8 +8,8 @@ use std::ops::Range;
 
 use thiserror::Error;
 
-use crate::se::hmac_sha1;
-use crate::se::rc4;
+use xecrypt::symmetric::xe_crypt_hmac_sha;
+use xecrypt::symmetric::xe_crypt_rc4;
 
 const NONCE: Range<usize> = 0x10..0x20;
 pub(crate) const BINDING: Range<usize> = 0x20..0x40;
@@ -46,19 +46,22 @@ fn keystream(sb: &[u8]) -> Result<[u8; BINDING_SIZE], Error> {
 		return Err(Error::TooShort { size: sb.len() });
 	}
 
-	let digest = hmac_sha1(&xecrypt::symmetric::BOOT_ROM_CB_KEY, &sb[NONCE]);
 	let mut keystream = [0u8; BINDING_SIZE];
-	rc4(&digest[..16], &mut keystream);
+	xe_crypt_rc4(&rc4_key(sb), &mut keystream);
 
 	Ok(keystream)
+}
+
+fn rc4_key(sb: &[u8]) -> [u8; 16] {
+	let digest = xe_crypt_hmac_sha(&xecrypt::symmetric::BOOT_ROM_CB_KEY, &sb[NONCE]);
+	*digest.first_chunk().expect("a SHA-1 digest is longer than the key")
 }
 
 /// The decrypted SB.
 #[cfg(test)]
 pub(crate) fn plaintext(sb: &[u8]) -> Vec<u8> {
-	let digest = hmac_sha1(&xecrypt::symmetric::BOOT_ROM_CB_KEY, &sb[NONCE]);
 	let mut bytes = sb.to_vec();
-	rc4(&digest[..16], &mut bytes[BINDING.start..]);
+	xe_crypt_rc4(&rc4_key(sb), &mut bytes[BINDING.start..]);
 	bytes
 }
 
