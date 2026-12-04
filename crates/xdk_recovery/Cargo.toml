@@ -1,0 +1,20 @@
+[package]
+name = "xdk_recovery"
+version.workspace = true
+edition = "2024"
+license = "MIT OR Apache-2.0"
+license-file = "../LICENSE"
+repository = "https://github.com/landaire/acceleration"
+authors = ["Lander Brandt <landerbrandt@gmail.com>"]
+description = "Reads Xbox 360 XDK remote recovery packages and plans the files they install"
+keywords = ["xbox360", "xdk", "xbox", "recovery"]
+categories = ["parser-implementations"]
+include = ["src/**"]
+
+[dependencies]
+rootcause = "0.12"
+thiserror = { workspace = true }
+xenon_lzx = { version = "0.4", path = "../xenon_lzx" }
+
+[dev-dependencies]
+insta = { workspace = true }

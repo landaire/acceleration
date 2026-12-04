@@ -31,6 +31,7 @@ Libraries and tools for Xbox 360 file formats.
 | [`xcontent`](crates/xcontent/) | XContent package (CON/LIVE/PIRS) reader, editor, builder and signer |
 | [`stfs`](crates/stfs/) | STFS read/write filesystem and VFS |
 | [`system_update`](crates/system_update/) | Installs a system update package over a set of system flash files |
+| [`xdk_recovery`](crates/xdk_recovery/) | Reads XDK remote recovery packages (`XDKRecoveryXenon*.exe`) and plans the files they install on a devkit |
 | [`xenon_types`](crates/xenon_types/) | Shared newtypes (`TitleId`, `Sha1Hash`, `AesKey`, etc.) |
 | [`xenon_io`](crates/xenon_io/) | Sans-io machine, read driver and integrity-check types shared by the storage readers |
 | [`xenon_disk`](crates/xenon_disk/) | Partition layouts, devkit partition tables and device detection for hard disks, memory units and USB storage |

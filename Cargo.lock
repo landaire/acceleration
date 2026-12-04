@@ -5930,6 +5930,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "xdk_recovery"
+version = "0.4.0"
+dependencies = [
+ "insta",
+ "rootcause",
+ "thiserror 2.0.21",
+ "xenon_lzx",
+]
+
+[[package]]
 name = "xecrypt"
 version = "0.4.0"
 dependencies = [
