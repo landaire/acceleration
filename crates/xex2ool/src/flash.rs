@@ -1059,7 +1059,7 @@ where
 			continue;
 		}
 
-		let member_name = member.name().to_owned();
+		let member_name = member.name()?.into_owned();
 		let Some(bytes) = read_kept(member, &keep)? else {
 			continue;
 		};
