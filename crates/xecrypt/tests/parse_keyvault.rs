@@ -3,12 +3,15 @@ use std::path::PathBuf;
 use xecrypt::ConsoleCertificate;
 use xecrypt::ConsoleSignature;
 use xecrypt::ConsoleSigningKey;
-use xecrypt::Error;
 use xecrypt::console::CONSOLE_CERTIFICATE_SIZE;
 use xecrypt::keyvault::KeyVault;
+use xecrypt::keyvault::KeyVaultField;
+use xecrypt::keyvault::KeyVaultLayout;
 
-/// The console certificate's offset in a keyvault file: the data starts after a 0x18-byte header.
-const CONSOLE_CERTIFICATE_OFFSET: usize = 0x18 + 0x9b0;
+const DIGEST: [u8; 20] = [
+	0x3a, 0x1f, 0x00, 0x7c, 0x52, 0x9e, 0xd4, 0x61, 0x08, 0xbb, 0x47, 0x2d, 0xe5, 0x90, 0x13, 0xcf, 0x6a, 0x84, 0x21,
+	0xf7,
+];
 
 /// Cargo and Buck2 set CARGO_MANIFEST_DIR when they run a test. Buck2 sets it
 /// relative to the project root, where its tests run, so the compile-time
@@ -25,7 +28,7 @@ fn load_kv(name: &str) -> KeyVault {
 }
 
 macro_rules! kv_tests {
-	($name:ident, $file:literal) => {
+	($name:ident, $file:literal, $layout:expr) => {
 		mod $name {
 			use super::*;
 
@@ -33,6 +36,7 @@ macro_rules! kv_tests {
 			fn parses() {
 				let kv = load_kv($file);
 				assert!(!kv.keys.console_serial_number.is_empty());
+				assert_eq!(kv.layout, $layout);
 			}
 
 			#[test]
@@ -44,11 +48,12 @@ macro_rules! kv_tests {
 			#[test]
 			fn certificate_bytes_round_trip() {
 				let data = std::fs::read(fixture_path($file)).unwrap();
-				let stored = &data[CONSOLE_CERTIFICATE_OFFSET..CONSOLE_CERTIFICATE_OFFSET + CONSOLE_CERTIFICATE_SIZE];
+				let range = $layout.field_range(KeyVaultField::ConsoleCertificate).unwrap();
+				assert_eq!(range.len(), CONSOLE_CERTIFICATE_SIZE);
 				let certificate = load_kv($file).console_certificate;
 
 				let bytes = certificate.to_bytes();
-				assert_eq!(bytes.as_slice(), stored);
+				assert_eq!(bytes.as_slice(), &data[range]);
 				assert_eq!(ConsoleCertificate::parse(&bytes), certificate);
 
 				let signature = ConsoleSignature { certificate, signature: [0x5a; 0x80] };
@@ -56,23 +61,83 @@ macro_rules! kv_tests {
 			}
 
 			#[test]
-			fn scrambled_console_key_is_rejected() {
-				let result = ConsoleSigningKey::from_keyvault(&load_kv($file));
-				assert!(matches!(result, Err(Error::PrivateKeyWordCount { expected: 0x10, .. })), "{result:?}");
+			fn console_key_signs() {
+				let key =
+					ConsoleSigningKey::from_keyvault(&load_kv($file)).expect("the console key matches its certificate");
+				let signature = key.sign(&DIGEST).expect("the console key signs");
+
+				assert_eq!(signature.verify(&DIGEST).signature, Ok(()));
 			}
 		}
 	};
 }
 
-kv_tests!(kv_01, "kv_01.bin");
-kv_tests!(kv_02, "kv_02.bin");
-kv_tests!(kv_03, "kv_03.bin");
-kv_tests!(kv_04, "kv_04.bin");
-kv_tests!(kv_05, "kv_05.bin");
-kv_tests!(kv_06, "kv_06.bin");
-kv_tests!(kv_07, "kv_07.bin");
-kv_tests!(kv_08, "kv_08.bin");
-kv_tests!(kv_09, "kv_09.bin");
+kv_tests!(kv_01, "kv_01.bin", KeyVaultLayout::Full);
+kv_tests!(kv_02, "kv_02.bin", KeyVaultLayout::Full);
+kv_tests!(kv_03, "kv_03.bin", KeyVaultLayout::TruncatedTail);
+kv_tests!(kv_04, "kv_04.bin", KeyVaultLayout::TruncatedTail);
+kv_tests!(kv_05, "kv_05.bin", KeyVaultLayout::TruncatedTail);
+kv_tests!(kv_06, "kv_06.bin", KeyVaultLayout::TruncatedTail);
+kv_tests!(kv_07, "kv_07.bin", KeyVaultLayout::TruncatedTail);
+kv_tests!(kv_08, "kv_08.bin", KeyVaultLayout::TruncatedTail);
+kv_tests!(kv_09, "kv_09.bin", KeyVaultLayout::TruncatedTail);
+kv_tests!(kv_le_fluffie, "kv_le_fluffie.bin", KeyVaultLayout::WithoutDigest);
+
+mod layouts {
+	use xecrypt::keyvault::KeyVault;
+	use xecrypt::keyvault::KeyVaultError;
+	use xecrypt::keyvault::to_full_image;
+
+	#[test]
+	fn layouts_expand_to_the_same_image() {
+		let full = std::fs::read(super::fixture_path("kv_02.bin")).unwrap();
+		let truncated = std::fs::read(super::fixture_path("kv_03.bin")).unwrap();
+		let without_digest: Vec<u8> = full[0x10..].to_vec();
+
+		let from_without_digest = to_full_image(&without_digest).unwrap();
+		assert_eq!(from_without_digest[..0x10], [0u8; 0x10]);
+		assert_eq!(from_without_digest[0x10..], full[0x10..]);
+
+		let from_truncated = to_full_image(&truncated).unwrap();
+		assert_eq!(from_truncated[..0x3ff0], full[..0x3ff0]);
+		assert_eq!(from_truncated[0x3ff0..], [0u8; 0x10]);
+
+		assert_eq!(
+			KeyVault::parse(&without_digest).unwrap().keys.console_private_key,
+			KeyVault::parse(&full).unwrap().keys.console_private_key
+		);
+	}
+
+	#[test]
+	fn data_without_structure_is_rejected() {
+		let result = KeyVault::parse([0x5a; 0x4000]);
+		assert!(matches!(result, Err(KeyVaultError::UnrecognizedLayout)), "{result:?}");
+	}
+}
+
+mod crypt {
+	use xecrypt::keyvault::CpuKey;
+	use xecrypt::keyvault::KeyVault;
+	use xecrypt::keyvault::KeyVaultLayout;
+	use xecrypt::keyvault::decrypt;
+	use xecrypt::keyvault::encrypt;
+	use xecrypt::keyvault::to_full_image;
+
+	#[test]
+	fn encrypted_keyvault_decrypts_to_a_parseable_one() {
+		let cpu_key: CpuKey = "C0FFEE00112233445566778899AABBCC".parse().unwrap();
+		let dumped = std::fs::read(super::fixture_path("kv_le_fluffie.bin")).unwrap();
+		let encrypted = encrypt(&to_full_image(&dumped).unwrap(), &cpu_key);
+		assert!(KeyVault::parse(encrypted.as_slice()).is_err());
+
+		let decrypted = decrypt(encrypted.as_slice(), &cpu_key).unwrap();
+		assert_eq!(decrypted[0x10..], dumped[..]);
+
+		let kv = KeyVault::parse(decrypted.as_slice()).unwrap();
+		assert_eq!(kv.layout, KeyVaultLayout::Full);
+		assert_eq!(kv.header.hmac_sha_hash.as_ref(), Some(encrypted[..0x10].try_into().unwrap()));
+	}
+}
 
 mod zerocopy {
 	use xecrypt::keyvault::KeyVault;

@@ -1,17 +1,15 @@
-//! Xbox 360 keyvault parser.
+//! Xbox 360 keyvault parser, decryption and encryption.
 //!
-//! The keyvault is a 16KB (or 16KB-16 truncated) encrypted blob stored on
-//! the console's flash, containing per-console cryptographic material:
-//! serial numbers, RSA private keys, AES session keys, the DVD key, XSM3
-//! device keys, and the signed console certificate.
+//! The keyvault is a 16KB blob stored encrypted on the console's flash, containing per-console
+//! cryptographic material: serial numbers, RSA private keys, the DVD key, XSM3 device keys, and
+//! the signed console certificate.
 //!
-//! Both owned ([`KeyVault`]) and zerocopy ([`KeyVaultRef`]) variants are
-//! provided. The zerocopy variant borrows from the input buffer without
-//! copying large keys/certificates.
+//! Both owned ([`KeyVault`]) and zerocopy ([`KeyVaultRef`]) variants are provided. The zerocopy
+//! variant borrows from the input buffer without copying large keys/certificates. Both parse a
+//! *decrypted* keyvault in any of the [`KeyVaultLayout`]s tools dump.
 //!
-//! The parser operates on the *decrypted* keyvault -- decryption happens
-//! outside this module (the keyvault is wrapped in AES-CBC with an HMAC,
-//! but users typically have already decrypted it via xeBuild or similar).
+//! [`decrypt`] and [`encrypt`] convert between the flash form and the decrypted form with the
+//! console's [`CpuKey`].
 //!
 //! # Example
 //!
@@ -34,22 +32,30 @@ use byteorder::ReadBytesExt;
 use std::io::Cursor;
 use std::io::Read;
 use std::ops::Range;
+use std::str::FromStr;
 use thiserror::Error;
 
+use crate::console::CONSOLE_CERTIFICATE_SIZE;
 use crate::console::ConsoleCertificate;
 use crate::console::ConsoleRevision;
 use crate::console::ConsoleType;
+use crate::symmetric::xe_crypt_hmac_sha;
+use crate::symmetric::xe_crypt_rc4;
 
 pub const KEYVAULT_SIZE_FULL: usize = 0x4000;
 pub const KEYVAULT_SIZE_TRUNCATED: usize = 0x3FF0;
-const DATA_START: usize = 0x18;
+/// The HMAC-SHA1 digest that starts the full keyvault; also the nonce of its RC4 key.
+const DIGEST_SIZE: usize = 0x10;
+const CONFOUNDER_SIZE: usize = 0x08;
+/// The bytes the hypervisor appends to the keyvault body when it computes the digest.
+const DIGEST_SUFFIX: [u8; 2] = [0x07, 0x12];
+/// The modulus size in 64-bit words that starts the console private key (`XECRYPT_RSAPRV_1024`).
+const CONSOLE_KEY_WORDS: u32 = 0x10;
 
 mod offsets {
 	use std::ops::Range;
 
-	pub const HMAC_SHA_HASH: Range<usize> = 0x00..0x10;
-	pub const CONFOUNDER: Range<usize> = 0x10..0x20;
-
+	// Relative to the data, which follows the digest and the confounder.
 	pub const CONSOLE_SERIAL: Range<usize> = 0x98..0xA4;
 	pub const MOBO_SERIAL: Range<usize> = 0xA4..0xB0;
 	pub const GAME_REGION: Range<usize> = 0xB0..0xB2;
@@ -76,9 +82,9 @@ mod offsets {
 	pub const MEMORY_UNIT_2DES_KEY: Range<usize> = 0x1E0..0x1F0;
 	pub const OTHER_XSM3_DEVICE_2DES_KEY: Range<usize> = 0x1F0..0x200;
 
-	pub const CONSOLE_PRIVATE_KEY: Range<usize> = 0x0200..0x03D0;
-	pub const XEIKA_PRIVATE_KEY: Range<usize> = 0x03D0..0x0760;
-	pub const CARDEA_PRIVATE_KEY: Range<usize> = 0x0760..0x0930;
+	pub const CONSOLE_PRIVATE_KEY: Range<usize> = 0x0280..0x0450;
+	pub const XEIKA_PRIVATE_KEY: Range<usize> = 0x0450..0x07E0;
+	pub const CARDEA_PRIVATE_KEY: Range<usize> = 0x07E0..0x09B0;
 
 	pub const CONSOLE_CERTIFICATE: Range<usize> = 0x09B0..0x0B58;
 
@@ -88,15 +94,229 @@ mod offsets {
 
 #[derive(Error, Debug)]
 pub enum KeyVaultError {
-	#[error("invalid keyvault size: expected {expected}, got {got}")]
+	#[error("a keyvault is {expected:#x} or {:#x} bytes, not {got:#x}", KEYVAULT_SIZE_TRUNCATED)]
 	InvalidSize { expected: usize, got: usize },
+	/// Neither a console certificate nor a console private key is where a decrypted keyvault
+	/// layout puts it: the data is encrypted or not a keyvault.
+	#[error("no console certificate or console key at the offsets of a decrypted keyvault")]
+	UnrecognizedLayout,
+	#[error("the console serial number is not ASCII")]
+	InvalidSerialNumber,
 	#[error("I/O error: {0}")]
 	Io(#[from] std::io::Error),
+}
+
+/// Where the data of a decrypted keyvault file starts and what it is missing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub enum KeyVaultLayout {
+	/// The 0x4000 bytes the console stores: digest, confounder, data.
+	Full,
+	/// 0x3FF0 bytes: the full layout without its last 0x10 bytes.
+	TruncatedTail,
+	/// 0x3FF0 bytes: the full layout without the leading digest, as most tools dump it.
+	WithoutDigest,
+}
+
+impl KeyVaultLayout {
+	/// Finds the layout of a decrypted keyvault by where its console certificate size or its
+	/// console private key header is.
+	pub fn detect(data: &[u8]) -> Result<Self, KeyVaultError> {
+		let candidates: &[Self] = match data.len() {
+			KEYVAULT_SIZE_FULL => &[Self::Full],
+			KEYVAULT_SIZE_TRUNCATED => &[Self::TruncatedTail, Self::WithoutDigest],
+			got => return Err(KeyVaultError::InvalidSize { expected: KEYVAULT_SIZE_FULL, got }),
+		};
+
+		candidates.iter().copied().find(|layout| layout.has_structure(data)).ok_or(KeyVaultError::UnrecognizedLayout)
+	}
+
+	fn has_structure(self, data: &[u8]) -> bool {
+		let start = self.data_start();
+		let certificate = start + offsets::CONSOLE_CERTIFICATE.start;
+		let private_key = start + offsets::CONSOLE_PRIVATE_KEY.start;
+		let certificate_size = u16::from_be_bytes([data[certificate], data[certificate + 1]]);
+		let word_count =
+			u32::from_be_bytes(data[private_key..private_key + 4].try_into().expect("the range is 4 bytes"));
+
+		usize::from(certificate_size) == CONSOLE_CERTIFICATE_SIZE || word_count == CONSOLE_KEY_WORDS
+	}
+
+	/// The file size of the layout.
+	pub const fn size(self) -> usize {
+		match self {
+			Self::Full => KEYVAULT_SIZE_FULL,
+			Self::TruncatedTail | Self::WithoutDigest => KEYVAULT_SIZE_TRUNCATED,
+		}
+	}
+
+	/// The file offset of the data (the manufacturing mode byte).
+	pub const fn data_start(self) -> usize {
+		match self {
+			Self::Full | Self::TruncatedTail => DIGEST_SIZE + CONFOUNDER_SIZE,
+			Self::WithoutDigest => CONFOUNDER_SIZE,
+		}
+	}
+
+	/// The file range of `field`, clipped to the file; `None` when the layout lacks it.
+	pub fn field_range(self, field: KeyVaultField) -> Option<Range<usize>> {
+		let range = match field {
+			KeyVaultField::HmacDigest => match self {
+				Self::Full | Self::TruncatedTail => 0..DIGEST_SIZE,
+				Self::WithoutDigest => return None,
+			},
+			KeyVaultField::Confounder => self.data_start() - CONFOUNDER_SIZE..self.data_start(),
+			field => {
+				let data = field.data_range();
+				self.data_start() + data.start..self.data_start() + data.end
+			}
+		};
+
+		let end = range.end.min(self.size());
+		(range.start < end).then_some(range.start..end)
+	}
+}
+
+/// A field of the keyvault, for locating it in a file with [`KeyVaultLayout::field_range`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum KeyVaultField {
+	HmacDigest,
+	Confounder,
+	ManufacturingMode,
+	AlternateKeyVault,
+	RestrictedPrivilegesFlags,
+	OddFeatures,
+	OddAuthType,
+	RestrictedHvextLoader,
+	PolicyFlashSize,
+	PolicyBuiltinUsbmuSize,
+	RestrictedPrivileges,
+	ConsoleSerialNumber,
+	MoboSerialNumber,
+	GameRegion,
+	ConsoleObfuscationKey,
+	KeyObfuscationKey,
+	RoamableObfuscationKey,
+	DvdKey,
+	PrimaryActivationKey,
+	SecondaryActivationKey,
+	GlobalDevice2desKey1,
+	GlobalDevice2desKey2,
+	WirelessControllerMs2desKey1,
+	WirelessControllerMs2desKey2,
+	WiredWebcamMs2desKey,
+	WiredControllerMs2desKey,
+	MemoryUnitMs2desKey,
+	OtherXsm3DeviceMs2desKey,
+	WirelessController2desKey1,
+	WirelessController2desKey2,
+	WiredWebcam2desKey,
+	WiredController2desKey,
+	MemoryUnit2desKey,
+	OtherXsm3Device2desKey,
+	ConsolePrivateKey,
+	XeikaPrivateKey,
+	CardeaPrivateKey,
+	ConsoleCertificate,
+	XeikaCertificate,
+	CardeaCertificate,
+}
+
+impl KeyVaultField {
+	pub const ALL: [Self; 40] = [
+		Self::HmacDigest,
+		Self::Confounder,
+		Self::ManufacturingMode,
+		Self::AlternateKeyVault,
+		Self::RestrictedPrivilegesFlags,
+		Self::OddFeatures,
+		Self::OddAuthType,
+		Self::RestrictedHvextLoader,
+		Self::PolicyFlashSize,
+		Self::PolicyBuiltinUsbmuSize,
+		Self::RestrictedPrivileges,
+		Self::ConsoleSerialNumber,
+		Self::MoboSerialNumber,
+		Self::GameRegion,
+		Self::ConsoleObfuscationKey,
+		Self::KeyObfuscationKey,
+		Self::RoamableObfuscationKey,
+		Self::DvdKey,
+		Self::PrimaryActivationKey,
+		Self::SecondaryActivationKey,
+		Self::GlobalDevice2desKey1,
+		Self::GlobalDevice2desKey2,
+		Self::WirelessControllerMs2desKey1,
+		Self::WirelessControllerMs2desKey2,
+		Self::WiredWebcamMs2desKey,
+		Self::WiredControllerMs2desKey,
+		Self::MemoryUnitMs2desKey,
+		Self::OtherXsm3DeviceMs2desKey,
+		Self::WirelessController2desKey1,
+		Self::WirelessController2desKey2,
+		Self::WiredWebcam2desKey,
+		Self::WiredController2desKey,
+		Self::MemoryUnit2desKey,
+		Self::OtherXsm3Device2desKey,
+		Self::ConsolePrivateKey,
+		Self::XeikaPrivateKey,
+		Self::CardeaPrivateKey,
+		Self::ConsoleCertificate,
+		Self::XeikaCertificate,
+		Self::CardeaCertificate,
+	];
+
+	/// The range relative to the data; the digest and the confounder precede the data.
+	fn data_range(self) -> Range<usize> {
+		match self {
+			Self::HmacDigest | Self::Confounder => unreachable!("the header precedes the data"),
+			Self::ManufacturingMode => 0x00..0x01,
+			Self::AlternateKeyVault => 0x01..0x02,
+			Self::RestrictedPrivilegesFlags => 0x02..0x03,
+			Self::OddFeatures => 0x04..0x06,
+			Self::OddAuthType => 0x06..0x08,
+			Self::RestrictedHvextLoader => 0x08..0x0C,
+			Self::PolicyFlashSize => 0x0C..0x10,
+			Self::PolicyBuiltinUsbmuSize => 0x10..0x14,
+			Self::RestrictedPrivileges => 0x18..0x20,
+			Self::ConsoleSerialNumber => offsets::CONSOLE_SERIAL,
+			Self::MoboSerialNumber => offsets::MOBO_SERIAL,
+			Self::GameRegion => offsets::GAME_REGION,
+			Self::ConsoleObfuscationKey => offsets::CONSOLE_OBFUSCATION_KEY,
+			Self::KeyObfuscationKey => offsets::KEY_OBFUSCATION_KEY,
+			Self::RoamableObfuscationKey => offsets::ROAMABLE_OBFUSCATION_KEY,
+			Self::DvdKey => offsets::DVD_KEY,
+			Self::PrimaryActivationKey => offsets::PRIMARY_ACTIVATION_KEY,
+			Self::SecondaryActivationKey => offsets::SECONDARY_ACTIVATION_KEY,
+			Self::GlobalDevice2desKey1 => offsets::GLOBAL_DEVICE_2DES_KEY1,
+			Self::GlobalDevice2desKey2 => offsets::GLOBAL_DEVICE_2DES_KEY2,
+			Self::WirelessControllerMs2desKey1 => offsets::WIRELESS_CONTROLLER_MS_2DES_KEY1,
+			Self::WirelessControllerMs2desKey2 => offsets::WIRELESS_CONTROLLER_MS_2DES_KEY2,
+			Self::WiredWebcamMs2desKey => offsets::WIRED_WEBCAM_MS_2DES_KEY,
+			Self::WiredControllerMs2desKey => offsets::WIRED_CONTROLLER_MS_2DES_KEY,
+			Self::MemoryUnitMs2desKey => offsets::MEMORY_UNIT_MS_2DES_KEY,
+			Self::OtherXsm3DeviceMs2desKey => offsets::OTHER_XSM3_DEVICE_MS_2DES_KEY,
+			Self::WirelessController2desKey1 => offsets::WIRELESS_CONTROLLER_2DES_KEY1,
+			Self::WirelessController2desKey2 => offsets::WIRELESS_CONTROLLER_2DES_KEY2,
+			Self::WiredWebcam2desKey => offsets::WIRED_WEBCAM_2DES_KEY,
+			Self::WiredController2desKey => offsets::WIRED_CONTROLLER_2DES_KEY,
+			Self::MemoryUnit2desKey => offsets::MEMORY_UNIT_2DES_KEY,
+			Self::OtherXsm3Device2desKey => offsets::OTHER_XSM3_DEVICE_2DES_KEY,
+			Self::ConsolePrivateKey => offsets::CONSOLE_PRIVATE_KEY,
+			Self::XeikaPrivateKey => offsets::XEIKA_PRIVATE_KEY,
+			Self::CardeaPrivateKey => offsets::CARDEA_PRIVATE_KEY,
+			Self::ConsoleCertificate => offsets::CONSOLE_CERTIFICATE,
+			Self::XeikaCertificate => offsets::XEIKA_CERTIFICATE,
+			Self::CardeaCertificate => offsets::CARDEA_CERTIFICATE,
+		}
+	}
 }
 
 #[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct KeyVault {
+	#[cfg_attr(feature = "serde", serde(skip))]
+	pub layout: KeyVaultLayout,
 	pub header: KeyVaultHeader,
 	pub config: KeyVaultConfig,
 	pub keys: KeyVaultKeys,
@@ -108,10 +328,11 @@ pub struct KeyVault {
 #[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct KeyVaultHeader {
+	/// `None` in [`KeyVaultLayout::WithoutDigest`].
 	#[cfg_attr(feature = "serde", serde(skip))]
-	pub hmac_sha_hash: [u8; 0x10],
+	pub hmac_sha_hash: Option<[u8; DIGEST_SIZE]>,
 	#[cfg_attr(feature = "serde", serde(skip))]
-	pub confounder: [u8; 0x10],
+	pub confounder: [u8; CONFOUNDER_SIZE],
 }
 
 bitflags! {
@@ -321,12 +542,9 @@ impl KeyVault {
 	}
 
 	fn parse_inner(data: &[u8]) -> Result<Self, KeyVaultError> {
-		if data.len() != KEYVAULT_SIZE_FULL && data.len() != KEYVAULT_SIZE_TRUNCATED {
-			return Err(KeyVaultError::InvalidSize { expected: KEYVAULT_SIZE_FULL, got: data.len() });
-		}
-
-		let header = KeyVaultHeader::parse(data)?;
-		let kv = &data[DATA_START..];
+		let layout = KeyVaultLayout::detect(data)?;
+		let header = KeyVaultHeader::parse(data, layout);
+		let kv = &data[layout.data_start()..];
 		let config = KeyVaultConfig::parse(kv)?;
 		let keys = KeyVaultKeys::parse(kv)?;
 		let console_certificate =
@@ -338,7 +556,7 @@ impl KeyVault {
 		let cardea_end = std::cmp::min(offsets::CARDEA_CERTIFICATE.end, kv.len());
 		let cardea_certificate = kv[offsets::CARDEA_CERTIFICATE.start..cardea_end].to_vec();
 
-		Ok(KeyVault { header, config, keys, console_certificate, xeika_certificate, cardea_certificate })
+		Ok(KeyVault { layout, header, config, keys, console_certificate, xeika_certificate, cardea_certificate })
 	}
 
 	pub fn console_id(&self) -> &xenon_types::ConsoleId {
@@ -381,8 +599,10 @@ impl KeyVault {
 /// fields (keys, certificates) are borrowed from the original buffer.
 #[derive(Debug)]
 pub struct KeyVaultRef<'a> {
-	pub hmac_sha_hash: &'a [u8; 0x10],
-	pub confounder: &'a [u8; 0x10],
+	pub layout: KeyVaultLayout,
+	/// `None` in [`KeyVaultLayout::WithoutDigest`].
+	pub hmac_sha_hash: Option<&'a [u8; DIGEST_SIZE]>,
+	pub confounder: &'a [u8; CONFOUNDER_SIZE],
 	pub config: KeyVaultConfig,
 	pub keys: KeyVaultKeysRef<'a>,
 	pub console_certificate: ConsoleCertificate,
@@ -422,18 +642,15 @@ pub struct KeyVaultKeysRef<'a> {
 
 impl<'a> KeyVaultRef<'a> {
 	pub fn parse(data: &'a [u8]) -> Result<Self, KeyVaultError> {
-		if data.len() != KEYVAULT_SIZE_FULL && data.len() != KEYVAULT_SIZE_TRUNCATED {
-			return Err(KeyVaultError::InvalidSize { expected: KEYVAULT_SIZE_FULL, got: data.len() });
-		}
-
-		let kv = &data[DATA_START..];
+		let layout = KeyVaultLayout::detect(data)?;
+		let kv = &data[layout.data_start()..];
 
 		let config = KeyVaultConfig::parse(kv)?;
 
 		let serial_raw = &kv[offsets::CONSOLE_SERIAL];
 		let serial_end = serial_raw.iter().position(|b| *b == 0).unwrap_or(serial_raw.len());
-		let console_serial_number = std::str::from_utf8(&serial_raw[..serial_end])
-			.map_err(|_| KeyVaultError::InvalidSize { expected: KEYVAULT_SIZE_FULL, got: data.len() })?;
+		let console_serial_number =
+			std::str::from_utf8(&serial_raw[..serial_end]).map_err(|_| KeyVaultError::InvalidSerialNumber)?;
 
 		let keys = KeyVaultKeysRef {
 			console_serial_number,
@@ -472,9 +689,13 @@ impl<'a> KeyVaultRef<'a> {
 		let xeika_end = std::cmp::min(offsets::XEIKA_CERTIFICATE.end, kv.len());
 		let cardea_end = std::cmp::min(offsets::CARDEA_CERTIFICATE.end, kv.len());
 
+		let digest = layout.field_range(KeyVaultField::HmacDigest);
+		let confounder = layout.field_range(KeyVaultField::Confounder).expect("every layout has a confounder");
+
 		Ok(KeyVaultRef {
-			hmac_sha_hash: data[offsets::HMAC_SHA_HASH].try_into().unwrap(),
-			confounder: data[offsets::CONFOUNDER].try_into().unwrap(),
+			layout,
+			hmac_sha_hash: digest.map(|range| data[range].try_into().expect("the range is a digest")),
+			confounder: data[confounder].try_into().expect("the range is a confounder"),
 			config,
 			keys,
 			console_certificate,
@@ -485,7 +706,8 @@ impl<'a> KeyVaultRef<'a> {
 
 	pub fn into_owned(self) -> KeyVault {
 		KeyVault {
-			header: KeyVaultHeader { hmac_sha_hash: *self.hmac_sha_hash, confounder: *self.confounder },
+			layout: self.layout,
+			header: KeyVaultHeader { hmac_sha_hash: self.hmac_sha_hash.copied(), confounder: *self.confounder },
 			config: self.config,
 			keys: KeyVaultKeys {
 				console_serial_number: self.keys.console_serial_number.to_owned(),
@@ -555,12 +777,14 @@ impl<'a> KeyVaultRef<'a> {
 }
 
 impl KeyVaultHeader {
-	fn parse(data: &[u8]) -> Result<Self, KeyVaultError> {
-		let mut hmac_sha_hash = [0u8; 0x10];
-		hmac_sha_hash.copy_from_slice(&data[offsets::HMAC_SHA_HASH]);
-		let mut confounder = [0u8; 0x10];
-		confounder.copy_from_slice(&data[offsets::CONFOUNDER]);
-		Ok(KeyVaultHeader { hmac_sha_hash, confounder })
+	fn parse(data: &[u8], layout: KeyVaultLayout) -> Self {
+		let digest = layout.field_range(KeyVaultField::HmacDigest);
+		let confounder = layout.field_range(KeyVaultField::Confounder).expect("every layout has a confounder");
+
+		KeyVaultHeader {
+			hmac_sha_hash: digest.map(|range| data[range].try_into().expect("the range is a digest")),
+			confounder: data[confounder].try_into().expect("the range is a confounder"),
+		}
 	}
 }
 
@@ -656,5 +880,198 @@ impl KeyVaultKeys {
 			xeika_private_key: data[offsets::XEIKA_PRIVATE_KEY].to_vec(),
 			cardea_private_key: data[offsets::CARDEA_PRIVATE_KEY].to_vec(),
 		})
+	}
+}
+
+/// The decrypted keyvault in the full layout, the input of [`encrypt`]. A missing digest is
+/// zero ([`encrypt`] computes it); the 0x10 bytes a [`KeyVaultLayout::TruncatedTail`] file lost
+/// are zero.
+pub fn to_full_image(data: &[u8]) -> Result<Box<[u8; KEYVAULT_SIZE_FULL]>, KeyVaultError> {
+	let layout = KeyVaultLayout::detect(data)?;
+
+	let mut image = Box::new([0u8; KEYVAULT_SIZE_FULL]);
+	let start = KeyVaultLayout::Full.data_start() - layout.data_start();
+	image[start..start + data.len()].copy_from_slice(data);
+
+	Ok(image)
+}
+
+/// A console's CPU key, the fuse key its keyvault is encrypted with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CpuKey(pub [u8; 0x10]);
+
+#[derive(Error, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CpuKeyParseError {
+	#[error("a CPU key is 32 hex digits, not {digits}")]
+	Length { digits: usize },
+	#[error("{digit:?} is not a hex digit")]
+	InvalidDigit { digit: char },
+}
+
+impl FromStr for CpuKey {
+	type Err = CpuKeyParseError;
+
+	/// Parses 32 hex digits; whitespace between them is ignored.
+	fn from_str(text: &str) -> Result<Self, Self::Err> {
+		let mut key = [0u8; 0x10];
+		let mut digits = 0usize;
+		for digit in text.chars().filter(|c| !c.is_whitespace()) {
+			let value = digit.to_digit(16).ok_or(CpuKeyParseError::InvalidDigit { digit })?;
+			if let Some(byte) = key.get_mut(digits / 2) {
+				let shift = if digits.is_multiple_of(2) { 4 } else { 0 };
+				*byte |= (value as u8) << shift;
+			}
+			digits += 1;
+		}
+
+		if digits != key.len() * 2 {
+			return Err(CpuKeyParseError::Length { digits });
+		}
+
+		Ok(Self(key))
+	}
+}
+
+impl std::fmt::Display for CpuKey {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		for byte in self.0 {
+			write!(f, "{byte:02X}")?;
+		}
+
+		Ok(())
+	}
+}
+
+#[derive(Error, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyVaultCryptError {
+	#[error("an encrypted keyvault is {expected:#x} bytes, not {got:#x}")]
+	InvalidSize { expected: usize, got: usize },
+	/// The digest does not match the decrypted data: the CPU key is not the console's, or the
+	/// keyvault is corrupt.
+	#[error("the keyvault digest does not match: wrong CPU key")]
+	WrongCpuKey,
+}
+
+/// Decrypts a keyvault as the hypervisor does: RC4 with `HMAC-SHA1(cpu_key, digest)[..16]` over
+/// everything after the digest, then the digest must equal `HMAC-SHA1(cpu_key, decrypted ++
+/// [0x07, 0x12])[..16]`. The output keeps the digest and is in the [`KeyVaultLayout::Full`]
+/// layout.
+pub fn decrypt(encrypted: &[u8], cpu_key: &CpuKey) -> Result<Box<[u8; KEYVAULT_SIZE_FULL]>, KeyVaultCryptError> {
+	let encrypted: &[u8; KEYVAULT_SIZE_FULL] = encrypted
+		.try_into()
+		.map_err(|_| KeyVaultCryptError::InvalidSize { expected: KEYVAULT_SIZE_FULL, got: encrypted.len() })?;
+
+	let mut decrypted = Box::new(*encrypted);
+	let (digest, body) = decrypted.split_at_mut(DIGEST_SIZE);
+	xe_crypt_rc4(&rc4_key(cpu_key, digest), body);
+
+	if digest != keyvault_digest(cpu_key, body) {
+		return Err(KeyVaultCryptError::WrongCpuKey);
+	}
+
+	Ok(decrypted)
+}
+
+/// Encrypts a decrypted full-layout keyvault for the console with `cpu_key`; the inverse of
+/// [`decrypt`]. The digest is computed; the input's first 0x10 bytes are ignored.
+pub fn encrypt(decrypted: &[u8; KEYVAULT_SIZE_FULL], cpu_key: &CpuKey) -> Box<[u8; KEYVAULT_SIZE_FULL]> {
+	let mut encrypted = Box::new(*decrypted);
+	let (digest, body) = encrypted.split_at_mut(DIGEST_SIZE);
+	digest.copy_from_slice(&keyvault_digest(cpu_key, body));
+	xe_crypt_rc4(&rc4_key(cpu_key, digest), body);
+
+	encrypted
+}
+
+/// The digest of the decrypted body (the keyvault after its digest).
+fn keyvault_digest(cpu_key: &CpuKey, body: &[u8]) -> [u8; DIGEST_SIZE] {
+	let mut message = [0u8; KEYVAULT_SIZE_FULL - DIGEST_SIZE + DIGEST_SUFFIX.len()];
+	let (head, suffix) = message.split_at_mut(body.len());
+	head.copy_from_slice(body);
+	suffix.copy_from_slice(&DIGEST_SUFFIX);
+
+	let hmac = xe_crypt_hmac_sha(&cpu_key.0, &message);
+	hmac[..DIGEST_SIZE].try_into().expect("the digest is a prefix of the HMAC")
+}
+
+fn rc4_key(cpu_key: &CpuKey, digest: &[u8]) -> [u8; 0x10] {
+	let hmac = xe_crypt_hmac_sha(&cpu_key.0, digest);
+	hmac[..0x10].try_into().expect("the key is a prefix of the HMAC")
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	const CPU_KEY: CpuKey =
+		CpuKey([0x8E, 0x41, 0x3B, 0x52, 0x6C, 0x07, 0xD9, 0xA1, 0x15, 0xF0, 0x2B, 0x64, 0xC3, 0x9D, 0x70, 0x2E]);
+
+	fn plaintext() -> Box<[u8; KEYVAULT_SIZE_FULL]> {
+		let mut data = Box::new([0u8; KEYVAULT_SIZE_FULL]);
+		for (index, byte) in data.iter_mut().enumerate().skip(DIGEST_SIZE) {
+			*byte = (index * 7 + index / 0x100) as u8;
+		}
+
+		data
+	}
+
+	#[test]
+	fn encrypt_then_decrypt_round_trips() {
+		let plain = plaintext();
+		let encrypted = encrypt(&plain, &CPU_KEY);
+		assert_ne!(encrypted[DIGEST_SIZE..], plain[DIGEST_SIZE..]);
+
+		let decrypted = decrypt(encrypted.as_slice(), &CPU_KEY).expect("the CPU key is the encrypting key");
+		assert_eq!(decrypted[DIGEST_SIZE..], plain[DIGEST_SIZE..]);
+		assert_eq!(decrypted[..DIGEST_SIZE], encrypted[..DIGEST_SIZE]);
+		assert_eq!(*encrypt(&decrypted, &CPU_KEY), *encrypted);
+	}
+
+	#[test]
+	fn decrypt_with_another_cpu_key_fails() {
+		let encrypted = encrypt(&plaintext(), &CPU_KEY);
+		let mut other = CPU_KEY;
+		other.0[0] ^= 1;
+
+		assert_eq!(decrypt(encrypted.as_slice(), &other), Err(KeyVaultCryptError::WrongCpuKey));
+	}
+
+	#[test]
+	fn decrypt_of_corrupt_keyvault_fails() {
+		let mut encrypted = encrypt(&plaintext(), &CPU_KEY);
+		encrypted[0x2000] ^= 1;
+
+		assert_eq!(decrypt(encrypted.as_slice(), &CPU_KEY), Err(KeyVaultCryptError::WrongCpuKey));
+	}
+
+	#[test]
+	fn decrypt_rejects_truncated_input() {
+		let encrypted = encrypt(&plaintext(), &CPU_KEY);
+		let result = decrypt(&encrypted[..KEYVAULT_SIZE_TRUNCATED], &CPU_KEY);
+
+		assert_eq!(
+			result,
+			Err(KeyVaultCryptError::InvalidSize { expected: KEYVAULT_SIZE_FULL, got: KEYVAULT_SIZE_TRUNCATED })
+		);
+	}
+
+	#[test]
+	fn cpu_key_parses_hex_with_spaces() {
+		let key: CpuKey = "8E413B52 6C07D9A1 15f02b64 C39D702E".parse().expect("the text is 32 hex digits");
+		assert_eq!(key, CPU_KEY);
+		assert_eq!(key.to_string(), "8E413B526C07D9A115F02B64C39D702E");
+	}
+
+	#[test]
+	fn cpu_key_rejects_bad_text() {
+		assert_eq!("8E413B".parse::<CpuKey>(), Err(CpuKeyParseError::Length { digits: 6 }));
+		assert_eq!(
+			"8E413B526C07D9A115F02B64C39D702E00".parse::<CpuKey>(),
+			Err(CpuKeyParseError::Length { digits: 34 })
+		);
+		assert_eq!(
+			"8E413B526C07D9A115F02B64C39D70ZE".parse::<CpuKey>(),
+			Err(CpuKeyParseError::InvalidDigit { digit: 'Z' })
+		);
 	}
 }
