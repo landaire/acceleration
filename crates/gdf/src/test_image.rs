@@ -7,7 +7,7 @@ const SECTOR: usize = SECTOR_SIZE as usize;
 
 /// What a test entry names.
 #[derive(Clone, Copy)]
-pub(crate) enum Item {
+pub enum Item {
 	/// A file of this many bytes, each byte the low byte of its sector number.
 	File(u32),
 	Directory(Extent),
@@ -15,17 +15,23 @@ pub(crate) enum Item {
 
 /// Builds GDF images: sectors 0 to 32 are reserved for the volume descriptor, and each table
 /// and file is appended after them.
-pub(crate) struct TestImage {
+pub struct TestImage {
 	bytes: Vec<u8>,
 }
 
+impl Default for TestImage {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
 impl TestImage {
-	pub(crate) fn new() -> Self {
+	pub fn new() -> Self {
 		Self { bytes: vec![0; 33 * SECTOR] }
 	}
 
 	/// Appends a directory table holding `entries`, a balanced search tree written in preorder.
-	pub(crate) fn directory<N>(&mut self, entries: &[(N, Item)]) -> Extent
+	pub fn directory<N>(&mut self, entries: &[(N, Item)]) -> Extent
 	where
 		N: AsRef<[u8]>,
 	{
@@ -73,7 +79,7 @@ impl TestImage {
 	}
 
 	/// Appends the root directory and writes the volume descriptor naming it.
-	pub(crate) fn root<N>(&mut self, entries: &[(N, Item)]) -> Extent
+	pub fn root<N>(&mut self, entries: &[(N, Item)]) -> Extent
 	where
 		N: AsRef<[u8]>,
 	{
@@ -84,7 +90,7 @@ impl TestImage {
 
 	/// Appends `table` as the root directory, its size the table length, and writes the volume
 	/// descriptor naming it.
-	pub(crate) fn raw_root(&mut self, table: &[u8]) -> Extent {
+	pub fn raw_root(&mut self, table: &[u8]) -> Extent {
 		let root = self.append(table, table.len() as u32);
 
 		self.descriptor(root)
@@ -101,7 +107,7 @@ impl TestImage {
 		root
 	}
 
-	pub(crate) fn finish(self) -> Vec<u8> {
+	pub fn finish(self) -> Vec<u8> {
 		self.bytes
 	}
 

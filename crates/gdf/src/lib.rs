@@ -27,13 +27,14 @@
 //! # Features
 //!
 //! - `vfs` -- enables [`gdf_vfs`], a read-only [`vfs::FileSystem`] over a volume.
+//! - `test-image` -- enables `test_image`, a builder of small images for other crates' tests.
 
 mod directory;
 mod error;
 #[cfg(feature = "vfs")]
 pub mod gdf_vfs;
-#[cfg(test)]
-mod test_image;
+#[cfg(any(test, feature = "test-image"))]
+pub mod test_image;
 mod volume;
 
 pub use directory::Attributes;

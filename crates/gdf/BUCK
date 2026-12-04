@@ -27,6 +27,7 @@ rust_library(
     env = ENV,
     features = [
         "default",
+        "test-image",
         "vfs",
     ],
     deps = [
@@ -51,6 +52,7 @@ rust_test(
     env = ENV | {"INSTA_WORKSPACE_ROOT": "."},
     features = [
         "default",
+        "test-image",
         "vfs",
     ],
     run_env = {
