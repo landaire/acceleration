@@ -293,7 +293,7 @@ impl<'a> SectorRecord<'a> {
 
 	/// An erased sector holds all ones and no ECC.
 	pub fn is_erased(&self) -> bool {
-		self.data.iter().chain(self.spare).all(|byte| *byte == 0xff)
+		is_erased(self.data) && is_erased(self.spare)
 	}
 
 	/// The stored and computed ECC when they differ. An erased sector has no ECC to check.
@@ -303,7 +303,7 @@ impl<'a> SectorRecord<'a> {
 		}
 
 		let stored = stored_ecc(self.spare);
-		let computed = sector_ecc(self.data, self.spare);
+		let computed = Ecc(crate::retail::sector_ecc(self.data, self.spare));
 		(stored != computed).then_some(EccMismatch { stored, computed })
 	}
 }
@@ -494,8 +494,15 @@ pub fn numbered_block_count(geometry: Geometry, metadata: &[[u8; RAW_SECTOR_SIZE
 		.count()
 }
 
+/// Whether `bytes` are all ones, as erased flash reads. The check has no early exit, so it
+/// vectorizes.
+pub fn is_erased(bytes: &[u8]) -> bool {
+	bytes.iter().fold(0xff, |all, byte| all & byte) == 0xff
+}
+
 /// The 26-bit ECC of a sector over its 512 data bytes and the first 102 bits of its spare area,
 /// as `SfcxEncodeECC` computes it: bits enter least significant first, polynomial 0x06954559.
+/// [`crate::retail::sector_ecc`] computes the same eight bytes at a time.
 pub fn sector_ecc(data: &[u8; SECTOR_DATA_SIZE], spare: &[u8; SPARE_SIZE]) -> Ecc {
 	const POLYNOMIAL: u32 = 0x0695_4559;
 	const SPARE_COVERED_BITS: usize = SPARE_ECC_OFFSET * 8 + 6;

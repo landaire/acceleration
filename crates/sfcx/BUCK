@@ -28,11 +28,14 @@ rust_library(
     features = [
         "clap",
         "default",
+        "serde",
     ],
     deps = [
+        "//crates/xecrypt:xecrypt",
         "//crates/xenon_io:xenon_io",
         "//third-party/rust:clap",
         "//third-party/rust:fskit",
+        "//third-party/rust:serde",
         "//third-party/rust:thiserror",
         "//third-party/rust:winnow",
     ],
@@ -52,15 +55,18 @@ rust_test(
     features = [
         "clap",
         "default",
+        "serde",
     ],
     run_env = {
         "CARGO_MANIFEST_DIR": "crates/sfcx",
     },
     deps = [
+        "//crates/xecrypt:xecrypt",
         "//crates/xenon_io:xenon_io",
         "//third-party/rust:clap",
         "//third-party/rust:fskit",
         "//third-party/rust:futures",
+        "//third-party/rust:serde",
         "//third-party/rust:thiserror",
         "//third-party/rust:winnow",
     ],
@@ -76,15 +82,18 @@ rust_test(
     features = [
         "clap",
         "default",
+        "serde",
     ],
     run_env = {
         "CARGO_MANIFEST_DIR": "crates/sfcx",
     },
     deps = [
+        "//crates/xecrypt:xecrypt",
         "//crates/xenon_io:xenon_io",
         "//third-party/rust:clap",
         "//third-party/rust:fskit",
         "//third-party/rust:futures",
+        "//third-party/rust:serde",
         "//third-party/rust:thiserror",
         "//third-party/rust:winnow",
         ":sfcx",
@@ -101,15 +110,18 @@ rust_test(
     features = [
         "clap",
         "default",
+        "serde",
     ],
     run_env = {
         "CARGO_MANIFEST_DIR": "crates/sfcx",
     },
     deps = [
+        "//crates/xecrypt:xecrypt",
         "//crates/xenon_io:xenon_io",
         "//third-party/rust:clap",
         "//third-party/rust:fskit",
         "//third-party/rust:futures",
+        "//third-party/rust:serde",
         "//third-party/rust:thiserror",
         "//third-party/rust:winnow",
         ":sfcx",
@@ -126,15 +138,18 @@ rust_test(
     features = [
         "clap",
         "default",
+        "serde",
     ],
     run_env = {
         "CARGO_MANIFEST_DIR": "crates/sfcx",
     },
     deps = [
+        "//crates/xecrypt:xecrypt",
         "//crates/xenon_io:xenon_io",
         "//third-party/rust:clap",
         "//third-party/rust:fskit",
         "//third-party/rust:futures",
+        "//third-party/rust:serde",
         "//third-party/rust:thiserror",
         "//third-party/rust:winnow",
         ":sfcx",
@@ -151,15 +166,46 @@ rust_test(
     features = [
         "clap",
         "default",
+        "serde",
     ],
     run_env = {
         "CARGO_MANIFEST_DIR": "crates/sfcx",
     },
     deps = [
+        "//crates/xecrypt:xecrypt",
         "//crates/xenon_io:xenon_io",
         "//third-party/rust:clap",
         "//third-party/rust:fskit",
         "//third-party/rust:futures",
+        "//third-party/rust:serde",
+        "//third-party/rust:thiserror",
+        "//third-party/rust:winnow",
+        ":sfcx",
+    ],
+)
+
+rust_test(
+    name = "retail-test",
+    srcs = glob(["Cargo.toml", "src/**", "tests/**"]),
+    crate = "retail",
+    crate_root = "tests/retail.rs",
+    edition = "2024",
+    env = ENV | {"INSTA_WORKSPACE_ROOT": "."},
+    features = [
+        "clap",
+        "default",
+        "serde",
+    ],
+    run_env = {
+        "CARGO_MANIFEST_DIR": "crates/sfcx",
+    },
+    deps = [
+        "//crates/xecrypt:xecrypt",
+        "//crates/xenon_io:xenon_io",
+        "//third-party/rust:clap",
+        "//third-party/rust:fskit",
+        "//third-party/rust:futures",
+        "//third-party/rust:serde",
         "//third-party/rust:thiserror",
         "//third-party/rust:winnow",
         ":sfcx",
@@ -177,14 +223,17 @@ rust_library(
         "async-vfs",
         "clap",
         "default",
+        "serde",
         "vfs",
     ],
     deps = [
+        "//crates/xecrypt:xecrypt",
         "//crates/xenon_io:xenon_io",
         "//third-party/rust:async-trait",
         "//third-party/rust:clap",
         "//third-party/rust:fskit",
         "//third-party/rust:futures",
+        "//third-party/rust:serde",
         "//third-party/rust:thiserror",
         "//third-party/rust:vfs",
         "//third-party/rust:winnow",

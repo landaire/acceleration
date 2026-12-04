@@ -45,6 +45,7 @@ pub mod fs;
 pub mod image;
 pub mod mu;
 pub mod raw;
+pub mod retail;
 pub mod root;
 #[cfg(feature = "vfs")]
 pub mod sfcx_vfs;

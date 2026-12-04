@@ -274,6 +274,12 @@ pub struct BootStage {
 }
 
 impl BootStage {
+	/// Parses the header of a stage file that holds one stage from its first byte, such as a
+	/// stage cut from a flash image. The declared size must fit in `bytes`.
+	pub fn parse(bytes: &[u8]) -> Result<Self, ParseError> {
+		parse_boot_stage(bytes, 0)
+	}
+
 	pub const fn name(&self) -> StageName {
 		self.name
 	}
@@ -768,6 +774,20 @@ mod tests {
 		assert_eq!(StageName::new(*b"\"\xff").to_string(), "\"\\\"\\xff\"");
 		assert_eq!(StageRole::CbB.to_string(), "\"CB_B\"");
 		assert_eq!(StageRole::parse("cb_a"), Some(StageRole::CbA));
+	}
+
+	/// A stage file parses from its first byte; one shorter than its declared size does not.
+	#[test]
+	fn stage_files_parse_from_their_first_byte() {
+		let mut sd = vec![0u8; 0x400];
+		sd[..0x10].copy_from_slice(&[b'S', b'D', 0x40, 0xa3, 0, 0, 0x08, 0, 0, 0, 0x03, 0xc0, 0, 0, 0x04, 0]);
+		let stage = BootStage::parse(&sd).unwrap();
+		assert_eq!((stage.name(), stage.build().get(), stage.flags()), (StageName::SD, 16547, 0x0800));
+		assert_eq!((stage.entry(), stage.offset().get(), stage.size().get()), (0x3c0, 0, 0x400));
+		assert!(matches!(
+			BootStage::parse(&sd[..0x3ff]),
+			Err(ParseError::BootStageOutOfBounds { name: StageName::SD })
+		));
 	}
 
 	#[test]
