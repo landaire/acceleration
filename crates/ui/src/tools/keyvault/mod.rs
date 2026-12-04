@@ -1117,7 +1117,6 @@ fn with_names(hex: String, names: &[&str]) -> String {
 fn certificate_status_label(status: CertificateStatus) -> (bool, String) {
 	match status {
 		CertificateStatus::Verified { key } => (true, format!("Verified with key {key}")),
-		CertificateStatus::KeyUnavailable { key } => (false, format!("Key {key} is not available")),
 		CertificateStatus::Invalid { key } => (false, format!("Invalid for key {key}")),
 	}
 }

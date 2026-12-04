@@ -10,7 +10,8 @@
 //!   signature against the certificate's key (CON packages, the hard disk Josh block)
 //! - [`xex_sig`]: XEX2 header signatures (`XeCryptBnQwBeSig`)
 //! - [`signing`]: private keys that sign XContent headers: [`StrongSigningKey`] for LIVE and
-//!   PIRS, [`ConsoleSigningKey`] for CON
+//!   PIRS, [`ConsoleSigningKey`] for CON, and [`ConsoleCertificate::sign`] for devkit
+//!   recovery-generated console certificates
 //! - [`RsaKeyKind`]: Xbox 360 RSA keys (retail + devkit) with verify/sign
 //!   helpers. Signing requires a devkit Executable, PIRS or LIVE key. Public
 //!   keys for devkit Console, Dvdx2 and XMacs and retail XMacs are not

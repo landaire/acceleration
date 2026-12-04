@@ -4,6 +4,8 @@
 use rsa::BigUint;
 use rsa::RsaPrivateKey;
 use rsa::traits::PublicKeyParts;
+use sha1::Digest;
+use sha1::Sha1;
 
 use crate::ConsoleKind;
 use crate::RSA_2048_SIGNATURE_SIZE;
@@ -108,6 +110,21 @@ impl StrongSigningKey {
 			}
 			StrongKey::Custom(key) => sign_stored(key, digest),
 		}
+	}
+}
+
+/// Signing a certificate needs the private key of its authority, so only devkit recovery-generated
+/// certificates (console type bit 31, key 0x3a) can be signed.
+impl ConsoleCertificate {
+	/// Signs the certificate with the key its console type selects, as recovery does.
+	pub fn sign(&mut self) -> Result<(), Error> {
+		let (kind, console_kind) = self.console_type.certificate_key().rsa_key();
+		let key = kind.private_key(console_kind)?;
+
+		let digest: [u8; SHA1_DIGEST_SIZE] = Sha1::digest(self.signed_bytes()).into();
+		self.signature = sign_stored(&key, &digest)?;
+
+		Ok(())
 	}
 }
 

@@ -142,18 +142,42 @@ mod signature_verification {
 	}
 
 	#[test]
-	fn a_recovery_generated_certificate_has_no_available_key() {
+	fn a_recovery_generated_certificate_verifies_with_key_3a_once_signed() {
 		let (data, package) = load_package("con_a.bin");
 		let mut signature = con_signature(&package).clone();
 		signature.certificate.console_type.0 |= xecrypt::console::ConsoleType::RECOVERY_GENERATED;
+		let digest = package.header.header_hash(&data);
 
-		let verification = signature.verify(&package.header.header_hash(&data));
+		let before = signature.verify(&digest);
+		assert_eq!(
+			before.certificate,
+			xecrypt::CertificateStatus::Invalid { key: xecrypt::console::CertificateKey::Key3A }
+		);
+
+		signature.certificate.sign().expect("the devkit alternate master key signs");
+		let after = signature.verify(&digest);
 
 		assert_eq!(
-			verification.certificate,
-			xecrypt::CertificateStatus::KeyUnavailable { key: xecrypt::console::CertificateKey::Key3A }
+			after.certificate,
+			xecrypt::CertificateStatus::Verified { key: xecrypt::console::CertificateKey::Key3A }
 		);
-		assert!(!verification.is_verified());
+		assert_eq!(after.signature, Ok(()));
+	}
+
+	#[test]
+	fn a_key_3c_certificate_cannot_be_signed() {
+		let (_data, package) = load_package("con_a.bin");
+		let mut certificate = con_signature(&package).certificate.clone();
+
+		let result = certificate.sign();
+
+		assert!(
+			matches!(
+				result,
+				Err(xecrypt::Error::NoPrivateKey(xecrypt::RsaKeyKind::Console, xecrypt::ConsoleKind::Retail))
+			),
+			"{result:?}"
+		);
 	}
 
 	#[test]

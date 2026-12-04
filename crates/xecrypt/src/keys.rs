@@ -433,14 +433,18 @@ pub(crate) mod devkit {
 		];
 	}
 
-	/// LIVE content signing key (devkit). Private components enable signing.
+	/// Devkit alternate master key: signs devkit LIVE content and console certificates with console
+	/// type bit 31. Private components enable signing.
 	///
-	/// HV key ID 0x3d (devkit variant). Exponent = 3.
+	/// Devkit hypervisors hold it at `HvpKeyBlock` +0x220 (key ID 0x3a, alternate master) and
+	/// +0x330 (key ID 0x3b, alternate LIVE). Retail hypervisors hold zero in both. Devkit XAM holds
+	/// the private key as `MasterSigningKey::s_key`. Exponent = 3.
 	///
 	/// Functions (devkit path):
 	/// - `XeKeysVerifyRSASignature(type=1)` (xboxkrnl) -- LIVE-type signature check
 	/// - `XContent::VerifySignature` (xam) -- LIVE content package verification
 	/// - `VerifyXSignerSignatureHelper` (xam) -- XSigner signature verification (primary)
+	/// - `XeKeysConsoleSignatureVerification` (xboxkrnl) -- console certificates with type bit 31
 	pub mod live {
 		pub const PUB_EXPONENT: u64 = 0x00000003;
 

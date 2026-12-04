@@ -120,11 +120,28 @@ pub enum ConsoleKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub enum CertificateKey {
-	/// `XEKEYS_KEY_PUBLIC_KEY_3A`, for recovery-generated certificates. Retail hypervisors hold
-	/// it as zero and this crate does not have it.
+	/// `XEKEYS_KEY_PUBLIC_KEY_3A`, for recovery-generated certificates. Devkit hypervisors hold the
+	/// devkit alternate master key here and retail hypervisors hold zero, so only devkits accept
+	/// these certificates.
 	Key3A,
 	/// `XEKEYS_KEY_PUBLIC_KEY_3C`.
 	Key3C,
+}
+
+impl CertificateKey {
+	/// The RSA key this crate holds for the hypervisor key.
+	pub(crate) fn rsa_key(self) -> (crate::RsaKeyKind, crate::ConsoleKind) {
+		match self {
+			Self::Key3A => (crate::RsaKeyKind::Live, crate::ConsoleKind::Devkit),
+			Self::Key3C => (crate::RsaKeyKind::Console, crate::ConsoleKind::Retail),
+		}
+	}
+
+	pub fn public_key(self) -> RsaPublicKey {
+		let (kind, console_kind) = self.rsa_key();
+
+		kind.public_key(console_kind).expect("the console certificate authority keys are valid RSA keys")
+	}
 }
 
 impl fmt::Display for CertificateKey {
@@ -143,11 +160,6 @@ pub enum CertificateStatus {
 	Verified {
 		key: CertificateKey,
 	},
-	/// The key the certificate's console type selects is not in this crate, so the certificate
-	/// is unchecked.
-	KeyUnavailable {
-		key: CertificateKey,
-	},
 	/// The authority key does not verify the certificate.
 	Invalid {
 		key: CertificateKey,
@@ -164,7 +176,6 @@ impl fmt::Display for CertificateStatus {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
 			Self::Verified { key } => write!(f, "verified with key {key}"),
-			Self::KeyUnavailable { key } => write!(f, "not verified: key {key} is not available"),
 			Self::Invalid { key } => write!(f, "invalid: key {key} does not verify it"),
 		}
 	}
@@ -251,12 +262,7 @@ impl ConsoleCertificate {
 	/// `XeKeysConsoleSignatureVerification` does.
 	pub fn verify(&self) -> CertificateStatus {
 		let key = self.console_type.certificate_key();
-		let authority = match key {
-			CertificateKey::Key3C => crate::RsaKeyKind::Console
-				.public_key(crate::ConsoleKind::Retail)
-				.expect("the console certificate authority key is a valid RSA key"),
-			CertificateKey::Key3A => return CertificateStatus::KeyUnavailable { key },
-		};
+		let authority = key.public_key();
 
 		let digest: [u8; 20] = Sha1::digest(self.signed_bytes()).into();
 		if xecrypt_pkcs1_verify(&authority, &digest, &self.signature) {
