@@ -1,0 +1,26 @@
+[package]
+name = "xcp"
+version.workspace = true
+edition = "2024"
+license = "MIT OR Apache-2.0"
+license-file = "../LICENSE"
+repository = "https://github.com/landaire/acceleration"
+authors = ["Lander Brandt <landerbrandt@gmail.com>"]
+description = "Reader for Xbox 360 content packages (XCP), the Xbox Live Marketplace download format"
+keywords = ["xbox360", "xbox", "xcp", "cabinet", "marketplace"]
+categories = ["parser-implementations", "compression"]
+include = ["src/**"]
+
+[dependencies]
+miniz_oxide = "0.9"
+svod = { version = "0.4", path = "../svod" }
+thiserror = { workspace = true }
+xcontent = { version = "0.4", path = "../xcontent" }
+xecrypt = { version = "0.4", path = "../xecrypt" }
+xenon_io = { version = "0.4", path = "../xenon_io" }
+xenon_lzx = { version = "0.4", path = "../xenon_lzx" }
+
+[dev-dependencies]
+futures = { workspace = true }
+insta = { workspace = true }
+lzxc = { version = "0.2", path = "../lzxc" }

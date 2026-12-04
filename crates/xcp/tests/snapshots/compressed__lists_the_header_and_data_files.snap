@@ -1,0 +1,24 @@
+---
+source: crates/xcp/tests/compressed.rs
+expression: "(xcp.kind(), xcp.layout(), xcp.entries())"
+---
+(
+    Compressed,
+    Separate,
+    [
+        Entry {
+            path: "58480880/00007000/C8E68A0A5BEA21EBDF994B2E312573F4CB1854BB",
+            len: 45056,
+            source: Stream {
+                offset: 0,
+            },
+        },
+        Entry {
+            path: "58480880/00007000/C8E68A0A5BEA21EBDF994B2E312573F4CB1854BB.data/Data0000",
+            len: 811008,
+            source: Stream {
+                offset: 45056,
+            },
+        },
+    ],
+)

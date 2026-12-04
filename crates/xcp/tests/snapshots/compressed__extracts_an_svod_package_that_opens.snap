@@ -1,0 +1,10 @@
+---
+source: crates/xcp/tests/compressed.rs
+expression: listing
+---
+[
+    (
+        "default.xex",
+        794624,
+    ),
+]
