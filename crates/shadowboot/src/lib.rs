@@ -1,4 +1,5 @@
 mod copyright;
+mod layer;
 mod retail;
 mod sb;
 mod se;
@@ -15,6 +16,11 @@ use thiserror::Error;
 
 pub use copyright::Copyright;
 pub use copyright::CopyrightError;
+pub use layer::BootInput;
+pub use layer::Build;
+pub use layer::BuildOptions;
+pub use layer::LayerInputs;
+pub use layer::check_input;
 pub use se::Payload;
 pub use se::SE_ALIGNMENT;
 
@@ -302,7 +308,8 @@ pub struct StageLayout {
 pub struct ChainLayout(pub Vec<StageLayout>);
 
 impl ChainLayout {
-	fn of(region: &BootRegion<'_>) -> Self {
+	/// The layout of the chain of `region`.
+	pub fn of(region: &BootRegion<'_>) -> Self {
 		let stages = region.chain().stages();
 		Self(
 			stages
@@ -359,6 +366,12 @@ fn check_loadable(image: &[u8]) -> Result<(), Error> {
 	}
 
 	Ok(())
+}
+
+/// Whether the encrypted SB stage `sb` carries a console binding, so that it boots only on the
+/// console that bound it.
+pub fn sb_is_bound(sb: &[u8]) -> Result<bool, Error> {
+	Ok(sb::is_bound(sb)?)
 }
 
 /// The decompressed SE payload of `region`. A retail chain has none that can be extracted: it is
@@ -666,6 +679,10 @@ mod tests {
 	use std::fs::File;
 
 	use memmap2::Mmap;
+	use sfcx::FlashImage;
+	use sfcx::FormatSelection;
+	use sfcx::IntegrityPolicy;
+	use sfcx::io::SliceSource;
 
 	use super::*;
 
@@ -849,6 +866,93 @@ mod tests {
 		let changed = BootLayer { kernel: Some(&kernel), ..BootLayer::default() };
 		let error = compile(&region, &mut output, &changed).unwrap_err();
 		assert!(matches!(error, Error::SdKeepsNoSeDigest));
+	}
+
+	/// Inputs collected in memory under their layer file names compile through the base opened
+	/// as the CLI opens it to the image the CLI writes for the same layer directory and options.
+	/// A file supplied again replaces the first.
+	#[test]
+	fn layer_inputs_compile_like_the_cli() {
+		let rom = rom([0x100, 0x100, 0x300], true);
+		let image = FlashImage::open(&SliceSource(&rom), rom.len() as u64, FormatSelection::Auto).unwrap();
+		let image = image.resolve(IntegrityPolicy::Deny).unwrap();
+		let region = image.boot_region();
+		let stages = devkit_stages(&region).unwrap();
+		let sc = region.boot_stage_data(&stages[1]).to_vec();
+		let copyright: Copyright = "layer".parse().unwrap();
+
+		let cli_stages = [(StageRole::Sc, sc.as_slice())];
+		let cli_layer = BootLayer { stages: &cli_stages, copyright: Some(&copyright), ..BootLayer::default() };
+		let mut expected = vec![0u8; output_size(&region).unwrap()];
+		let expected_report = compile(&region, &mut expected, &cli_layer).unwrap();
+
+		let mut inputs = LayerInputs::new();
+		let sc_file = BootInput::from_file_name("sc.bin").unwrap();
+		inputs.insert(sc_file, vec![0u8; 0x100]);
+		assert!(inputs.insert(sc_file, sc).is_some());
+		let options = BuildOptions { copyright: Some(copyright), ..BuildOptions::default() };
+		let build = inputs.build(&region, &options).unwrap();
+		assert!(build.image == expected);
+		assert_eq!(build.report, expected_report);
+		assert_eq!(build.report.binding, Binding::Cleared);
+		assert_eq!(build.layout, ChainLayout::of(&BootRegion::parse(&expected).unwrap()));
+	}
+
+	#[test]
+	fn layer_file_names_name_their_inputs() {
+		let names = [
+			("sb.bin", Some(BootInput::Stage(StageRole::Sb))),
+			("se.bin", Some(BootInput::Stage(StageRole::Se))),
+			("cb_a.bin", Some(BootInput::Stage(StageRole::CbA))),
+			("hypervisor.bin", Some(BootInput::Hypervisor)),
+			("xboxkrnl.exe", Some(BootInput::Kernel)),
+			("SB.bin", None),
+			("sb", None),
+			("kernel.bin", None),
+		];
+		for (name, input) in names {
+			assert_eq!(BootInput::from_file_name(name), input, "{name}");
+		}
+		assert_eq!(BootInput::Stage(StageRole::CbB).file_name(), "cb_b.bin");
+	}
+
+	/// Each input is checked on its own against the base as the compiler checks it.
+	#[test]
+	fn inputs_are_checked_against_the_base() {
+		let rom = compact_rom();
+		let region = BootRegion::parse(&rom).unwrap();
+		let report = payload(&region, false).unwrap();
+		let sc = region.boot_stage_data(&devkit_stages(&region).unwrap()[1]);
+		let check = |input: BootInput, bytes: &[u8]| check_input(&region, Some(&report.payload), input, bytes);
+
+		assert!(check(BootInput::Stage(StageRole::Sc), sc).is_ok());
+		assert!(matches!(
+			check(BootInput::Stage(StageRole::Sb), sc),
+			Err(Error::BootStageMagic { expected: StageName::SB, actual: StageName::SC })
+		));
+		assert!(matches!(
+			check(BootInput::Stage(StageRole::Sc), &stage(*b"SC", 0, 0x108)),
+			Err(Error::UnalignedBootStage { stage: StageName::SC, size: 0x108 })
+		));
+		assert!(matches!(
+			check(BootInput::Stage(StageRole::Cd), sc),
+			Err(Error::LayerStageNotInChain { stage: StageRole::Cd, kind: ChainKind::Devkit })
+		));
+		assert!(check(BootInput::Kernel, report.payload.kernel()).is_ok());
+		assert!(matches!(check(BootInput::Kernel, &[0; 0x10]), Err(Error::ComponentSize { component: "kernel", .. })));
+		let mut hypervisor = report.payload.hypervisor().to_vec();
+		hypervisor[0x0c..0x10].copy_from_slice(&0x800u32.to_be_bytes());
+		assert!(matches!(
+			check(BootInput::Hypervisor, &hypervisor),
+			Err(Error::HypervisorDeclaredSize { declared: 0x800, expected: 0x1000 })
+		));
+
+		let retail = retail_region();
+		let retail = BootRegion::parse(&retail).unwrap();
+		assert!(matches!(
+			check_input(&retail, None, BootInput::Kernel, &[0; 0x10]),
+			Err(Error::RequiresDevkitChain { operation: DevkitOperation::ReplaceKernel })
+		));
 	}
 
 	/// The copyright text replaces 0x10..0x60 of the flash header, NUL-terminated and zero

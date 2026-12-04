@@ -16,10 +16,11 @@ use sfcx::Checked;
 use sfcx::FlashImage;
 use sfcx::FormatSelection;
 use sfcx::IntegrityPolicy;
-use sfcx::StageRole;
 use sfcx::io::SliceSource;
-use shadowboot::BootLayer;
+use shadowboot::BootInput;
+use shadowboot::BuildOptions;
 use shadowboot::Copyright;
+use shadowboot::LayerInputs;
 use tempfile::NamedTempFile;
 use thiserror::Error;
 
@@ -132,16 +133,8 @@ struct InputIdentity {
 	handle: Handle,
 }
 
-#[derive(Default)]
-struct MappedBoot {
-	/// Complete encrypted stages, named by role.
-	stages: Vec<(StageRole, Mmap)>,
-	hypervisor: Option<Mmap>,
-	kernel: Option<Mmap>,
-}
-
 struct MappedLayer {
-	boot: MappedBoot,
+	boot: LayerInputs<Mmap>,
 	inputs: Vec<InputIdentity>,
 }
 
@@ -188,15 +181,10 @@ fn run(arguments: Arguments) -> Result<()> {
 	let base = load_base(&base, arguments.format, policy(arguments.strict))?;
 	let region = base.boot_region();
 	let output_size = shadowboot::output_size(&region)?;
-	let stages: Vec<(StageRole, &[u8])> =
-		mapped_layer.boot.stages.iter().map(|(role, map)| (*role, &map[..])).collect();
-	let layer = BootLayer {
-		stages: &stages,
-		hypervisor: mapped_layer.boot.hypervisor.as_deref(),
-		kernel: mapped_layer.boot.kernel.as_deref(),
+	let options = BuildOptions {
 		rebuild_se: arguments.rebuild_se,
 		bind: arguments.bind,
-		copyright: copyright.as_ref(),
+		copyright,
 		ignore_retail_checks: arguments.ignore_retail_checks,
 	};
 
@@ -214,14 +202,14 @@ fn run(arguments: Arguments) -> Result<()> {
 		.map_err(|source| io_error("size temporary output", &arguments.output, source))?;
 	let mut output = unsafe { MmapMut::map_mut(temporary.as_file()) }
 		.map_err(|source| io_error("map temporary output", &arguments.output, source))?;
-	let report = shadowboot::compile(&region, &mut output, &layer)?;
+	let report = mapped_layer.boot.compile(&region, &mut output, &options)?;
 	output.flush().map_err(|source| io_error("flush temporary output", &arguments.output, source))?;
 	drop(output);
 	print_warnings(&report.warnings);
 	reject_warnings(&report.warnings, policy(arguments.strict))?;
 	temporary.persist(&arguments.output).map_err(|error| io_error("replace output", &arguments.output, error.error))?;
 
-	let copyright = match &copyright {
+	let copyright = match &options.copyright {
 		Some(text) => format!("{:?}", text.to_string()),
 		None => "base".to_owned(),
 	};
@@ -376,7 +364,7 @@ fn load_layer(path: &Path) -> Result<MappedLayer> {
 		return Err(CliError::UnsupportedLayerEntry { path: path.to_owned() });
 	}
 
-	let mut boot = MappedBoot::default();
+	let mut boot = LayerInputs::new();
 	let mut inputs = Vec::new();
 	for entry in read_directory(path)? {
 		let entry_path = entry.path();
@@ -393,36 +381,18 @@ fn load_layer(path: &Path) -> Result<MappedLayer> {
 	Ok(MappedLayer { boot, inputs })
 }
 
-fn load_boot_directory(path: &Path) -> Result<(MappedBoot, Vec<InputIdentity>)> {
+fn load_boot_directory(path: &Path) -> Result<(LayerInputs<Mmap>, Vec<InputIdentity>)> {
 	require_directory(path)?;
-	let mut boot = MappedBoot::default();
+	let mut boot = LayerInputs::new();
 	let mut inputs = Vec::new();
 	for entry in read_directory(path)? {
 		let entry_path = entry.path();
 		let name = utf8_file_name(&entry_path)?;
-		let (map, input) = match name.as_str() {
-			"hypervisor.bin" => {
-				let (map, input) = map_input(&entry_path)?;
-				boot.hypervisor = Some(map);
-				(None, input)
-			}
-			"xboxkrnl.exe" => {
-				let (map, input) = map_input(&entry_path)?;
-				boot.kernel = Some(map);
-				(None, input)
-			}
-			_ => {
-				// A stage file is named by its role in lower case, such as sb.bin or cb_a.bin.
-				let role = name
-					.strip_suffix(".bin")
-					.and_then(|stem| StageRole::ALL.into_iter().find(|role| role.label().to_ascii_lowercase() == stem))
-					.ok_or_else(|| CliError::UnknownBootInput { path: entry_path.clone() })?;
-				let (map, input) = map_input(&entry_path)?;
-				(Some((role, map)), input)
-			}
-		};
-		boot.stages.extend(map);
-		inputs.push(input);
+		let input =
+			BootInput::from_file_name(&name).ok_or_else(|| CliError::UnknownBootInput { path: entry_path.clone() })?;
+		let (map, identity) = map_input(&entry_path)?;
+		boot.insert(input, map);
+		inputs.push(identity);
 	}
 	Ok((boot, inputs))
 }

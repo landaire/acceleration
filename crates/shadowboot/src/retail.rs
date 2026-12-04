@@ -101,7 +101,7 @@ pub(crate) fn apply_layer(
 
 /// A replacement first stage must keep what selects the chain's shape: the console key letter,
 /// which makes the chain retail, and the split flag, which says whether a CB_B follows.
-fn keep_chain_shape(base: &[u8], bytes: &[u8]) -> Result<(), Error> {
+pub(crate) fn keep_chain_shape(base: &[u8], bytes: &[u8]) -> Result<(), Error> {
 	const CONSOLE_KEY_MASK: u8 = 0xf0;
 	const SPLIT_FLAG: u16 = 0x0800;
 
@@ -120,7 +120,7 @@ fn keep_chain_shape(base: &[u8], bytes: &[u8]) -> Result<(), Error> {
 
 /// Checks a stage input against the base stage it replaces, which is named `base`: a loader of
 /// the same role, keeping the base's name, and declaring the input's size.
-fn validate_stage(role: StageRole, base: StageName, bytes: &[u8]) -> Result<(), Error> {
+pub(crate) fn validate_stage(role: StageRole, base: StageName, bytes: &[u8]) -> Result<(), Error> {
 	if bytes.len() < 0x10 {
 		return Err(Error::BootStageHeaderTruncated { stage: base });
 	}
