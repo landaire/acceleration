@@ -71,6 +71,11 @@ pub fn image_patch(job: ImagePatchJob) -> PatchResult {
 	}
 }
 
+/// Applies a verified image patch for a batch, without analyzing the result.
+pub fn image_patch_only(job: ImagePatchJob) -> Result<Vec<u8>, String> {
+	patch::apply_image_patch(&job.data, &job.image_patch).map_err(|error| error.current_context().to_string())
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct MergeJob {
 	pub base: Vec<u8>,

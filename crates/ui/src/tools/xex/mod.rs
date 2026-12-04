@@ -8,12 +8,16 @@ mod update;
 mod work;
 
 use std::io;
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
+use egui::Align;
+use egui::Layout;
 use egui::RichText;
 use egui::Ui;
+use egui::WidgetText;
 use egui_extras::Column;
 use egui_extras::TableBuilder;
 use egui_phosphor::regular as icons;
@@ -30,7 +34,6 @@ use self::patch::PatchOptions;
 use self::patch::Preset;
 use crate::detect::FileKind;
 use crate::io::FileHandle;
-use crate::io::MemoryFile;
 use crate::io::SaveOutcome;
 use crate::tasks::OffloadError;
 use crate::tasks::Task;
@@ -44,22 +47,32 @@ use crate::tools::ToolContext;
 use crate::tools::ToolKind;
 use crate::widgets::common::empty_state;
 use crate::widgets::common::error_banner;
+use crate::widgets::common::overflow_menu;
 use crate::widgets::common::page;
 use crate::widgets::common::progress_view;
+use crate::widgets::common::quiet_button;
 use crate::widgets::common::tool_button;
-use crate::widgets::common::toolbar;
+use crate::widgets::common::view_bar;
 use crate::widgets::copy::bytes_menu_items;
 use crate::widgets::copy::menu_item;
+use crate::widgets::filter::mark_color;
+use crate::widgets::filter::marked_with;
 use crate::widgets::hex::HexPanel;
 use crate::widgets::hex::Highlight;
+use crate::widgets::props::InfoGrid;
+use crate::widgets::props::InfoView;
 
 const BATCH: Command = Command { id: "xex.batch", title: "Patch XEX files" };
 const APPLY: Command = Command { id: "xex.apply", title: "Apply patch options" };
 const UPDATE: Command = Command { id: "xex.update", title: "Apply title update" };
 const BASEFILE: Command = Command { id: "xex.basefile", title: "Extract basefile" };
 const APPLY_TO_BASE: Command = Command { id: "xex.apply-to-base", title: "Apply XEXP to base XEX" };
+const IMAGE_PATCH: Command = Command { id: "xex.image-patch", title: "Apply image patch" };
+const SAVE: Command = Command { id: "xex.save", title: "Save, overwriting the opened XEX" };
+const SAVE_AS: Command = Command { id: "xex.save-as", title: "Save patched XEX as" };
+const OPEN_FOLDER: Command = Command { id: "xex.open-folder", title: "Open folder of executables" };
 
-pub const LAUNCH_COMMANDS: &[Command] = &[BATCH];
+pub const LAUNCH_COMMANDS: &[Command] = &[BATCH, OPEN_FOLDER];
 
 /// The patch options last chosen and the presets the user saved.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -101,6 +114,10 @@ enum Pending {
 	PickImagePatch,
 	/// A verified image patch (`XEX2PAT`) to apply to the open XEX's basefile.
 	ImagePatch(FileHandle),
+	/// Writes the patched document over the file it was opened from.
+	Save,
+	/// Saves the patched document as a new file.
+	SaveAs,
 }
 
 struct Loaded {
@@ -149,12 +166,15 @@ enum Selected {
 }
 
 struct Document {
+	/// The file the document was opened from, which "Save" overwrites.
 	file: FileHandle,
 	bytes: Arc<[u8]>,
 	info: Info,
 	hex: HexPanel,
 	view: View,
 	selected: Option<Selected>,
+	/// Patched in memory and not saved yet.
+	dirty: bool,
 }
 
 impl Document {
@@ -162,7 +182,7 @@ impl Document {
 		let Loaded { file, bytes, info } = loaded;
 		let hex = HexPanel::new(("xex-hex", next_id()), Arc::clone(&bytes));
 
-		Self { file, bytes, info, hex, view: View::Info, selected: None }
+		Self { file, bytes, info, hex, view: View::Info, selected: None, dirty: false }
 	}
 
 	fn views(&self) -> &'static [View] {
@@ -186,13 +206,10 @@ impl Document {
 }
 
 enum JobResult {
-	/// The patched file, shown from now on. Unless it was written in place it still needs saving.
-	Patched {
-		loaded: Loaded,
-		in_place: bool,
-	},
+	/// The patched file, shown from now on until it is saved or dropped.
+	Patched(Loaded),
 	Unchanged,
-	/// A file to save: an extracted basefile or a merged title update.
+	/// A file to save: an extracted basefile or a base XEX merged with the open XEXP.
 	Output {
 		name: String,
 		bytes: Vec<u8>,
@@ -218,7 +235,11 @@ pub struct XexTool {
 	job: TaskSlot<JobResult>,
 	job_label: &'static str,
 	saving: TaskSlot<io::Result<SaveOutcome>>,
-	preset_name: String,
+	/// Saving the patched document; a success clears its unsaved state.
+	saving_document: TaskSlot<io::Result<SaveOutcome>>,
+	/// Asking whether to overwrite the opened file.
+	confirm_overwrite: bool,
+	preset_naming: Option<String>,
 }
 
 impl XexTool {
@@ -235,7 +256,9 @@ impl XexTool {
 			job: TaskSlot::new(),
 			job_label: "",
 			saving: TaskSlot::new(),
-			preset_name: String::new(),
+			saving_document: TaskSlot::new(),
+			confirm_overwrite: false,
+			preset_naming: None,
 		}
 	}
 
@@ -247,12 +270,15 @@ impl XexTool {
 	}
 
 	fn busy(&self) -> bool {
-		self.job.is_running() || self.saving.is_running() || self.inspecting.is_running()
+		self.job.is_running()
+			|| self.saving.is_running()
+			|| self.saving_document.is_running()
+			|| self.inspecting.is_running()
 	}
 
 	fn enter_batch(&mut self) -> &mut Batch {
 		if !matches!(self.state, State::Batch(_)) {
-			self.state = State::Batch(Box::new(Batch::new()));
+			self.state = State::Batch(Box::new(Batch::new(self.uid)));
 		}
 		let State::Batch(batch) = &mut self.state else {
 			unreachable!("the state was just set to a batch");
@@ -303,16 +329,11 @@ impl XexTool {
 		}
 
 		match self.job.poll() {
-			Some(JobResult::Patched { loaded, in_place }) => {
-				if in_place {
-					cx.notify.success(format!("Saved to {}", loaded.file.location()));
-				} else {
-					let name = loaded.file.name();
-					self.saving.set(crate::io::save_file(ctx, name, loaded.bytes.to_vec()));
-				}
+			Some(JobResult::Patched(loaded)) => {
 				let view = self.document().map_or(View::Info, |document| document.view);
 				let mut document = Document::new(loaded);
 				document.view = view;
+				document.dirty = true;
 				self.state = State::Document(Box::new(document));
 			}
 			Some(JobResult::Unchanged) => cx.notify.info("The options change nothing in this file"),
@@ -323,6 +344,16 @@ impl XexTool {
 
 		match self.saving.poll() {
 			Some(Ok(SaveOutcome::Saved(place))) => cx.notify.success(format!("Saved to {place}")),
+			Some(Ok(SaveOutcome::Cancelled)) | None => {}
+			Some(Err(error)) => cx.notify.error(format!("Cannot save: {error}")),
+		}
+		match self.saving_document.poll() {
+			Some(Ok(SaveOutcome::Saved(place))) => {
+				if let State::Document(document) = &mut self.state {
+					document.dirty = false;
+				}
+				cx.notify.success(format!("Saved to {place}"));
+			}
 			Some(Ok(SaveOutcome::Cancelled)) | None => {}
 			Some(Err(error)) => cx.notify.error(format!("Cannot save: {error}")),
 		}
@@ -377,7 +408,7 @@ impl XexTool {
 					};
 					let job = work::ImagePatchJob { data: bytes.to_vec(), image_patch: patch_bytes };
 					match offloaded(job, work::image_patch).await {
-						Ok(result) => store_job(file, result).await,
+						Ok(result) => patched(file, result),
 						Err(error) => JobResult::Failed(worker_failed(error)),
 					}
 				}));
@@ -390,9 +421,13 @@ impl XexTool {
 						Ok(patch) => patch,
 						Err(error) => return JobResult::Failed(error.to_string()),
 					};
-					match offloaded(work::MergeJob { base: bytes.to_vec(), patch }, work::merge).await {
-						Ok(Ok(bytes)) => JobResult::Output { name: base_name, bytes },
-						Ok(Err(error)) => JobResult::Failed(format!("Cannot apply {}: {error}", update.name())),
+					let merged = match offloaded(work::MergeJob { base: bytes.to_vec(), patch }, work::merge).await {
+						Ok(Ok(merged)) => merged,
+						Ok(Err(error)) => return JobResult::Failed(format!("Cannot apply {}: {error}", update.name())),
+						Err(error) => return JobResult::Failed(worker_failed(error)),
+					};
+					match offloaded(merged, work::analyze).await {
+						Ok(analyzed) => patched(file, work::PatchResult::Changed(analyzed)),
 						Err(error) => JobResult::Failed(worker_failed(error)),
 					}
 				}));
@@ -448,6 +483,16 @@ impl XexTool {
 					}
 				}));
 			}
+			Pending::Save if !file.is_writable() => {
+				cx.notify.warning(format!("{} cannot be written in place; use Save as", file.name()))
+			}
+			Pending::Save => {
+				self.saving_document.set(Task::spawn(ctx, async move {
+					file.overwrite(&bytes).await?;
+					Ok(SaveOutcome::Saved(file.location()))
+				}));
+			}
+			Pending::SaveAs => self.saving_document.set(crate::io::save_file(ctx, file.name(), bytes.to_vec())),
 		}
 	}
 
@@ -459,48 +504,104 @@ impl XexTool {
 		};
 		let colors = theme::colors(ui);
 		let mut requests = Vec::new();
+		let views: Vec<(View, &str)> = document.views().iter().map(|view| (*view, view.label())).collect();
+		let is_patch = document.info.is_patch;
+		let options_ready = !cx.settings.xex.options.is_empty();
+		let location = document.file.location();
+		let writable = document.file.is_writable();
+		let showing_patch = document.view == View::Patch;
+		let dirty = document.dirty;
+		let mut confirm = false;
 
-		toolbar(ui, |ui| {
-			for view in document.views() {
-				if ui.selectable_label(document.view == *view, view.label()).clicked() {
-					document.view = *view;
-				}
-			}
-			ui.separator();
-			ui.add_enabled_ui(!busy, |ui| {
-				if document.info.is_patch {
-					if tool_button(ui, icons::GIT_MERGE, "Apply to XEX").on_hover_text("Pick the base XEX").clicked() {
-						requests.push(Pending::PickCompanion);
+		view_bar(ui, &mut document.view, &views, |ui| {
+			ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+				ui.add_enabled_ui(!busy, |ui| {
+					if !is_patch {
+						overflow_menu(ui, |ui| {
+							if menu_item(ui, icons::EXPORT, "Extract basefile") {
+								requests.push(Pending::Basefile(None));
+							}
+							if menu_item(ui, icons::EXPORT, "Extract unchecked, retail key") {
+								requests.push(Pending::Basefile(Some(TargetMachine::Retail)));
+							}
+							if menu_item(ui, icons::EXPORT, "Extract unchecked, devkit key") {
+								requests.push(Pending::Basefile(Some(TargetMachine::Devkit)));
+							}
+							ui.separator();
+							if menu_item(ui, icons::FILE_ARROW_UP, "Apply image patch") {
+								requests.push(Pending::PickImagePatch);
+							}
+						});
 					}
-				} else {
-					if tool_button(ui, icons::ARROW_FAT_LINES_UP, "Title update")
-						.on_hover_text("TU package or XEXP")
-						.clicked()
+					if dirty {
+						let save = ui.add_enabled_ui(writable, |ui| tool_button(ui, icons::FLOPPY_DISK, "Save")).inner;
+						if save
+							.on_hover_text(format!("Overwrites {location}"))
+							.on_disabled_hover_text("This file cannot be written in place; use Save as")
+							.clicked()
+						{
+							confirm = true;
+						}
+						if quiet_button(ui, icons::COPY, "Save as").on_hover_text("Saves a new file").clicked() {
+							requests.push(Pending::SaveAs);
+						}
+					}
+					if is_patch {
+						if tool_button(ui, icons::GIT_MERGE, "Apply to XEX")
+							.on_hover_text("Pick the base XEX")
+							.clicked()
+						{
+							requests.push(Pending::PickCompanion);
+						}
+					} else if showing_patch {
+						let apply = ui.add_enabled_ui(options_ready, |ui| {
+							if dirty {
+								quiet_button(ui, icons::WRENCH, "Apply")
+							} else {
+								tool_button(ui, icons::WRENCH, "Apply")
+							}
+						});
+						if apply
+							.inner
+							.on_hover_text("Patches the open file in memory; save it afterwards")
+							.on_disabled_hover_text("No patch options are chosen")
+							.clicked()
+						{
+							requests.push(Pending::Apply(cx.settings.xex.options.clone()));
+						}
+					}
+					if !is_patch
+						&& quiet_button(ui, icons::ARROW_FAT_LINES_UP, "Title update")
+							.on_hover_text("TU package or XEXP")
+							.clicked()
 					{
 						requests.push(Pending::PickCompanion);
 					}
-					ui.menu_button(format!("{}  Basefile", icons::EXPORT), |ui| {
-						if ui.button("Extract").clicked() {
-							requests.push(Pending::Basefile(None));
-						}
-						if ui.button("Extract unchecked, retail key").clicked() {
-							requests.push(Pending::Basefile(Some(TargetMachine::Retail)));
-						}
-						if ui.button("Extract unchecked, devkit key").clicked() {
-							requests.push(Pending::Basefile(Some(TargetMachine::Devkit)));
-						}
-					});
+				});
+				if busy {
+					ui.label(RichText::new(job_label).color(colors.dim));
+					ui.spinner();
+				} else {
+					if dirty {
+						ui.label(RichText::new("Unsaved").color(colors.warn));
+					}
+					ui.add(egui::Label::new(RichText::new(location.as_str()).color(colors.dim)).truncate());
 				}
 			});
-			if busy {
-				ui.separator();
-				ui.spinner();
-				ui.label(RichText::new(job_label).color(colors.dim));
-			}
-			ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-				ui.add(egui::Label::new(RichText::new(document.file.location()).color(colors.dim)).truncate());
-			});
 		});
+		if confirm {
+			self.confirm_overwrite = true;
+		}
+		if self.confirm_overwrite {
+			match overwrite_modal(ui, &document.file) {
+				Some(true) => {
+					self.confirm_overwrite = false;
+					requests.push(Pending::Save);
+				}
+				Some(false) => self.confirm_overwrite = false,
+				None => {}
+			}
+		}
 
 		match document.view {
 			View::Info => {
@@ -509,7 +610,7 @@ impl XexTool {
 			}
 			View::Headers => {
 				hex_panel(ui, self.uid, document);
-				egui::CentralPanel::no_frame().frame(table_frame()).show(ui, |ui| headers_view(ui, document));
+				egui::CentralPanel::no_frame().show(ui, |ui| headers_view(ui, document));
 			}
 			View::Imports => imports_view(ui, self.uid, document),
 			View::Patch => {
@@ -523,28 +624,8 @@ impl XexTool {
 									ui,
 									&mut settings.options,
 									&mut settings.presets,
-									&mut self.preset_name,
+									&mut self.preset_naming,
 								);
-								ui.add_space(14.0);
-								ui.horizontal(|ui| {
-									let label = if document.file.is_writable() {
-										"Patch in place"
-									} else {
-										"Patch and save a copy"
-									};
-									let ready = !settings.options.is_empty();
-									if ui
-										.add_enabled(ready, egui::Button::new(format!("{}  {label}", icons::WRENCH)))
-										.clicked()
-									{
-										requests.push(Pending::Apply(settings.options.clone()));
-									}
-									let image_patch =
-										egui::Button::new(format!("{}  Apply image patch", icons::FILE_ARROW_UP));
-									if ui.add(image_patch).on_hover_text("XEX2PAT patch to the basefile").clicked() {
-										requests.push(Pending::PickImagePatch);
-									}
-								});
 							});
 						});
 					});
@@ -556,36 +637,52 @@ impl XexTool {
 	}
 }
 
-/// Patches `bytes` with `options` and stores the result.
+/// Asks whether to overwrite `file`: `Some(true)` to overwrite, `Some(false)` to cancel.
+fn overwrite_modal(ui: &Ui, file: &FileHandle) -> Option<bool> {
+	let mut answer = None;
+	let response = egui::Modal::new(ui.scope_id().with("xex overwrite")).show(ui.ctx(), |ui| {
+		ui.set_width(380.0);
+		let colors = theme::colors(ui);
+		ui.label(RichText::new(format!("Overwrite {}?", file.name())).strong().color(colors.strong));
+		ui.add_space(4.0);
+		ui.add(egui::Label::new(RichText::new(file.location()).color(colors.dim)).wrap());
+		ui.add_space(12.0);
+		ui.horizontal(|ui| {
+			if ui.button(format!("{}  Overwrite", icons::FLOPPY_DISK)).clicked() {
+				answer = Some(true);
+			}
+			if ui.button("Cancel").clicked() {
+				answer = Some(false);
+			}
+		});
+	});
+	if answer.is_none() && response.should_close() {
+		answer = Some(false);
+	}
+
+	answer
+}
+
+/// Patches `bytes` with `options`, keeping the result in memory.
 async fn apply_job(file: FileHandle, bytes: Arc<[u8]>, options: PatchOptions) -> JobResult {
 	match offloaded(work::PatchJob { data: bytes.to_vec(), options }, work::patch).await {
-		Ok(result) => store_job(file, result).await,
+		Ok(result) => patched(file, result),
 		Err(error) => JobResult::Failed(worker_failed(error)),
 	}
 }
 
-/// Writes a patched file back to `file` when it can, else keeps it in memory to save as a copy.
-async fn store_job(file: FileHandle, result: work::PatchResult) -> JobResult {
+/// The patched document of `file`, held in memory until the user saves it.
+fn patched(file: FileHandle, result: work::PatchResult) -> JobResult {
 	let analyzed = match result {
 		work::PatchResult::Changed(analyzed) => analyzed,
 		work::PatchResult::Unchanged => return JobResult::Unchanged,
 		work::PatchResult::Failed(error) => return JobResult::Failed(format!("Cannot patch {}: {error}", file.name())),
 	};
 
-	let in_place = file.is_writable();
-	if in_place && let Err(error) = file.overwrite(&analyzed.bytes).await {
-		return JobResult::Failed(format!("Cannot write {}: {error}", file.name()));
+	match Loaded::new(file, analyzed) {
+		Ok(loaded) => JobResult::Patched(loaded),
+		Err(message) => JobResult::Failed(format!("The patched file does not parse: {message}")),
 	}
-
-	let mut loaded = match Loaded::new(file, analyzed) {
-		Ok(loaded) => loaded,
-		Err(message) => return JobResult::Failed(format!("The patched file does not parse: {message}")),
-	};
-	if !in_place {
-		loaded.file = FileHandle::Memory(MemoryFile::new(loaded.file.name(), Arc::clone(&loaded.bytes)));
-	}
-
-	JobResult::Patched { loaded, in_place }
 }
 
 /// The frame of a panel that holds a table: the page margin, no fill.
@@ -594,24 +691,27 @@ fn table_frame() -> egui::Frame {
 }
 
 fn hex_panel(ui: &mut Ui, uid: u64, document: &mut Document) {
-	let default_width = (ui.available_width() * 0.45).clamp(360.0, 640.0);
-	egui::Panel::right(("xex-hex-panel", uid)).resizable(true).default_size(default_width).min_size(360.0).show(
-		ui,
-		|ui| {
+	// The info view keeps room for its labels and values.
+	let widest = (ui.available_width() - 420.0).max(360.0);
+	let default_width = (ui.available_width() * 0.45).clamp(360.0, 640.0).min(widest);
+	egui::Panel::right(("xex-hex-panel", uid))
+		.resizable(true)
+		.default_size(default_width)
+		.size_range(360.0..=widest)
+		.show(ui, |ui| {
 			document.hex.show(ui);
-		},
-	);
+		});
 }
 
 fn highlight(ui: &Ui) -> egui::Color32 {
 	theme::colors(ui).warn.gamma_multiply(0.45)
 }
 
-fn value_text(ui: &Ui, value: &Value) -> RichText {
-	let colors = theme::colors(ui);
+/// How a value is shown: its text, whether it is monospace, and its color when not the default.
+fn value_display(colors: &theme::Colors, value: &Value) -> (String, bool, Option<egui::Color32>) {
 	match value {
-		Value::Text(text) => RichText::new(text),
-		Value::Mono(text) => RichText::new(text).monospace(),
+		Value::Text(text) => (text.clone(), false, None),
+		Value::Mono(text) => (text.clone(), true, None),
 		Value::Flags { bits, names, unknown } => {
 			let mut text = format!("0x{bits:08X}");
 			if !names.is_empty() {
@@ -621,12 +721,27 @@ fn value_text(ui: &Ui, value: &Value) -> RichText {
 			if *unknown != 0 {
 				text.push_str(&format!("  +0x{unknown:08X}"));
 			}
-			RichText::new(text).monospace()
+			(text, true, None)
 		}
-		Value::Status { ok: true, text } => RichText::new(format!("{}  {text}", icons::CHECK_CIRCLE)).color(colors.ok),
-		Value::Status { ok: false, text } => RichText::new(format!("{}  {text}", icons::X_CIRCLE)).color(colors.error),
-		Value::Absent => RichText::new("None").color(colors.dim),
+		Value::Status { ok: true, text } => (format!("{}  {text}", icons::CHECK_CIRCLE), false, Some(colors.ok)),
+		Value::Status { ok: false, text } => (format!("{}  {text}", icons::X_CIRCLE), false, Some(colors.error)),
+		Value::Absent => ("None".to_owned(), false, Some(colors.dim)),
 	}
+}
+
+/// `text` drawn as [`value_display`] says, with the filter's `marks`.
+fn value_text(
+	ui: &Ui,
+	text: &str,
+	monospace: bool,
+	color: Option<egui::Color32>,
+	marks: &[Range<usize>],
+) -> WidgetText {
+	let style = if monospace { egui::TextStyle::Monospace } else { egui::TextStyle::Body };
+	let color = color.unwrap_or_else(|| ui.visuals().text_color());
+	let format = egui::TextFormat::simple(style.resolve(ui.style()), color);
+
+	marked_with(text, marks, format, mark_color(ui)).into()
 }
 
 /// The bytes `span` covers in `bytes`, when it lies in the file.
@@ -651,46 +766,40 @@ fn field_menu(response: &egui::Response, label: &str, value: &str, bytes: Option
 }
 
 fn info_view(ui: &mut Ui, document: &mut Document) {
-	let colors = theme::colors(ui);
 	let color = highlight(ui);
+	let colors = theme::colors(ui);
 	let mut clicked = None;
 
 	egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
 		page(ui, |ui| {
-			const LABEL_WIDTH: f32 = 150.0;
-			let value_width = (ui.available_width() - LABEL_WIDTH - 18.0).max(200.0);
-			for (section_index, section) in document.info.sections.iter().enumerate() {
-				if section_index > 0 {
-					ui.add_space(14.0);
-				}
-				ui.label(RichText::new(&section.title).strong().color(colors.strong));
-				ui.add_space(4.0);
-				egui::Grid::new(("xex-section", section_index))
-					.num_columns(2)
-					.spacing([18.0, 2.0])
-					.min_col_width(LABEL_WIDTH)
-					.show(ui, |ui| {
+			let selected = document.selected;
+			let bytes = &document.bytes;
+			InfoView::new("xex-info").show(ui, |view| {
+				for (section_index, section) in document.info.sections.iter().enumerate() {
+					let rows = |grid: &mut InfoGrid<'_>| {
 						for (field_index, field) in section.fields.iter().enumerate() {
-							ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-								ui.label(RichText::new(&field.label).color(colors.dim));
+							let is_selected = selected == Some(Selected::Field(section_index, field_index));
+							let field_bytes = field.span.as_ref().and_then(|span| span_bytes(bytes, span));
+							let (display, monospace, tint) = value_display(colors, &field.value);
+							let response = grid.value_row(&field.label, &display, |ui, marks| {
+								let text = value_text(ui, &display, monospace, tint, marks);
+								let response = ui.add(egui::Button::selectable(is_selected, text).wrap());
+								field_menu(&response, &field.label, &field.value.text(), field_bytes);
+								response.clicked()
 							});
-							let selected = document.selected == Some(Selected::Field(section_index, field_index));
-							let text = value_text(ui, &field.value);
-							let response = ui
-								.horizontal(|ui| {
-									ui.set_width(value_width);
-									ui.add(egui::Button::selectable(selected, text).wrap())
-								})
-								.inner;
-							if response.clicked() {
+							if response == Some(true) {
 								clicked = Some((section_index, field_index));
 							}
-							let bytes = field.span.as_ref().and_then(|span| span_bytes(&document.bytes, span));
-							field_menu(&response, &field.label, &field.value.text(), bytes);
-							ui.end_row();
 						}
-					});
-			}
+					};
+					// Long listings stay folded until opened.
+					if matches!(section.title.as_str(), "Page descriptors" | "Import libraries" | "Resources") {
+						view.collapsed_section(&section.title, rows);
+					} else {
+						view.section(&section.title, rows);
+					}
+				}
+			});
 		});
 	});
 
@@ -701,76 +810,58 @@ fn info_view(ui: &mut Ui, document: &mut Document) {
 }
 
 fn headers_view(ui: &mut Ui, document: &mut Document) {
-	let colors = theme::colors(ui);
 	let color = highlight(ui);
-	let row_height = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
 	let mut clicked = None;
 
-	TableBuilder::new(ui)
-		.striped(true)
-		.auto_shrink(false)
-		.sense(egui::Sense::click())
-		.column(Column::exact(96.0))
-		.column(Column::initial(200.0).at_least(120.0).clip(true))
-		.column(Column::remainder().clip(true))
-		.header(row_height, |mut header| {
-			for title in ["Key", "Name", "Value"] {
-				header.col(|ui| {
-					ui.label(RichText::new(title).strong());
-				});
-			}
-		})
-		.body(|body| {
-			body.rows(row_height, document.info.headers.len(), |mut row| {
-				let index = row.index();
-				let header = &document.info.headers[index];
-				row.set_selected(document.selected == Some(Selected::Header(index)));
-				row.col(|ui| {
-					ui.label(RichText::new(format!("0x{:08X}", header.key)).monospace());
-				});
-				row.col(|ui| match &header.name {
-					Some(name) => {
-						ui.label(name);
-					}
-					None => {
-						ui.label(RichText::new("Unknown").color(colors.dim));
-					}
-				});
-				let value_text = match &header.value {
-					HeaderValue::Inline(value) => format!("0x{value:08X}"),
-					HeaderValue::Data(range) => {
-						format!("at 0x{:X}, 0x{:X} bytes", range.start, range.end - range.start)
-					}
-					HeaderValue::Invalid(offset) => format!("at 0x{offset:X}, past the end of the file"),
-				};
-				row.col(|ui| {
-					ui.label(RichText::new(&value_text).monospace());
-				});
-				let response = row.response();
-				if response.clicked() {
-					clicked = Some(index);
-				}
-				let key = format!("0x{:08X}", header.key);
-				let bytes = span_bytes(&document.bytes, &header.span());
-				response.context_menu(|ui| {
-					if menu_item(ui, icons::COPY, "Copy key") {
-						ui.ctx().copy_text(key.clone());
-					}
-					if let Some(name) = &header.name
-						&& menu_item(ui, icons::COPY_SIMPLE, "Copy name")
-					{
-						ui.ctx().copy_text(name.clone());
-					}
-					if menu_item(ui, icons::COPY_SIMPLE, "Copy value") {
-						ui.ctx().copy_text(value_text.clone());
-					}
-					if let Some(bytes) = bytes {
-						ui.separator();
-						bytes_menu_items(ui, bytes);
+	egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+		page(ui, |ui| {
+			let selected = document.selected;
+			let bytes = &document.bytes;
+			InfoView::new("xex-headers").show(ui, |view| {
+				view.section("Optional headers", |grid| {
+					for (index, header) in document.info.headers.iter().enumerate() {
+						let key = format!("0x{:08X}", header.key);
+						let label = header.name.clone().unwrap_or_else(|| format!("Unknown {key}"));
+						let value = match &header.value {
+							HeaderValue::Inline(value) => format!("0x{value:08X}"),
+							HeaderValue::Data(range) => {
+								format!("at 0x{:X}, 0x{:X} bytes", range.start, range.end - range.start)
+							}
+							HeaderValue::Invalid(offset) => format!("at 0x{offset:X}, past the end of the file"),
+						};
+						let display = format!("{key}  {value}");
+						let header_bytes = span_bytes(bytes, &header.span());
+						let is_selected = selected == Some(Selected::Header(index));
+						let response = grid.value_row(&label, &display, |ui, marks| {
+							let text = value_text(ui, &display, true, None, marks);
+							let response = ui.add(egui::Button::selectable(is_selected, text).wrap());
+							response.context_menu(|ui| {
+								if menu_item(ui, icons::COPY, "Copy key") {
+									ui.ctx().copy_text(key.clone());
+								}
+								if let Some(name) = &header.name
+									&& menu_item(ui, icons::COPY_SIMPLE, "Copy name")
+								{
+									ui.ctx().copy_text(name.clone());
+								}
+								if menu_item(ui, icons::COPY_SIMPLE, "Copy value") {
+									ui.ctx().copy_text(value.clone());
+								}
+								if let Some(bytes) = header_bytes {
+									ui.separator();
+									bytes_menu_items(ui, bytes);
+								}
+							});
+							response.clicked()
+						});
+						if response == Some(true) {
+							clicked = Some(index);
+						}
 					}
 				});
 			});
 		});
+	});
 
 	if let Some(index) = clicked {
 		let span = document.info.headers[index].span();
@@ -912,7 +1003,7 @@ impl Tool for XexTool {
 		match &self.state {
 			State::Document(document) => document.file.name(),
 			State::Loading(name) => name.clone(),
-			State::Batch(_) => BATCH.title.to_owned(),
+			State::Batch(batch) => batch.title(),
 			State::Empty | State::Failed { .. } => self.kind().name().to_owned(),
 		}
 	}
@@ -923,11 +1014,16 @@ impl Tool for XexTool {
 
 		let kind = self.kind();
 		let mut open = false;
-		let mut batch = false;
+		let mut batch = None;
 		match &mut self.state {
 			State::Empty => empty_state(ui, kind.icon(), kind.name(), kind.summary(), |ui| {
 				open = ui.button(format!("{}  Open", icons::FOLDER_OPEN)).clicked();
-				batch = ui.button(format!("{}  Patch files", icons::FILES)).clicked();
+				if quiet_button(ui, icons::FOLDERS, "Open folder").clicked() {
+					batch = Some(batch::Input::PickFolder);
+				}
+				if quiet_button(ui, icons::FILES, "Patch files").clicked() {
+					batch = Some(batch::Input::PickFiles);
+				}
 			}),
 			State::Loading(name) => progress_view(ui, &format!("Opening {name}"), None),
 			State::Failed { name, message } => {
@@ -941,7 +1037,7 @@ impl Tool for XexTool {
 				}
 			}
 			State::Batch(batch) => {
-				batch.ui(ui, &mut cx.settings.xex, cx.notify, self.uid);
+				batch.ui(ui, &mut cx.settings.xex, cx.notify);
 				for file in batch.opened.drain(..) {
 					cx.open_file_in(ToolKind::Xex, file);
 				}
@@ -955,13 +1051,17 @@ impl Tool for XexTool {
 				&[crate::io::FileFilter { name: "Executables", extensions: &["xex", "xexp"] }],
 			));
 		}
-		if batch {
-			self.enter_batch();
+		if let Some(input) = batch {
+			self.enter_batch().queue(input);
 		}
 	}
 
 	fn has_document(&self) -> bool {
 		!matches!(self.state, State::Empty | State::Failed { .. })
+	}
+
+	fn has_unsaved_changes(&self) -> bool {
+		self.document().is_some_and(|document| document.dirty)
 	}
 
 	fn open(&mut self, file: FileHandle, _cx: &mut ToolContext<'_>) {
@@ -1040,13 +1140,17 @@ impl Tool for XexTool {
 	fn commands(&self) -> Vec<Command> {
 		match &self.state {
 			State::Document(document) if document.info.is_patch => vec![APPLY_TO_BASE],
-			State::Document(_) => {
-				let mut commands = vec![APPLY, UPDATE, BASEFILE];
+			State::Document(document) => {
+				let mut commands = vec![APPLY, UPDATE, BASEFILE, IMAGE_PATCH];
+				if document.dirty {
+					commands.extend([SAVE, SAVE_AS]);
+				}
 				commands.extend(Action::all().map(Action::command));
 				commands
 			}
-			State::Empty | State::Failed { .. } => vec![BATCH],
-			State::Loading(_) | State::Batch(_) => Vec::new(),
+			State::Empty | State::Failed { .. } => vec![BATCH, OPEN_FOLDER],
+			State::Batch(batch) => batch.commands(),
+			State::Loading(_) => Vec::new(),
 		}
 	}
 
@@ -1055,12 +1159,32 @@ impl Tool for XexTool {
 			self.enter_batch().queue(batch::Input::PickFiles);
 			return;
 		}
+		if id == OPEN_FOLDER.id {
+			self.enter_batch().queue(batch::Input::PickFolder);
+			return;
+		}
+		if let State::Batch(batch) = &mut self.state {
+			batch.run_command(id);
+			return;
+		}
+		if id == SAVE.id {
+			self.confirm_overwrite = self.document().is_some_and(|document| document.dirty);
+			return;
+		}
+		if id == SAVE_AS.id {
+			self.pending.push(Pending::SaveAs);
+			return;
+		}
 		if id == APPLY.id {
 			self.pending.push(Pending::Apply(cx.settings.xex.options.clone()));
 			return;
 		}
 		if id == UPDATE.id || id == APPLY_TO_BASE.id {
 			self.pending.push(Pending::PickCompanion);
+			return;
+		}
+		if id == IMAGE_PATCH.id {
+			self.pending.push(Pending::PickImagePatch);
 			return;
 		}
 		if id == BASEFILE.id {

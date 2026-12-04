@@ -14,6 +14,9 @@ use xex2::writer::TargetMachine;
 
 use crate::theme;
 use crate::tools::Command;
+use crate::widgets::common::card;
+use crate::widgets::common::overflow_menu;
+use crate::widgets::copy::menu_item;
 
 /// The console type whose master key wraps the file key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -343,69 +346,167 @@ pub fn apply_image_patch(data: &[u8], image_patch: &[u8]) -> Result<Vec<u8>, Rep
 	Ok(out)
 }
 
-/// The options editor with the saved presets, shared by the open file and batch views.
-/// `preset_name` holds the name typed for a new preset.
-pub fn options_ui(ui: &mut Ui, options: &mut PatchOptions, presets: &mut Vec<Preset>, preset_name: &mut String) {
-	let colors = theme::colors(ui);
+/// How the bounding path changes, as its combo box offers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PathMode {
+	Keep,
+	Remove,
+	Set,
+}
 
-	ui.horizontal_wrapped(|ui| {
+/// The options editor with the saved presets, shared by the open file and batch views.
+/// `naming` holds the name typed for a new preset while its dialog is open.
+pub fn options_ui(ui: &mut Ui, options: &mut PatchOptions, presets: &mut Vec<Preset>, naming: &mut Option<String>) {
+	let colors = theme::colors(ui);
+	let id = ui.scope_id();
+
+	ui.horizontal(|ui| {
+		ui.label(RichText::new("Preset").color(colors.dim));
 		let current = presets.iter().position(|preset| preset.options == *options);
 		let selected_text = current.map_or("Custom", |index| presets[index].name.as_str()).to_owned();
-		egui::ComboBox::from_id_salt("xex-preset").selected_text(selected_text).width(180.0).show_ui(ui, |ui| {
+		egui::ComboBox::from_id_salt(id.with("preset")).selected_text(selected_text).width(180.0).show_ui(ui, |ui| {
 			if presets.is_empty() {
 				ui.label(RichText::new("No saved presets").color(colors.dim));
 			}
-			for preset in presets.iter() {
-				if ui
-					.selectable_label(current.is_some_and(|index| presets[index].name == preset.name), &preset.name)
-					.clicked()
-				{
+			for (index, preset) in presets.iter().enumerate() {
+				if ui.selectable_label(current == Some(index), &preset.name).clicked() {
 					*options = preset.options.clone();
 				}
 			}
 		});
-		let delete = egui::Button::new(icons::TRASH);
-		if ui.add_enabled(current.is_some(), delete).on_hover_text("Delete preset").clicked()
-			&& let Some(index) = current
-		{
-			presets.remove(index);
-		}
-
-		ui.separator();
-		ui.add(egui::TextEdit::singleline(preset_name).hint_text("Preset name").desired_width(140.0));
-		let name = preset_name.trim();
-		if ui.add_enabled(!name.is_empty(), egui::Button::new(format!("{}  Save", icons::FLOPPY_DISK))).clicked() {
-			let preset = Preset { name: name.to_owned(), options: options.clone() };
-			match presets.iter_mut().find(|existing| existing.name == preset.name) {
-				Some(existing) => *existing = preset,
-				None => presets.push(preset),
+		overflow_menu(ui, |ui| {
+			if menu_item(ui, icons::FLOPPY_DISK, "Save as preset") {
+				*naming = Some(String::new());
 			}
-			preset_name.clear();
-		}
-		ui.separator();
-		if ui.button("All limits").on_hover_text("Turns on every restriction removal").clicked() {
-			options.remove_all_limits();
-		}
-		if ui.add_enabled(!options.is_empty(), egui::Button::new("Clear")).clicked() {
-			*options = PatchOptions::default();
-		}
+			if let Some(index) = current
+				&& menu_item(ui, icons::TRASH, &format!("Delete {}", presets[index].name))
+			{
+				presets.remove(index);
+			}
+			ui.separator();
+			if menu_item(ui, icons::CHECKS, "All restrictions") {
+				options.remove_all_limits();
+			}
+			if menu_item(ui, icons::ERASER, "Clear") {
+				*options = PatchOptions::default();
+			}
+		});
 	});
-	ui.add_space(8.0);
+	ui.add_space(12.0);
 
-	ui.columns(2, |columns| {
-		let ui = &mut columns[0];
-		ui.label(RichText::new("Restrictions").strong().color(colors.strong));
-		for action in Action::LIMITS {
-			checkbox(ui, options, action);
+	if let Some(name) = naming {
+		match preset_dialog(ui, id, name) {
+			Some(true) => {
+				let preset = Preset { name: name.trim().to_owned(), options: options.clone() };
+				match presets.iter_mut().find(|existing| existing.name == preset.name) {
+					Some(existing) => *existing = preset,
+					None => presets.push(preset),
+				}
+				*naming = None;
+			}
+			Some(false) => *naming = None,
+			None => {}
 		}
-		bounding_path_ui(ui, options);
+	}
 
-		let ui = &mut columns[1];
-		ui.label(RichText::new("Format").strong().color(colors.strong));
-		for action in Action::FORMAT {
-			checkbox(ui, options, action);
-		}
+	card(ui, Some("Restrictions"), |ui| {
+		let limits: Vec<Action> =
+			Action::LIMITS.into_iter().filter(|action| *action != Action::RemoveBoundingPath).collect();
+		let columns = if ui.available_width() >= 520.0 { 2 } else { 1 };
+		ui.columns(columns, |columns| {
+			let per_column = limits.len().div_ceil(columns.len());
+			for (index, action) in limits.iter().enumerate() {
+				checkbox(&mut columns[index / per_column], options, *action);
+			}
+		});
+		ui.add_space(6.0);
+		bounding_path_ui(ui, id, options);
 	});
+
+	card(ui, Some("Format"), |ui| {
+		egui::Grid::new(id.with("format")).num_columns(2).spacing([18.0, 6.0]).min_col_width(96.0).show(ui, |ui| {
+			ui.label(RichText::new("Machine").color(colors.dim));
+			choice(
+				ui,
+				id.with("machine"),
+				&mut options.machine,
+				&[(Machine::Retail, "Retail"), (Machine::Devkit, "Devkit")],
+			)
+			.on_hover_text("The master key that wraps the file key");
+			ui.end_row();
+
+			ui.label(RichText::new("Encryption").color(colors.dim));
+			choice(
+				ui,
+				id.with("encryption"),
+				&mut options.encryption,
+				&[(Encryption::Encrypt, "Encrypted"), (Encryption::Decrypt, "Decrypted")],
+			);
+			ui.end_row();
+
+			ui.label(RichText::new("Compression").color(colors.dim));
+			choice(
+				ui,
+				id.with("compression"),
+				&mut options.compression,
+				&[(Compression::Compress, "Compressed"), (Compression::Decompress, "Uncompressed")],
+			);
+			ui.end_row();
+		});
+	});
+}
+
+/// Asks for a preset name: `Some(true)` to save under it, `Some(false)` to cancel.
+fn preset_dialog(ui: &Ui, id: egui::Id, name: &mut String) -> Option<bool> {
+	let mut answer = None;
+	let response = egui::Modal::new(id.with("preset dialog")).show(ui.ctx(), |ui| {
+		ui.set_width(320.0);
+		let colors = theme::colors(ui);
+		ui.label(RichText::new("Save preset").strong().color(colors.strong));
+		ui.add_space(8.0);
+		let field = ui.add(egui::TextEdit::singleline(name).hint_text("Name").desired_width(f32::INFINITY));
+		if !field.has_focus() && name.is_empty() {
+			field.request_focus();
+		}
+		let ready = !name.trim().is_empty();
+		let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+		ui.add_space(10.0);
+		ui.horizontal(|ui| {
+			if ui.add_enabled(ready, egui::Button::new(format!("{}  Save", icons::FLOPPY_DISK))).clicked()
+				|| (entered && ready)
+			{
+				answer = Some(true);
+			}
+			if ui.button("Cancel").clicked() {
+				answer = Some(false);
+			}
+		});
+	});
+	if answer.is_none() && response.should_close() {
+		answer = Some(false);
+	}
+
+	answer
+}
+
+/// A combo box of `choices` with "Keep" for no change.
+fn choice<T: Copy + PartialEq>(
+	ui: &mut Ui,
+	id: egui::Id,
+	value: &mut Option<T>,
+	choices: &[(T, &str)],
+) -> egui::Response {
+	let selected = choices.iter().find(|(choice, _)| Some(*choice) == *value).map_or("Keep", |(_, label)| *label);
+	egui::ComboBox::from_id_salt(id)
+		.selected_text(selected)
+		.width(150.0)
+		.show_ui(ui, |ui| {
+			ui.selectable_value(value, None, "Keep");
+			for (choice, label) in choices {
+				ui.selectable_value(value, Some(*choice), *label);
+			}
+		})
+		.response
 }
 
 fn checkbox(ui: &mut Ui, options: &mut PatchOptions, action: Action) {
@@ -415,14 +516,43 @@ fn checkbox(ui: &mut Ui, options: &mut PatchOptions, action: Action) {
 	}
 }
 
-fn bounding_path_ui(ui: &mut Ui, options: &mut PatchOptions) {
+fn bounding_path_ui(ui: &mut Ui, id: egui::Id, options: &mut PatchOptions) {
 	let colors = theme::colors(ui);
-	let mut set = matches!(options.bounding_path, BoundingPathEdit::Set(_));
-	ui.horizontal(|ui| {
-		if ui.checkbox(&mut set, "Set bounding path").on_hover_text("Replaces optional header 0x80FF").changed() {
-			options.bounding_path = if set { BoundingPathEdit::Set(String::new()) } else { BoundingPathEdit::Keep };
-		}
-	});
+	let current = match options.bounding_path {
+		BoundingPathEdit::Keep => PathMode::Keep,
+		BoundingPathEdit::Remove => PathMode::Remove,
+		BoundingPathEdit::Set(_) => PathMode::Set,
+	};
+	let mut mode = current;
+	egui::Grid::new(id.with("bounding path grid")).num_columns(2).spacing([18.0, 6.0]).min_col_width(96.0).show(
+		ui,
+		|ui| {
+			ui.label(RichText::new("Bounding path").color(colors.dim));
+			let label = match mode {
+				PathMode::Keep => "Keep",
+				PathMode::Remove => "Remove",
+				PathMode::Set => "Set",
+			};
+			egui::ComboBox::from_id_salt(id.with("bounding path")).selected_text(label).width(150.0).show_ui(
+				ui,
+				|ui| {
+					ui.selectable_value(&mut mode, PathMode::Keep, "Keep");
+					ui.selectable_value(&mut mode, PathMode::Remove, "Remove")
+						.on_hover_text("Drops optional header 0x80FF");
+					ui.selectable_value(&mut mode, PathMode::Set, "Set")
+						.on_hover_text("Replaces optional header 0x80FF");
+				},
+			);
+			ui.end_row();
+		},
+	);
+	if mode != current {
+		options.bounding_path = match mode {
+			PathMode::Keep => BoundingPathEdit::Keep,
+			PathMode::Remove => BoundingPathEdit::Remove,
+			PathMode::Set => BoundingPathEdit::Set(String::new()),
+		};
+	}
 
 	let BoundingPathEdit::Set(path) = &mut options.bounding_path else {
 		return;
