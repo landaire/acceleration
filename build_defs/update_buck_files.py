@@ -286,10 +286,14 @@ def crate_rules(package, directory, resolved, suffix, default):
             return Raw("ENV")
         return Raw(f'ENV | {{"CARGO_BIN_NAME": {json.dumps(target["name"])}}}')
 
+    # `assets` holds files a crate embeds with include_bytes!.
+    embedded = ("assets",) if (ROOT / directory / "assets").is_dir() else ()
+
     def srcs(*directories):
         # Cargo.toml is part of the sources: proc macros such as
         # num_enum_derive read it from CARGO_MANIFEST_DIR.
-        return Raw("glob({})".format(json.dumps(["Cargo.toml"] + [f"{directory}/**" for directory in directories])))
+        patterns = ["Cargo.toml"] + [f"{name}/**" for name in (*directories, *embedded)]
+        return Raw("glob({})".format(json.dumps(patterns)))
 
     def test(name, target, environment, deps):
         return call(
