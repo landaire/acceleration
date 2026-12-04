@@ -101,6 +101,34 @@ rust_test(
 )
 
 rust_test(
+    name = "encode-test",
+    srcs = glob(["Cargo.toml", "src/**", "tests/**"]),
+    crate = "encode",
+    crate_root = "tests/encode.rs",
+    edition = "2024",
+    env = ENV | {"INSTA_WORKSPACE_ROOT": "."},
+    features = [
+        "clap",
+        "default",
+        "serde",
+    ],
+    run_env = {
+        "CARGO_MANIFEST_DIR": "crates/sfcx",
+    },
+    deps = [
+        "//crates/xecrypt:xecrypt",
+        "//crates/xenon_io:xenon_io",
+        "//third-party/rust:clap",
+        "//third-party/rust:fskit",
+        "//third-party/rust:futures",
+        "//third-party/rust:serde",
+        "//third-party/rust:thiserror",
+        "//third-party/rust:winnow",
+        ":sfcx",
+    ],
+)
+
+rust_test(
     name = "filesystem-test",
     srcs = glob(["Cargo.toml", "src/**", "tests/**"]),
     crate = "filesystem",

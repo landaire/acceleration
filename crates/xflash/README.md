@@ -24,6 +24,16 @@ xflash /path/to/nand.bin extract-stage CB_B /tmp/cb_b.bin
 
 The CLI maps its input read-only. It has no device access or flash-programming command. An output that is the input image under another name is refused.
 
+## Raw images from logical images
+
+`encode-raw` writes the raw NAND image of a logical image, for example to boot it in an emulator that models the flash controller. A raw image of the same console supplies what the logical image lacks: the geometry, the bad and spare blocks, where the file system lies and the memory unit blocks.
+
+```text
+xflash /path/to/logical.bin encode-raw --reference /path/to/raw.bin /tmp/raw-new.bin
+```
+
+Blocks whose data the reference also holds are copied from it as stored. The other blocks get the spare areas the console's flash driver writes, with sequence numbers that make the root directory copy in the highest block the newest. The settings files that the kernel keeps as mobile files cannot be rebuilt from a logical image: their blocks are encoded as unused file data, and the console then finds no mobile files. `--no-reuse` encodes every block from its data, which shows what a round trip changes. Only big-block flash is supported.
+
 ## Memory unit
 
 The console keeps a memory unit in the flash blocks outside the system file system. It holds two FATX partitions, `mu-data` and `mu-system`. Only raw NAND images hold it.

@@ -44,6 +44,8 @@ use sfcx::ReadAt;
 use sfcx::RetailCb;
 use sfcx::SfcxError;
 use sfcx::StageRole;
+use sfcx::encode::BlockEncoding;
+use sfcx::encode::Reuse;
 use sfcx::io::SliceSource;
 use sfcx::mu::MU_PAGE_SIZE;
 use thiserror::Error;
@@ -109,6 +111,19 @@ enum Command {
 		/// Copy only this partition
 		#[arg(long, value_enum)]
 		partition: Option<MuPartition>,
+	},
+	/// Write the raw NAND image of a logical IMAGE on the console that a raw reference image comes
+	/// from, with the spare areas the console's flash driver writes
+	EncodeRaw {
+		/// Raw NAND image of the same console: the geometry, bad and spare blocks, file system
+		/// regions and memory unit come from it
+		#[arg(long)]
+		reference: PathBuf,
+		/// Encode every block from its data instead of copying the reference's unchanged blocks
+		#[arg(long)]
+		no_reuse: bool,
+		/// File to write
+		output: PathBuf,
 	},
 	/// Run a FATX command on a memory unit partition or a flash volume file
 	Fatx {
@@ -262,8 +277,68 @@ fn run() -> Result<()> {
 		Command::ExtractSmc { output, encrypted } => extract_smc(&image, &session, output, encrypted)?,
 		Command::MuInfo => print_memory_unit(&image, &source, &session)?,
 		Command::ExtractMu { output, partition } => extract_memory_unit(&image, &source, &session, partition, &output)?,
+		Command::EncodeRaw { reference, no_reuse, output } => {
+			encode_raw(&arguments.image, &file, &map, &session, &reference, no_reuse, &output)?
+		}
 		Command::Fatx { volume, partition_length, command } => {
 			run_fatx(&image, &source, &session, &volume, partition_length, &command)?
+		}
+	}
+	Ok(())
+}
+
+/// Encodes the logical image `logical` on the raw reference image and writes the raw image.
+fn encode_raw(
+	image_path: &Path,
+	image_file: &File,
+	logical: &[u8],
+	session: &Session<'_>,
+	reference_path: &Path,
+	no_reuse: bool,
+	output: &Path,
+) -> Result<()> {
+	let reference_file = File::open(reference_path)
+		.map_err(|source| CliError::OpenImage { path: reference_path.to_owned(), source })
+		.into_report()?;
+	let reference = unsafe { Mmap::map(&reference_file) }
+		.map_err(|source| CliError::MapImage { path: reference_path.to_owned(), source })
+		.into_report()?;
+	let reuse = if no_reuse { Reuse::Nothing } else { Reuse::UnchangedBlocks };
+	let encoding =
+		resolve(session, sfcx::encode::encode_raw(&reference, logical, reuse).map_err(CliError::from).into_report()?)?;
+
+	let inputs = InputFile::with_files(image_path, [(image_file, image_path), (&reference_file, reference_path)])
+		.map_err(CliError::from)
+		.into_report()?;
+	let mut file = create_output(&inputs, output).map_err(CliError::from).into_report()?;
+	file.write_all(encoding.raw())
+		.and_then(|()| file.flush())
+		.map_err(|source| CliError::from(OutputError::WriteOutput { path: output.to_owned(), source }))
+		.into_report()?;
+
+	let mut out = io::stdout().lock();
+	write_encoding(&mut out, encoding.blocks())
+		.map_err(|error| CliError::from(FatxToolError::WriteListing(error)))
+		.into_report()
+}
+
+/// Prints how many logical blocks each encoding produced and the root directory copies.
+fn write_encoding<W>(out: &mut W, blocks: &[BlockEncoding]) -> io::Result<()>
+where
+	W: Write,
+{
+	let count = |wanted: fn(&BlockEncoding) -> bool| blocks.iter().filter(|block| wanted(block)).count();
+	writeln!(
+		out,
+		"blocks reused={} erased={} reserved={} file-system={}",
+		count(|block| matches!(block, BlockEncoding::Reused)),
+		count(|block| matches!(block, BlockEncoding::Erased)),
+		count(|block| matches!(block, BlockEncoding::Reserved)),
+		count(|block| matches!(block, BlockEncoding::FileSystem { .. })),
+	)?;
+	for (index, block) in blocks.iter().enumerate() {
+		if let BlockEncoding::FileSystem { root: Some(root), .. } = block {
+			writeln!(out, "root block={index:#x} slot={} sequence={:#x}", root.slot, root.sequence)?;
 		}
 	}
 	Ok(())

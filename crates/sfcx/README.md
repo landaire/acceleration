@@ -8,6 +8,7 @@ Reader for Xbox 360 NAND flash images, named after the console's flash controlle
 - Reads the flash file system of a raw image from the root directory that the spare areas tag, as the console's driver finds it. A logical image has no spare areas, so its file system is read only for the observed 60 MiB devkit profile.
 - Locates the SMC firmware in the boot region and decrypts and encrypts it (`sfcx::smc`).
 - Reads the internal memory unit of a raw big-block image, the FATX storage the kernel keeps in flash blocks outside the system file system, as a byte device.
+- Encodes a logical image as the raw big-block image of a console, from a raw image of that console (`sfcx::encode`). The spare areas get the block numbers, block types, sequence numbers, flash regions and ECC the console's flash driver writes. Mobile files keep their metadata only in the spare areas, so their blocks are encoded as file data that no file uses; blocks the logical image leaves unchanged are copied from the raw image as stored.
 - Works with any data source through sans-io machines, with synchronous and asynchronous APIs, and mounts the file system as a [`vfs`](https://crates.io/crates/vfs) file system.
 
 ## Usage

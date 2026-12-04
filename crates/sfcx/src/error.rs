@@ -81,6 +81,15 @@ pub enum RawError {
 	UntranslatedBlock { block: BlockIndex },
 }
 
+/// A logical image that [`crate::encode::encode_raw`] cannot encode on its reference.
+#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+pub enum EncodeError {
+	#[error("encoding supports big-block flash, not {kind} flash")]
+	UnsupportedKind { kind: RawKind },
+	#[error("the logical image holds {actual:#x} bytes, but the reference's logical device holds {expected:#x}")]
+	SizeMismatch { actual: u64, expected: u64 },
+}
+
 /// A flash image that has no memory unit the kernel would mount, or a request outside it.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum MemoryUnitError {
@@ -104,6 +113,8 @@ pub enum SfcxError {
 	Raw(#[from] RawError),
 	#[error(transparent)]
 	MemoryUnit(#[from] MemoryUnitError),
+	#[error(transparent)]
+	Encode(#[from] EncodeError),
 	#[error("the image is neither a logical image ({logical}) nor a raw image ({raw})")]
 	Unrecognized { logical: ParseError, raw: RawError },
 	#[error("the requested ranges hold more bytes than this host can buffer")]

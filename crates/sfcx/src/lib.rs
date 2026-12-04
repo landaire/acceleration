@@ -39,6 +39,7 @@
 
 pub mod boot;
 pub mod checked;
+pub mod encode;
 pub mod error;
 pub mod format;
 pub mod fs;
@@ -69,6 +70,7 @@ pub use boot::StageRole;
 pub use checked::Checked;
 pub use checked::IntegrityError;
 pub use checked::IntegrityPolicy;
+pub use error::EncodeError;
 pub use error::MemoryUnitError;
 pub use error::ParseError;
 pub use error::RawError;

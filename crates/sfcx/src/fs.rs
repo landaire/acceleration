@@ -22,6 +22,7 @@ use crate::machine::Machine;
 use crate::machine::Step;
 use crate::raw::RawWarning;
 use crate::root::DATA_BLOCK_SHIFT;
+use crate::root::FlashRegions;
 use crate::root::LocateRoot;
 use crate::root::ROOT_DIRECTORY_SIZE;
 use crate::root::RootScan;
@@ -96,13 +97,18 @@ impl FilesystemLayout {
 	/// The layout the kernel mount scan found, or `None` when it found no root directory.
 	pub fn from_root_scan(scan: &RootScan) -> Option<Self> {
 		let root = scan.root()?;
-		let regions = scan.regions();
 
-		Some(Self {
+		Some(Self::at(&scan.regions(), root.offset()))
+	}
+
+	/// The layout of a file system over `regions` whose root directory block is at logical
+	/// offset `root_offset`.
+	pub fn at(regions: &FlashRegions, root_offset: u64) -> Self {
+		Self {
 			data_offset: regions.data_offset(),
 			file_clusters: ClusterId(0)..ClusterId(regions.data_block_count()),
-			root_offset: root.offset(),
-		})
+			root_offset,
+		}
 	}
 
 	/// Logical offset of data block 0.
