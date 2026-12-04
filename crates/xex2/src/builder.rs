@@ -52,11 +52,13 @@ pub enum EncryptionTarget {
 }
 
 impl EncryptionTarget {
-	fn master_key(self) -> &'static AesKey {
-		match self {
-			Self::Devkit => &crate::crypto::DEVKIT_KEY,
-			Self::Retail => &crate::crypto::RETAIL_KEY,
-		}
+	fn master_key(self, image_flags: ImageFlags) -> AesKey {
+		let machine = match self {
+			Self::Devkit => crate::writer::TargetMachine::Devkit,
+			Self::Retail => crate::writer::TargetMachine::Retail,
+		};
+
+		crate::crypto::master_key(machine, image_flags)
 	}
 }
 
@@ -420,7 +422,7 @@ fn build_inner(b: Xex2Builder) -> Result<Vec<u8>> {
 	BigEndian::write_u32(&mut out[ii_start + 0x20..ii_start + 0x24], b.imports.len() as u32);
 	// media_id left zero
 	if let (Some(key), Some(target)) = (session_key, b.encryption_target) {
-		let wrapped = crate::crypto::wrap_file_key(&key, target.master_key());
+		let wrapped = crate::crypto::wrap_file_key(&key, &target.master_key(b.image_flags));
 		out[ii_start + 0x48..ii_start + 0x58].copy_from_slice(&*wrapped);
 	}
 	if let Some(table) = b.export_table {
@@ -815,6 +817,22 @@ mod tests {
 			.unwrap();
 		let parsed = crate::Xex2::parse(&xex).unwrap();
 		assert_eq!(parsed.security_info.image_info.export_table_address, 0x91f01800);
+	}
+
+	#[test]
+	fn devkit_image_with_page_type_flags_decrypts() {
+		let mut pe = synthetic_pe(&[(0x1000, 0x1000, SCN_MEM_EXECUTE)]);
+		pe.resize(0x2000, 0x5A);
+		let flags = ImageFlags::SMALL_PAGES | ImageFlags::PAGE_TYPE_MASK;
+		let xex = Xex2Builder::new(pe.clone())
+			.load_address(VirtualAddress(0x91f00000))
+			.image_flags(flags)
+			.encrypt(EncryptionTarget::Devkit)
+			.build()
+			.unwrap();
+		let parsed = crate::Xex2::parse(&xex).unwrap();
+
+		assert_eq!(parsed.extract_basefile(&xex).unwrap(), pe);
 	}
 
 	#[test]

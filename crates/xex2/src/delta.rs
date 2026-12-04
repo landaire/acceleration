@@ -199,8 +199,7 @@ pub fn apply_delta_patch(base: &[u8], patch: &[u8], max_header_size: u32) -> Res
 	let machine = crate::hashes::verify_headers(&headers, &patched)?;
 
 	let image_flags = patched.security_info.image_info.image_flags;
-	let master = crypto::master_key(machine, image_flags)
-		.ok_or_else(|| Xex2Error::UnknownMasterKey { machine, image_flags: image_flags.bits() }.into_report())?;
+	let master = crypto::master_key(machine, image_flags);
 	let session_key = crypto::unwrap_key(&patched.security_info.image_info.file_key, &master);
 
 	let mut image = basefile::allocate(patched.security_info.image_size as usize)?;

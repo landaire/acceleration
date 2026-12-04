@@ -74,8 +74,7 @@ pub(crate) fn session_key(xex: &Xex2, format: &FileFormatInfo, machine: TargetMa
 	}
 
 	let image_flags = xex.security_info.image_info.image_flags;
-	let master = crypto::master_key(machine, image_flags)
-		.ok_or_else(|| Xex2Error::UnknownMasterKey { machine, image_flags: image_flags.bits() }.into_report())?;
+	let master = crypto::master_key(machine, image_flags);
 
 	Ok(Some(crypto::unwrap_key(&xex.security_info.image_info.file_key, &master)))
 }

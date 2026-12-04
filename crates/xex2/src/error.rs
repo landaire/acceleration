@@ -4,7 +4,6 @@ use thiserror::Error;
 use crate::delta::Span;
 use crate::header::Sha1Hash;
 use crate::opt::ResourceName;
-use crate::writer::TargetMachine;
 
 #[derive(Debug, Error)]
 pub enum Xex2Error {
@@ -120,8 +119,6 @@ pub enum Xex2Error {
 	LzxFrameOutOfRange { block_index: usize, offset: usize },
 	#[error("LZX decompression failed")]
 	Lzx(#[source] xenon_lzx::Error),
-	#[error("the {machine:?} master key for image flags {image_flags:#010x} is not known")]
-	UnknownMasterKey { machine: TargetMachine, image_flags: u32 },
 	#[error("delta patch data applies to a base XEX")]
 	DeltaPatchNeedsBase,
 	#[error("base XEX has patch module flags {module_flags:#010x}")]

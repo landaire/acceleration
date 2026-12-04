@@ -65,11 +65,11 @@ pub fn create_delta_patch(base: &[u8], target: &[u8]) -> Result<Vec<u8>> {
 	let image_records = replacement_records(&target_image, |offset| base_image.get(offset).copied().unwrap_or(0))?;
 	let blocks = link_blocks(data_blocks(image_records)?);
 
-	let target_session_key = session_key(&target_xex, target_machine)?;
+	let target_session_key = session_key(&target_xex, target_machine);
 	let base_image_key = match base_format.encryption_type {
 		EncryptionType::None => AesKey([0u8; 16]),
 		EncryptionType::Normal => {
-			let base_session_key = session_key(&base_xex, base_machine)?;
+			let base_session_key = session_key(&base_xex, base_machine);
 			crypto::wrap_file_key(&base_session_key, &target_session_key)
 		}
 	};
@@ -87,11 +87,11 @@ pub fn create_delta_patch(base: &[u8], target: &[u8]) -> Result<Vec<u8>> {
 	build_patch_file(&target_xex, target_image_size, &file_format, &descriptor, &blocks.data)
 }
 
-fn session_key(xex: &Xex2, machine: crate::writer::TargetMachine) -> Result<AesKey> {
+fn session_key(xex: &Xex2, machine: crate::writer::TargetMachine) -> AesKey {
 	let image_flags = xex.security_info.image_info.image_flags;
-	let master = crypto::master_key(machine, image_flags)
-		.ok_or_else(|| Xex2Error::UnknownMasterKey { machine, image_flags: image_flags.bits() }.into_report())?;
-	Ok(crypto::unwrap_key(&xex.security_info.image_info.file_key, &master))
+	let master = crypto::master_key(machine, image_flags);
+
+	crypto::unwrap_key(&xex.security_info.image_info.file_key, &master)
 }
 
 fn replacement_records<F>(target: &[u8], source_byte: F) -> Result<Vec<Vec<u8>>>

@@ -973,7 +973,7 @@ fn apply_encryption_transforms(
 	let file_format = xex.header.file_format_info()?;
 	let image_flags = xex.security_info.image_info.image_flags;
 	let current_machine = crate::hashes::verify_headers(source, xex)?;
-	let master = master_key_for(current_machine, image_flags)?;
+	let master = crate::crypto::master_key(current_machine, image_flags);
 	let session_key = crate::crypto::unwrap_key(&xex.security_info.image_info.file_key, &master);
 	let resolved_machine = plan.target_machine.unwrap_or(current_machine);
 
@@ -981,7 +981,7 @@ fn apply_encryption_transforms(
 	if let Some(target) = plan.target_machine
 		&& target != current_machine
 	{
-		let master = master_key_for(resolved_machine, image_flags)?;
+		let master = crate::crypto::master_key(resolved_machine, image_flags);
 		let new_file_key = crate::crypto::wrap_file_key(&session_key, &master);
 		editor.overwrite(ImageInfoOffset::FILE_KEY, new_file_key.to_vec());
 	}
@@ -1002,7 +1002,7 @@ fn apply_encryption_transforms(
 			(EncryptionType::None, TargetEncryption::Encrypted) => {
 				let ciphertext = crate::crypto::encrypt_data(region, &session_key);
 				patch.write(data_off.get(), ciphertext);
-				let master = master_key_for(resolved_machine, image_flags)?;
+				let master = crate::crypto::master_key(resolved_machine, image_flags);
 				let wrapped = crate::crypto::wrap_file_key(&session_key, &master);
 				editor.overwrite(ImageInfoOffset::FILE_KEY, wrapped.to_vec());
 				stage_file_format_encryption(xex, source, EncryptionType::Normal, blob_edits)?;
@@ -1014,11 +1014,6 @@ fn apply_encryption_transforms(
 	}
 
 	Ok(())
-}
-
-fn master_key_for(machine: TargetMachine, image_flags: crate::opt::ImageFlags) -> Result<crate::header::AesKey> {
-	crate::crypto::master_key(machine, image_flags)
-		.ok_or_else(|| Xex2Error::UnknownMasterKey { machine, image_flags: image_flags.bits() }.into_report())
 }
 
 /// Stage a blob edit that flips the encryption_type field in FileFormatInfo.

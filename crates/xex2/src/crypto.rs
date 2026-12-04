@@ -20,15 +20,13 @@ pub const RETAIL_SECOND_KEY: AesKey =
 pub const DEVKIT_KEY: AesKey = AesKey([0u8; 16]);
 
 /// Master key that wraps the file key of an image with `image_flags` on
-/// `machine`. `None` for a development console and an image that selects the
-/// second master key; that key has not been recovered.
-pub fn master_key(machine: TargetMachine, image_flags: ImageFlags) -> Option<AesKey> {
+/// `machine`. On a development console both master keys are zero.
+pub fn master_key(machine: TargetMachine, image_flags: ImageFlags) -> AesKey {
 	let second = image_flags.intersects(ImageFlags::PAGE_TYPE_MASK);
 	match (machine, second) {
-		(TargetMachine::Retail, false) => Some(RETAIL_KEY),
-		(TargetMachine::Retail, true) => Some(RETAIL_SECOND_KEY),
-		(TargetMachine::Devkit, false) => Some(DEVKIT_KEY),
-		(TargetMachine::Devkit, true) => None,
+		(TargetMachine::Retail, false) => RETAIL_KEY,
+		(TargetMachine::Retail, true) => RETAIL_SECOND_KEY,
+		(TargetMachine::Devkit, _) => DEVKIT_KEY,
 	}
 }
 

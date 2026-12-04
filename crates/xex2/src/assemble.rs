@@ -102,14 +102,7 @@ pub fn rebuild_with_compression(
 	let file_key = match session_key.as_ref() {
 		Some(session_key) => {
 			let image_flags = xex.security_info.image_info.image_flags;
-			let master =
-				crate::crypto::master_key(crate::writer::TargetMachine::Devkit, image_flags).ok_or_else(|| {
-					Xex2Error::UnknownMasterKey {
-						machine: crate::writer::TargetMachine::Devkit,
-						image_flags: image_flags.bits(),
-					}
-					.into_report()
-				})?;
+			let master = crate::crypto::master_key(crate::writer::TargetMachine::Devkit, image_flags);
 			crate::crypto::wrap_file_key(session_key, &master)
 		}
 		None => xex.security_info.image_info.file_key,
@@ -399,8 +392,7 @@ mod tests {
 			.find(|offset| {
 				BigEndian::read_u32(&source[*offset..*offset + 4]) == OptionalHeaderKey::FileFormatInfo as u32
 			})
-			.unwrap()
-			+ 4;
+			.unwrap() + 4;
 		BigEndian::write_u32(&mut source[value_offset..value_offset + 4], target as u32);
 
 		let relocated_source = Xex2::parse(&source).unwrap();
