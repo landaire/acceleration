@@ -10,6 +10,8 @@ use hxy_core::Selection;
 use hxy_view::ByteStyle;
 use hxy_view::HexView;
 use hxy_view::HexViewResponse;
+use hxy_view::HighlightPalette;
+use hxy_view::ValueHighlight;
 
 /// A byte range painted with a background tint.
 #[derive(Debug, Clone)]
@@ -61,16 +63,23 @@ impl HexPanel {
 		let highlights = &self.highlights;
 		let selected = self.selection.map(|selection| selection.range());
 		let source = self.source.as_ref();
-		let mut view = HexView::new(source, &mut self.selection).id_salt(self.id_salt).minimap(true);
+		// Bytes are tinted by class (null, printable, control, ...) in the theme's palette, as hxy
+		// does by default. Explicit highlights replace the tint on their bytes, which then show
+		// their class in the glyph color instead: a gray field tint would otherwise read as nulls.
+		let mut view = HexView::new(source, &mut self.selection)
+			.id_salt(self.id_salt)
+			.value_highlight(Some(ValueHighlight::Background))
+			.minimap(true);
 		if !highlights.is_empty() {
-			view = view.byte_styler(move |_, offset| {
+			let glyphs = HighlightPalette::for_theme_and_mode(ui.visuals().dark_mode, ValueHighlight::Text);
+			view = view.byte_styler(move |byte, offset| {
 				let position = offset.get();
 				let color = highlights
 					.iter()
 					.rev()
 					.find(|highlight| highlight.range.contains(&position))
 					.map(|highlight| highlight.color);
-				ByteStyle { bg: color, fg: None }
+				ByteStyle { bg: color, fg: color.map(|_| glyphs.color_for(byte)) }
 			});
 		}
 		if let Some(offset) = self.pending_scroll.take() {

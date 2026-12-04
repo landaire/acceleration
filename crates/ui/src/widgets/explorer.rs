@@ -7,6 +7,8 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::hash::Hash;
 use std::hash::Hasher;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 
 use egui::Align;
 use egui::Layout;
@@ -15,12 +17,19 @@ use egui::Rect;
 use egui::RichText;
 use egui::Sense;
 use egui::Ui;
+use egui::WidgetText;
 use egui_extras::Column;
 use egui_extras::TableBuilder;
 use egui_phosphor::regular as icons;
 
 use crate::theme;
 use crate::widgets::common::format_size;
+use crate::widgets::common::overflow_menu;
+use crate::widgets::common::quiet_button;
+use crate::widgets::copy::menu_item;
+use crate::widgets::filter::FilterKeyTable;
+use crate::widgets::filter::FilterQuery;
+use crate::widgets::filter::marked;
 
 /// One file or folder. `path` is `/`-separated from the root, without a leading slash.
 #[derive(Debug, Clone)]
@@ -53,6 +62,10 @@ pub enum DirState {
 #[derive(Debug, Default)]
 pub struct DirCache {
 	dirs: HashMap<String, DirState>,
+	/// The version of each folder's listing, changed when the folder is set. Versions and the
+	/// generation come from one counter across caches, so a new cache never looks like an old one.
+	versions: HashMap<String, u64>,
+	/// Changes with every change to the cache.
 	generation: u64,
 }
 
@@ -73,7 +86,12 @@ impl DirCache {
 			dirs.entry(entry.parent().to_owned()).or_default().push(entry);
 		}
 
-		Self { dirs: dirs.into_iter().map(|(dir, entries)| (dir, DirState::Ready(entries))).collect(), generation: 1 }
+		let versions = dirs.keys().map(|dir| (dir.clone(), next_generation())).collect();
+		Self {
+			dirs: dirs.into_iter().map(|(dir, entries)| (dir, DirState::Ready(entries))).collect(),
+			versions,
+			generation: next_generation(),
+		}
 	}
 
 	pub fn get(&self, dir: &str) -> Option<&DirState> {
@@ -81,13 +99,16 @@ impl DirCache {
 	}
 
 	pub fn set(&mut self, dir: impl Into<String>, state: DirState) {
-		self.dirs.insert(dir.into(), state);
-		self.generation += 1;
+		let dir = dir.into();
+		self.versions.insert(dir.clone(), next_generation());
+		self.dirs.insert(dir, state);
+		self.generation = next_generation();
 	}
 
 	pub fn clear(&mut self) {
 		self.dirs.clear();
-		self.generation += 1;
+		self.versions.clear();
+		self.generation = next_generation();
 	}
 
 	/// The entry at `path`, when its folder is loaded.
@@ -102,6 +123,12 @@ impl DirCache {
 	fn generation(&self) -> u64 {
 		self.generation
 	}
+}
+
+fn next_generation() -> u64 {
+	static NEXT: AtomicU64 = AtomicU64::new(1);
+
+	NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// What the tab lets the user do in the explorer.
@@ -180,6 +207,68 @@ enum RowKind {
 struct Row {
 	kind: RowKind,
 	depth: usize,
+	/// A folder row shown with its contents under it.
+	open: bool,
+	/// A folder shown while filtering only because matches are inside it.
+	dim: bool,
+}
+
+impl Row {
+	/// A loading or failed row.
+	fn status(kind: RowKind, depth: usize) -> Self {
+		Self { kind, depth, open: false, dim: false }
+	}
+}
+
+/// The names of every loaded entry folded for the filter, kept per folder and refolded only for
+/// a folder whose listing changed.
+#[derive(Debug, Default)]
+struct FilterKeys {
+	dirs: HashMap<String, DirKeys>,
+	/// The folders folded, in order, for tests to see what was refolded.
+	#[cfg(test)]
+	folded: Vec<String>,
+}
+
+/// One folder's folded names, a table row per entry in listing order.
+#[derive(Debug, Default)]
+struct DirKeys {
+	version: u64,
+	table: FilterKeyTable,
+	/// Whether each entry matches the current query.
+	matched: Vec<bool>,
+}
+
+impl FilterKeys {
+	/// Folds the folders whose listing changed since the last call and drops the ones no longer
+	/// listed.
+	fn sync(&mut self, cache: &DirCache) {
+		self.dirs.retain(|dir, _| matches!(cache.dirs.get(dir), Some(DirState::Ready(_))));
+		for (dir, state) in &cache.dirs {
+			let DirState::Ready(entries) = state else {
+				continue;
+			};
+			let Some(&version) = cache.versions.get(dir) else {
+				continue;
+			};
+			if self.dirs.get(dir).is_some_and(|keys| keys.version == version) {
+				continue;
+			}
+
+			let keys = self.dirs.entry(dir.clone()).or_default();
+			keys.version = version;
+			keys.table.clear();
+			for entry in entries {
+				keys.table.push(&entry.name);
+			}
+			#[cfg(test)]
+			self.folded.push(dir.clone());
+		}
+	}
+
+	fn matched(&self, dir: &str, index: usize) -> bool {
+		self.dirs.get(dir).is_some_and(|keys| keys.matched[index])
+	}
 }
 
 /// Presentation state of one explorer.
@@ -194,6 +283,15 @@ pub struct Explorer {
 	sort: SortColumn,
 	ascending: bool,
 	filter: String,
+	/// `filter` folded, and the text it was folded from.
+	query: FilterQuery,
+	query_text: String,
+	filter_keys: FilterKeys,
+	/// Folders holding matches of the filter, shown open while filtering.
+	filter_ancestors: HashSet<String>,
+	/// Folders holding matches that the user closed while filtering; cleared when the filter
+	/// changes.
+	filter_collapsed: HashSet<String>,
 	rename: Option<(String, String)>,
 	new_folder: Option<(String, String)>,
 	/// Set when an inline editor opens, so it takes focus once and can lose it later.
@@ -217,6 +315,11 @@ impl Explorer {
 			sort: SortColumn::Name,
 			ascending: true,
 			filter: String::new(),
+			query: FilterQuery::default(),
+			query_text: String::new(),
+			filter_keys: FilterKeys::default(),
+			filter_ancestors: HashSet::new(),
+			filter_collapsed: HashSet::new(),
 			rename: None,
 			new_folder: None,
 			focus_pending: false,
@@ -253,6 +356,7 @@ impl Explorer {
 		let mut dir = parent_of(path);
 		while !dir.is_empty() {
 			self.expanded.insert(dir.to_owned());
+			self.filter_collapsed.remove(dir);
 			dir = parent_of(dir);
 		}
 		self.expanded_version += 1;
@@ -324,29 +428,38 @@ impl Explorer {
 			}
 			ui.add_space(8.0);
 
-			if config.can_import && ui.button(format!("{}  Add files", icons::UPLOAD_SIMPLE)).clicked() {
+			// The row context menu and the keyboard carry every action; the bar keeps the common
+			// ones quiet and the rest in an overflow menu.
+			if config.can_import && quiet_button(ui, icons::UPLOAD_SIMPLE, "Add files").clicked() {
 				actions.push(ExplorerAction::Import { dir: target_dir.clone() });
-			}
-			if config.can_create_dir && ui.button(format!("{}  New folder", icons::FOLDER_PLUS)).clicked() {
-				self.new_folder = Some((target_dir.clone(), String::new()));
-				self.focus_pending = true;
 			}
 			if config.can_extract
 				&& ui
 					.add_enabled(
 						!selection.is_empty(),
-						egui::Button::new(format!("{}  Extract", icons::DOWNLOAD_SIMPLE)),
+						egui::Button::new(format!("{}  Extract", icons::DOWNLOAD_SIMPLE)).frame_when_inactive(false),
 					)
 					.clicked()
 			{
 				actions.push(ExplorerAction::Extract(selection.clone()));
 			}
-			if config.can_delete
-				&& ui
-					.add_enabled(!selection.is_empty(), egui::Button::new(format!("{}  Delete", icons::TRASH)))
-					.clicked()
-			{
-				actions.push(ExplorerAction::Delete(selection.clone()));
+			if config.can_create_dir || config.can_delete {
+				overflow_menu(ui, |ui| {
+					if config.can_create_dir && menu_item(ui, icons::FOLDER_PLUS, "New folder") {
+						self.new_folder = Some((target_dir.clone(), String::new()));
+						self.focus_pending = true;
+					}
+					if config.can_delete
+						&& ui
+							.add_enabled(
+								!selection.is_empty(),
+								egui::Button::new(format!("{}  Delete", icons::TRASH)).shortcut_text("Del"),
+							)
+							.clicked()
+					{
+						actions.push(ExplorerAction::Delete(selection.clone()));
+					}
+				});
 			}
 		});
 
@@ -367,7 +480,7 @@ impl Explorer {
 				{
 					done = Some(!name.trim().is_empty());
 				}
-				if ui.button("Cancel").clicked() {
+				if ui.add(egui::Button::new("Cancel").frame_when_inactive(false)).clicked() {
 					done = Some(false);
 				}
 			});
@@ -400,6 +513,12 @@ impl Explorer {
 	}
 
 	fn rebuild_rows(&mut self, cache: &DirCache) {
+		if self.query_text != self.filter {
+			self.query = FilterQuery::new(&self.filter);
+			self.query_text.clone_from(&self.filter);
+			self.filter_collapsed.clear();
+		}
+
 		let mut hasher = std::collections::hash_map::DefaultHasher::new();
 		cache.generation().hash(&mut hasher);
 		self.expanded_version.hash(&mut hasher);
@@ -418,32 +537,66 @@ impl Explorer {
 			!matches!(cache.get(parent_of(path)), Some(DirState::Ready(_))) || cache.entry(path).is_some()
 		});
 
-		if !self.filter.is_empty() {
-			self.rebuild_filtered(cache);
-			return;
+		if self.query.is_active() {
+			self.match_filter(cache);
 		}
-
-		self.rows = self.collect_tree(cache);
+		self.rows = self.collect_rows(cache);
 	}
 
-	/// The rows of the root folder, each expanded folder's rows following its own row.
-	fn collect_tree(&self, cache: &DirCache) -> Vec<Row> {
+	/// Marks the loaded entries the filter matches and collects the folders holding them.
+	fn match_filter(&mut self, cache: &DirCache) {
+		self.filter_keys.sync(cache);
+
+		self.filter_ancestors.clear();
+		for (dir, keys) in &mut self.filter_keys.dirs {
+			keys.matched.clear();
+			let mut any = false;
+			for index in 0..keys.table.len() {
+				let matched = self.query.score_at(&keys.table, index).is_some();
+				any |= matched;
+				keys.matched.push(matched);
+			}
+			if !any {
+				continue;
+			}
+
+			// The folder holds a match, so it and every folder above it lead to one.
+			let mut ancestor = dir.as_str();
+			while !ancestor.is_empty() && !self.filter_ancestors.contains(ancestor) {
+				self.filter_ancestors.insert(ancestor.to_owned());
+				ancestor = parent_of(ancestor);
+			}
+		}
+	}
+
+	/// The rows of the root folder, each open folder's rows following its own row.
+	///
+	/// While filtering, a folder lists only its matches and the folders holding matches, which
+	/// are shown open. A matching folder holding no matches opens as the user chooses and then
+	/// lists everything in it.
+	fn collect_rows(&self, cache: &DirCache) -> Vec<Row> {
 		// One frame per open folder: its sorted entries and the next one to emit.
 		struct Frame {
 			dir: String,
 			depth: usize,
 			order: Vec<usize>,
 			next: usize,
+			filtered: bool,
 		}
 
+		let filtering = self.query.is_active();
 		let mut rows = Vec::new();
 		let mut frames: Vec<Frame> = Vec::new();
 		match cache.get("") {
-			Some(DirState::Ready(entries)) => {
-				frames.push(Frame { order: self.sorted_indices(entries), dir: String::new(), depth: 0, next: 0 })
-			}
-			Some(DirState::Failed(message)) => rows.push(Row { kind: RowKind::Failed(message.clone()), depth: 0 }),
-			None | Some(DirState::Loading) => rows.push(Row { kind: RowKind::Loading, depth: 0 }),
+			Some(DirState::Ready(entries)) => frames.push(Frame {
+				order: self.frame_order("", entries, filtering),
+				dir: String::new(),
+				depth: 0,
+				next: 0,
+				filtered: filtering,
+			}),
+			Some(DirState::Failed(message)) => rows.push(Row::status(RowKind::Failed(message.clone()), 0)),
+			None | Some(DirState::Loading) => rows.push(Row::status(RowKind::Loading, 0)),
 		}
 
 		while let Some(frame) = frames.last_mut() {
@@ -454,61 +607,55 @@ impl Explorer {
 			frame.next += 1;
 			let dir = frame.dir.clone();
 			let depth = frame.depth;
+			let in_filtered = frame.filtered;
 			let Some(DirState::Ready(entries)) = cache.get(&dir) else {
 				frames.pop();
 				continue;
 			};
 			let entry = &entries[index];
-			rows.push(Row { kind: RowKind::Entry { dir, index }, depth });
-			if !(entry.is_dir && self.expanded.contains(&entry.path)) {
+			let holds_matches = in_filtered && entry.is_dir && self.filter_ancestors.contains(&entry.path);
+			let open = if holds_matches {
+				!self.filter_collapsed.contains(&entry.path)
+			} else {
+				entry.is_dir && self.expanded.contains(&entry.path)
+			};
+			let dim = in_filtered && !self.filter_keys.matched(&dir, index);
+			rows.push(Row { kind: RowKind::Entry { dir, index }, depth, open, dim });
+			if !open {
 				continue;
 			}
 
 			match cache.get(&entry.path) {
 				Some(DirState::Ready(children)) => frames.push(Frame {
-					order: self.sorted_indices(children),
+					order: self.frame_order(&entry.path, children, holds_matches),
 					dir: entry.path.clone(),
 					depth: depth + 1,
 					next: 0,
+					filtered: holds_matches,
 				}),
-				Some(DirState::Failed(message)) => {
-					rows.push(Row { kind: RowKind::Failed(message.clone()), depth: depth + 1 })
-				}
-				None | Some(DirState::Loading) => rows.push(Row { kind: RowKind::Loading, depth: depth + 1 }),
+				Some(DirState::Failed(message)) => rows.push(Row::status(RowKind::Failed(message.clone()), depth + 1)),
+				None | Some(DirState::Loading) => rows.push(Row::status(RowKind::Loading, depth + 1)),
 			}
 		}
 
 		rows
 	}
 
-	fn rebuild_filtered(&mut self, cache: &DirCache) {
-		let needle = self.filter.to_lowercase();
-		let mut matches: Vec<(String, usize)> = Vec::new();
-		for (dir, state) in &cache.dirs {
-			let DirState::Ready(entries) = state else {
-				continue;
-			};
-			for (index, entry) in entries.iter().enumerate() {
-				if entry.name.to_lowercase().contains(&needle) {
-					matches.push((dir.clone(), index));
-				}
-			}
-		}
+	/// The order `entries` of folder `dir` are listed in; when `filtered`, only its matches and
+	/// the folders holding matches.
+	fn frame_order(&self, dir: &str, entries: &[ExplorerEntry], filtered: bool) -> Vec<usize> {
+		let mut order: Vec<usize> = if filtered {
+			(0..entries.len())
+				.filter(|&index| {
+					let entry = &entries[index];
+					self.filter_keys.matched(dir, index)
+						|| (entry.is_dir && self.filter_ancestors.contains(&entry.path))
+				})
+				.collect()
+		} else {
+			(0..entries.len()).collect()
+		};
 
-		matches.sort_by(|(left_dir, left), (right_dir, right)| {
-			let left = cache_entry(cache, left_dir, *left);
-			let right = cache_entry(cache, right_dir, *right);
-			match (left, right) {
-				(Some(left), Some(right)) => left.path.cmp(&right.path),
-				_ => std::cmp::Ordering::Equal,
-			}
-		});
-		self.rows =
-			matches.into_iter().map(|(dir, index)| Row { kind: RowKind::Entry { dir, index }, depth: 0 }).collect();
-	}
-
-	fn sorted_indices(&self, entries: &[ExplorerEntry]) -> Vec<usize> {
-		let mut order: Vec<usize> = (0..entries.len()).collect();
 		order.sort_by(|&left, &right| {
 			let left = &entries[left];
 			let right = &entries[right];
@@ -613,7 +760,7 @@ impl Explorer {
 						}
 						(RowKind::Entry { .. }, Some(entry)) => {
 							if entry.is_dir {
-								let expanded = self.expanded.contains(&entry.path);
+								let expanded = row.open;
 								let chevron = if expanded { icons::CARET_DOWN } else { icons::CARET_RIGHT };
 								if ui
 									.add(
@@ -648,9 +795,15 @@ impl Explorer {
 									}
 								}
 							} else {
-								let shown =
-									if self.filter.is_empty() { entry.name.as_str() } else { entry.path.as_str() };
-								ui.add(egui::Label::new(shown).truncate().selectable(false));
+								let name: WidgetText = if row.dim {
+									RichText::new(&entry.name).color(colors.dim).into()
+								} else {
+									match self.query.ranges(&entry.name) {
+										Some(marks) if !marks.is_empty() => marked(ui, &entry.name, &marks).into(),
+										_ => entry.name.as_str().into(),
+									}
+								};
+								ui.add(egui::Label::new(name).truncate().selectable(false));
 							}
 						}
 						(RowKind::Entry { .. }, None) => {}
@@ -776,8 +929,13 @@ impl Explorer {
 	}
 
 	fn toggle(&mut self, path: &str) {
-		if !self.expanded.remove(path) {
-			self.expanded.insert(path.to_owned());
+		let set = if self.query.is_active() && self.filter_ancestors.contains(path) {
+			&mut self.filter_collapsed
+		} else {
+			&mut self.expanded
+		};
+		if !set.remove(path) {
+			set.insert(path.to_owned());
 		}
 		self.expanded_version += 1;
 	}
@@ -1032,18 +1190,78 @@ mod tests {
 	}
 
 	#[test]
-	fn filter_lists_matches_from_every_loaded_folder() {
+	fn filter_keeps_the_folders_leading_to_matches_open() {
 		let cache = DirCache::from_entries([
 			entry("a", true),
-			entry("a/save.dat", false),
-			entry("save.bin", false),
+			entry("a/inner", true),
+			entry("a/inner/Default.xex", false),
+			entry("a/other.txt", false),
+			entry("b", true),
+			entry("b/notes.txt", false),
+			entry("default_save.bin", false),
 			entry("other", false),
 		]);
 		let mut explorer = Explorer::new("test");
-		explorer.filter = "SAVE".to_owned();
+		explorer.filter = "DEFAULT".to_owned();
 		explorer.rebuild_rows(&cache);
 
-		assert_eq!(visible_paths(&explorer, &cache), ["a/save.dat", "save.bin"]);
+		assert_eq!(visible_paths(&explorer, &cache), ["a", "a/inner", "a/inner/Default.xex", "default_save.bin"]);
+		let dimmed: Vec<bool> = explorer.rows.iter().map(|row| row.dim).collect();
+		assert_eq!(dimmed, [true, true, false, false]);
+
+		explorer.toggle("a/inner");
+		explorer.rebuild_rows(&cache);
+		assert_eq!(visible_paths(&explorer, &cache), ["a", "a/inner", "default_save.bin"]);
+
+		explorer.filter.clear();
+		explorer.rebuild_rows(&cache);
+		assert_eq!(visible_paths(&explorer, &cache), ["a", "b", "default_save.bin", "other"]);
+	}
+
+	#[test]
+	fn filter_matches_word_initials_and_a_matching_folder_opens_to_all_its_entries() {
+		let cache = DirCache::from_entries([
+			entry("Content", true),
+			entry("Content/0000000000000000", true),
+			entry("Content/0000000000000000/save.dat", false),
+			entry("Content/readme.txt", false),
+			entry("system_update.bin", false),
+		]);
+		let mut explorer = Explorer::new("test");
+		explorer.filter = "sys up".to_owned();
+		explorer.rebuild_rows(&cache);
+		assert_eq!(visible_paths(&explorer, &cache), ["system_update.bin"]);
+
+		explorer.filter = "content".to_owned();
+		explorer.rebuild_rows(&cache);
+		assert_eq!(visible_paths(&explorer, &cache), ["Content"]);
+
+		explorer.toggle("Content");
+		explorer.rebuild_rows(&cache);
+		assert_eq!(visible_paths(&explorer, &cache), ["Content", "Content/0000000000000000", "Content/readme.txt"]);
+	}
+
+	#[test]
+	fn loading_a_folder_while_filtering_folds_only_that_folder() {
+		let listing = || vec![entry("a", true), entry("save.bin", false)];
+		let mut cache = DirCache::new();
+		cache.set("", DirState::Ready(listing()));
+		let mut explorer = Explorer::new("test");
+		explorer.filter = "save".to_owned();
+		explorer.rebuild_rows(&cache);
+		assert_eq!(explorer.filter_keys.folded, [""]);
+
+		cache.set("a", DirState::Ready(vec![entry("a/save.dat", false)]));
+		explorer.rebuild_rows(&cache);
+		assert_eq!(explorer.filter_keys.folded, ["", "a"]);
+		assert_eq!(visible_paths(&explorer, &cache), ["a", "a/save.dat", "save.bin"]);
+
+		// A new cache with the same folders is folded afresh.
+		let mut reopened = DirCache::new();
+		reopened.set("", DirState::Ready(listing()));
+		explorer.rebuild_rows(&reopened);
+		assert_eq!(explorer.filter_keys.folded, ["", "a", ""]);
+		assert_eq!(visible_paths(&explorer, &reopened), ["save.bin"]);
 	}
 
 	#[test]
