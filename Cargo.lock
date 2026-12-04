@@ -40,6 +40,7 @@ version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
+ "gdf",
  "hex",
  "humansize",
  "jiff",
@@ -2171,6 +2172,18 @@ dependencies = [
  "memchr",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "gdf"
+version = "0.4.0"
+dependencies = [
+ "fskit",
+ "insta",
+ "serde",
+ "thiserror 2.0.21",
+ "vfs",
+ "xenon_io",
 ]
 
 [[package]]

@@ -15,6 +15,7 @@ anyhow = { workspace = true }
 serde = { workspace = true }
 rootcause = { version = "0.12", features = ["compat-anyhow1"] }
 stfs = { version = "0.4", path = "../stfs" }
+gdf = { version = "0.4", path = "../gdf", features = ["vfs"] }
 svod = { version = "0.4", path = "../svod", features = ["vfs"] }
 system_update = { version = "0.4", path = "../system_update" }
 xcontent = { version = "0.4", path = "../xcontent" }

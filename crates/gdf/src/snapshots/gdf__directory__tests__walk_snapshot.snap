@@ -1,0 +1,11 @@
+---
+source: crates/gdf/src/directory.rs
+expression: listing
+---
+GdfVolume { layout: GamePartition, sector_count: 45, root: Extent { sector: Sector(44), size: 2048 }, creation_time: FileTime(128352589380059136) }
+media attributes=0x10 sector=0x25 size=0x800
+empty attributes=0x10 sector=0x0 size=0x0
+default.xex attributes=0x00 sector=0x26 size=0x2345
+Readme.txt attributes=0x00 sector=0x2b size=0x3
+media/Music attributes=0x10 sector=0x21 size=0x800
+media/intro.bik attributes=0x00 sector=0x22 size=0x1800

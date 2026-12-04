@@ -27,6 +27,7 @@ rust_binary(
     env = ENV | {"CARGO_BIN_NAME": "acceleration"},
     features = [],
     deps = [
+        "//crates/gdf:gdf",
         "//crates/stfs:stfs",
         "//crates/svod:svod",
         "//crates/system_update:system_update",
@@ -64,6 +65,7 @@ rust_test(
         "CARGO_MANIFEST_DIR": "crates/cli",
     },
     deps = [
+        "//crates/gdf:gdf",
         "//crates/stfs:stfs",
         "//crates/svod:svod",
         "//crates/system_update:system_update",

@@ -1,0 +1,29 @@
+[package]
+name = "gdf"
+version.workspace = true
+edition = "2024"
+license = "MIT OR Apache-2.0"
+license-file = "../LICENSE"
+repository = "https://github.com/landaire/acceleration"
+authors = ["Lander Brandt <landerbrandt@gmail.com>"]
+description = "Reader for Xbox and Xbox 360 game disc (GDF, also called XDVDFS) images"
+keywords = ["xbox360", "xbox", "gdf", "xdvdfs", "iso"]
+categories = ["parser-implementations", "filesystem"]
+include = ["src/**"]
+
+[features]
+default = []
+vfs = ["fskit/vfs", "dep:vfs"]
+
+[dependencies]
+fskit = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+vfs = { workspace = true, optional = true }
+xenon_io = { version = "0.4", path = "../xenon_io" }
+
+[dev-dependencies]
+insta = { workspace = true }
+
+[package.metadata.docs.rs]
+all-features = true

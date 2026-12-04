@@ -8,6 +8,7 @@ Libraries and tools for Xbox 360 file formats.
 - Compress with LZX (`lzxc`)
 - Reimplement the kernel's AES, RSA and RotSumSha primitives (`xecrypt`).
 - Read, edit and create XContent packages (CON/LIVE/PIRS over STFS or SVOD): browse and change their files through one read/write filesystem, edit their metadata, and commit the changes in place, rehashed and signed (`xcontent`, `stfs`, `svod`).
+- List and extract the files of Xbox and Xbox 360 game disc images (`gdf`, `acceleration`).
 - Inspect devkit flash captures and their internal memory unit, and compile shadowboot images (`xflash`, `shadowboot`).
 - List, extract and recover files of FATX volumes, including deleted ones, and format and change volumes in image files (`fatx`, `fatxtool`).
 - Identify hard disk, memory unit and USB storage images, list their partitions, and write devkit partition tables (`xenon_disk`, `fatxtool`).
@@ -30,6 +31,7 @@ Libraries and tools for Xbox 360 file formats.
 | [`expansion`](crates/expansion/) | Builder, devkit signer and verifier for hypervisor expansion packages (HXPC) |
 | [`xcontent`](crates/xcontent/) | XContent package (CON/LIVE/PIRS) reader, editor, builder and signer |
 | [`stfs`](crates/stfs/) | STFS read/write filesystem and VFS |
+| [`gdf`](crates/gdf/) | Reader for Xbox and Xbox 360 game disc images (GDF, also called XDVDFS), with a VFS |
 | [`system_update`](crates/system_update/) | Installs a system update package over a set of system flash files |
 | [`xdk_recovery`](crates/xdk_recovery/) | Reads XDK remote recovery packages (`XDKRecoveryXenon*.exe`) and plans the files they install on a devkit |
 | [`xenon_types`](crates/xenon_types/) | Shared newtypes (`TitleId`, `Sha1Hash`, `AesKey`, etc.) |
@@ -115,6 +117,16 @@ xex2ool patch game.xex --devkit     --output game-devkit.xex
 ```
 
 Per-field edits are exposed as flags; see `xex2ool patch --help` for the full list (region, media, bounding-path removal, date range, etc.).
+
+## Game disc images
+
+The `acceleration` tool reads game disc images the same way it reads packages. It finds the game partition in a whole-disc dump on its own.
+
+```text
+acceleration game.iso info
+acceleration game.iso list --tree
+acceleration game.iso extract default.xex out/
+```
 
 ## System updates
 

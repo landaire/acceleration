@@ -1,3 +1,4 @@
+mod disc_image;
 mod package_edit;
 mod svod_data;
 
@@ -12,6 +13,8 @@ use std::time::SystemTime;
 
 use clap::Parser;
 use clap::Subcommand;
+use gdf::GdfError;
+use gdf::GdfVolume;
 use humansize::DECIMAL;
 use jiff::Timestamp;
 use memmap2::MmapOptions;
@@ -98,7 +101,7 @@ enum Commands {
 	},
 }
 
-/// Xbox 360 STFS package tool
+/// Xbox 360 STFS package and game disc image tool
 #[derive(Parser, Debug)]
 #[command(name = "acceleration", version, about, long_about = None)]
 struct Args {
@@ -183,7 +186,15 @@ fn main() -> anyhow::Result<()> {
 		return apply_update(&mmap, base, output);
 	}
 
-	let package = xcontent::XContentPackage::parse(&mmap[..])?;
+	let package = match xcontent::XContentPackage::parse(&mmap[..]) {
+		Ok(package) => package,
+		// Not a package; read the file as a game disc image.
+		Err(package_error) => match GdfVolume::open(&SliceSource(&mmap[..]), mmap.len() as u64) {
+			Ok(volume) => return disc_image::run(args.command, volume, mmap),
+			Err(GdfError::UnrecognizedVolume) => return Err(package_error.into()),
+			Err(error) => return Err(error.into()),
+		},
+	};
 
 	if let Commands::Info { long: _, json, json_pretty } =
 		args.command.as_ref().unwrap_or(&Commands::Info { long: false, json: false, json_pretty: false })
@@ -370,7 +381,7 @@ fn main() -> anyhow::Result<()> {
 		return Ok(());
 	}
 
-	let mut path: VfsPath = match package.inner_file_system {
+	let path: VfsPath = match package.inner_file_system {
 		XboxFilesystem::Svod(volume) => svod_data::open_vfs_path(&args.file_name, volume)?,
 		XboxFilesystem::Stfs(_) => {
 			let source = Arc::new(SliceSource(mmap));
@@ -378,7 +389,12 @@ fn main() -> anyhow::Result<()> {
 		}
 	};
 
-	match args.command.expect("default command should have been handled") {
+	browse(args.command.expect("default command should have been handled"), path)
+}
+
+/// Runs a command that reads the files of a package or disc image.
+fn browse(command: Commands, mut path: VfsPath) -> anyhow::Result<()> {
+	match command {
 		Commands::Info { long: _, json: _, json_pretty: _ }
 		| Commands::ApplyUpdate { .. }
 		| Commands::Edit { .. }
