@@ -36,7 +36,7 @@ TARGET = "root//crates/ui:acceleration_ui-bin"
 PACKAGING = ROOT / "crates" / "ui" / "packaging"
 
 APP_NAME = "Acceleration"
-APP_ID = "io.github.landaire.Acceleration"
+APP_ID = "net.landaire.Acceleration"
 # The command the Flatpak and its desktop entry run.
 LINUX_COMMAND = "acceleration-ui"
 # The executable links against the toolchain's glibc (2.44 from nixpkgs), so the runtime must

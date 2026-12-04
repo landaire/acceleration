@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.landaire.Acceleration</id>
+  <id>net.landaire.Acceleration</id>
   <name>Acceleration</name>
   <summary>Xbox 360 packages, executables, disks, flash images and devkits</summary>
   <metadata_license>MIT</metadata_license>
@@ -11,7 +11,7 @@
       images, flash images, keyvaults and shadowboot images, and manages development consoles.
     </p>
   </description>
-  <launchable type="desktop-id">io.github.landaire.Acceleration.desktop</launchable>
+  <launchable type="desktop-id">net.landaire.Acceleration.desktop</launchable>
   <categories>
     <category>Development</category>
     <category>Utility</category>

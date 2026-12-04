@@ -24,7 +24,7 @@ pub const APP_NAME: &str = "Acceleration";
 
 /// The identifier the desktop packages register: the Flatpak app ID, the Wayland app ID and the
 /// macOS bundle identifier.
-pub const APP_ID: &str = "io.github.landaire.Acceleration";
+pub const APP_ID: &str = "net.landaire.Acceleration";
 
 /// The window title: the app name, then the build date and revision when the release build
 /// recorded them (Buck2 config `acceleration.build_date` and `acceleration.revision`, or the

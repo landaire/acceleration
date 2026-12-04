@@ -2,8 +2,8 @@
 Name=Acceleration
 Comment=Xbox 360 packages, executables, disks, flash images and devkits
 Exec=acceleration-ui %F
-Icon=io.github.landaire.Acceleration
-StartupWMClass=io.github.landaire.Acceleration
+Icon=net.landaire.Acceleration
+StartupWMClass=net.landaire.Acceleration
 Terminal=false
 Type=Application
 Categories=Development;Utility;
