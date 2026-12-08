@@ -666,22 +666,22 @@ enum ImageData {
 
 /// One Basic-format run: `data_size` image bytes stored in the file, then
 /// `zero_size` bytes of zero fill.
-struct BasicRun {
+pub(crate) struct BasicRun {
 	data_size: u32,
 	zero_size: u32,
 }
 
-struct BasicLayout {
-	runs: Vec<BasicRun>,
+pub(crate) struct BasicLayout {
+	pub(crate) runs: Vec<BasicRun>,
 	/// Concatenated stored bytes of every run.
-	data: Vec<u8>,
+	pub(crate) data: Vec<u8>,
 }
 
 /// Split the image into Basic runs on 4 KB page boundaries. All-zero pages
 /// become zero fill. The console reads each run straight from the file into
 /// the image, so run sizes stay page-sized to keep file offsets, lengths, and
 /// destinations sector-aligned.
-fn basic_layout(pe: &[u8]) -> Result<BasicLayout> {
+pub(crate) fn basic_layout(pe: &[u8]) -> Result<BasicLayout> {
 	const BLOCK: usize = 0x1000;
 	if !pe.len().is_multiple_of(BLOCK) {
 		return Err(Xex2Error::InvalidBasefileSize { expected: align_up(pe.len(), BLOCK), got: pe.len() }.into_report());
@@ -713,7 +713,7 @@ fn basic_layout(pe: &[u8]) -> Result<BasicLayout> {
 	Ok(BasicLayout { runs, data })
 }
 
-fn file_format_info_basic(encryption: EncryptionType, runs: &[BasicRun]) -> Vec<u8> {
+pub(crate) fn file_format_info_basic(encryption: EncryptionType, runs: &[BasicRun]) -> Vec<u8> {
 	// u32 info_size, u16 encryption_type, u16 compression_type=Basic, then
 	// (u32 data_size, u32 zero_size) per run.
 	let mut out = Vec::with_capacity(8 + runs.len() * 8);

@@ -176,6 +176,7 @@ impl PatchedModule {
 			Some(self.image),
 			&[],
 			load_address,
+			&[],
 		)?;
 		if !module_flags.intersects(PATCH_FLAGS) {
 			return Ok(assembled);

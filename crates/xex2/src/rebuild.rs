@@ -11,8 +11,7 @@
 //!   that stay the same size, encryption, and target machine): fast path,
 //!   expressed as a [`Patch`] that streams through source bytes.
 //! - **Transformative edits** (compression changes or PE replacement): require
-//!   a full rebuild via `assemble`. Basic compression targets or sources and
-//!   Delta sources return
+//!   a full rebuild via `assemble`. Delta sources return
 //!   [`Xex2Error::RebuildTransformNotImplemented`][crate::error::Xex2Error::RebuildTransformNotImplemented].
 
 use std::io::Write;
@@ -22,6 +21,7 @@ use crate::builder::BoundingPath;
 use crate::error::Result;
 use crate::error::Xex2Error;
 use crate::header::OptionalHeaderKey;
+use crate::imports::ImportOrdinal;
 use crate::opt::AllowedMediaTypes;
 use crate::opt::ImageFlags;
 use crate::opt::ModuleFlags;
@@ -40,11 +40,12 @@ pub struct Rebuilder<'a> {
 	source: &'a [u8],
 	compression: Option<TargetCompression>,
 	plan: EditPlan,
+	dropped_imports: Vec<ImportOrdinal>,
 }
 
 impl<'a> Rebuilder<'a> {
 	pub fn new(xex: Xex2, source: &'a [u8]) -> Self {
-		Self { xex, source, compression: None, plan: EditPlan::default() }
+		Self { xex, source, compression: None, plan: EditPlan::default(), dropped_imports: Vec::new() }
 	}
 
 	// Transform setters. Each sets the target state; if it already matches the
@@ -150,27 +151,23 @@ impl<'a> Rebuilder<'a> {
 		self
 	}
 
-	/// True iff this rebuild is supported by the current implementation.
-	///
-	/// `Basic` compression transforms aren't implemented; everything else is.
+	/// Remove every import record of `import` from the ImportLibraries header.
+	/// The loader then leaves the import's address words and thunks as stored
+	/// in the image, so a call through them faults.
+	pub fn drop_import(mut self, import: ImportOrdinal) -> Self {
+		self.dropped_imports.push(import);
+		self
+	}
+
+	/// True iff this rebuild is supported: a Delta source takes only
+	/// length-preserving edits.
 	pub fn is_supported(&self) -> bool {
-		// Only Basic is currently unsupported -- either as a target or if the
-		// source is Basic-compressed and the target differs.
-		if matches!(self.compression, Some(TargetCompression::Basic)) {
-			return false;
-		}
-		if let Ok(ff) = self.xex.header.file_format_info() {
-			if ff.compression_type == crate::header::CompressionType::Basic
-				&& self.compression.is_some_and(|c| c != TargetCompression::Basic)
-			{
-				return false;
-			}
-			// PE replacement on Basic-compressed sources also isn't handled.
-			if ff.compression_type == crate::header::CompressionType::Basic && self.plan.replace_pe.is_some() {
-				return false;
-			}
-		}
-		true
+		!(self.needs_full_rebuild()
+			&& self
+				.xex
+				.header
+				.file_format_info()
+				.is_ok_and(|ff| ff.compression_type == crate::header::CompressionType::Delta))
 	}
 
 	/// Produce the [`Patch`] representing this rebuild, if supported and
@@ -188,8 +185,8 @@ impl<'a> Rebuilder<'a> {
 	}
 
 	/// Stream the rebuilt XEX to `sink`. For length-preserving edits this
-	/// streams the source through a [`Patch`]. Compression changes and PE
-	/// replacement trigger a full assemble-from-parts path in
+	/// streams the source through a [`Patch`]. Compression changes, PE
+	/// replacement and dropped imports trigger a full assemble-from-parts path in
 	/// [`crate::assemble::rebuild_with_compression`], after which any remaining
 	/// per-field edits run through the normal patch path.
 	pub fn write_to<W: Write>(self, sink: &mut W) -> Result<()> {
@@ -226,9 +223,10 @@ impl<'a> Rebuilder<'a> {
 		});
 		// PE replacement always goes through the assembler. Even an
 		// uncompressed image may change length, and an encrypted source does
-		// not expose plaintext bytes at the source data offset.
+		// not expose plaintext bytes at the source data offset. Dropped imports
+		// shorten the import table, which the assembler places.
 		let replaces_pe = self.plan.replace_pe.is_some();
-		target_changes_compression || replaces_pe
+		target_changes_compression || replaces_pe || !self.dropped_imports.is_empty()
 	}
 
 	fn full_rebuild(mut self) -> Result<Vec<u8>> {
@@ -261,6 +259,7 @@ impl<'a> Rebuilder<'a> {
 			pe_replacement,
 			&page_types,
 			load_address,
+			&self.dropped_imports,
 		)?;
 
 		// Apply remaining per-field edits (limits, flags, encryption, etc.)

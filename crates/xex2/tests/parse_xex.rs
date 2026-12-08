@@ -1298,3 +1298,78 @@ fn page_types_match_replacement_load_address() {
 	.unwrap();
 	assert_eq!(&slots[slots.len() - 2..][..1], [DescriptorSlot { page_count: 1, section_type: SectionType::Code }]);
 }
+
+/// A Basic XEX whose `xam.xex` imports ordinals 5 (address word and thunk) and 6.
+fn basic_xex_with_imports() -> (Vec<u8>, Vec<u8>) {
+	use xex2::builder::Xex2Builder;
+	use xex2::imports::ImportLibrary;
+
+	let base = 0x8200_0000u32;
+	let mut pe = vec![0u8; 64 * 1024];
+	pe[0..2].copy_from_slice(b"MZ");
+	pe[0x100..0x104].copy_from_slice(&0x0000_0005u32.to_be_bytes());
+	pe[0x104..0x108].copy_from_slice(&0x0000_0006u32.to_be_bytes());
+	pe[0x110..0x114].copy_from_slice(&0x0100_0005u32.to_be_bytes());
+	let library = ImportLibrary {
+		name: "xam.xex".into(),
+		digest: xenon_types::Sha1Hash([0; 20]),
+		import_id: 0xFCA1_5C76,
+		version: xenon_types::Version::from(0x2044_9700),
+		version_min: xenon_types::Version::from(0x2044_9700),
+		records: vec![base + 0x100, base + 0x104, base + 0x110],
+	};
+	let data = Xex2Builder::new(pe.clone())
+		.load_address(xenon_types::VirtualAddress(base))
+		.imports(vec![library])
+		.build()
+		.unwrap();
+	(data, pe)
+}
+
+#[test]
+fn basic_source_takes_a_replacement_image() {
+	let (data, mut pe) = basic_xex_with_imports();
+	let xex = Xex2::parse(&data).unwrap();
+	assert_eq!(xex.header.file_format_info().unwrap().compression_type, xex2::header::CompressionType::Basic);
+	pe[0x2000..0x2004].copy_from_slice(b"\x60\0\0\0");
+
+	let mut out = Vec::new();
+	xex.rebuild(&data).replace_pe(pe.clone()).write_to(&mut out).unwrap();
+
+	let rebuilt = Xex2::parse(&out).unwrap();
+	assert_eq!(rebuilt.header.file_format_info().unwrap().compression_type, xex2::header::CompressionType::Basic);
+	assert_eq!(rebuilt.extract_basefile(&out).unwrap(), pe);
+}
+
+#[test]
+fn dropped_import_leaves_the_table_and_its_hash() {
+	let (data, pe) = basic_xex_with_imports();
+	let xex = Xex2::parse(&data).unwrap();
+
+	let mut out = Vec::new();
+	xex.rebuild(&data)
+		.drop_import(xex2::imports::ImportOrdinal { library: "xam.xex".into(), ordinal: 5 })
+		.write_to(&mut out)
+		.unwrap();
+
+	let rebuilt = Xex2::parse(&out).unwrap();
+	let table = rebuilt.header.import_table().unwrap();
+	assert_eq!(table.libraries[0].records, vec![0x8200_0104]);
+	assert_eq!(
+		xex2::hashes::compute_import_table_hash(&rebuilt.header),
+		Some(rebuilt.security_info.image_info.import_table_hash)
+	);
+	// extract_basefile verifies the signature and the header hash.
+	assert_eq!(rebuilt.extract_basefile(&out).unwrap(), pe);
+}
+
+#[test]
+fn dropping_an_absent_import_fails() {
+	let (data, _) = basic_xex_with_imports();
+	let result = Xex2::parse(&data)
+		.unwrap()
+		.rebuild(&data)
+		.drop_import(xex2::imports::ImportOrdinal { library: "xam.xex".into(), ordinal: 7 })
+		.write_to(&mut Vec::new());
+	assert!(result.is_err());
+}

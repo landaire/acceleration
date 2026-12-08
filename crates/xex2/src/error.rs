@@ -99,8 +99,18 @@ pub enum Xex2Error {
 	PatchOutOfBounds { offset: u64, len: usize, buf_len: usize },
 	#[error("patch has overlapping writes")]
 	PatchOverlap,
-	#[error("requested rebuild transform is not implemented (Basic or Delta compression)")]
+	#[error("requested rebuild transform is not implemented")]
 	RebuildTransformNotImplemented,
+	#[error("no import library {library:?} has a record of ordinal {ordinal}")]
+	ImportOrdinalNotFound { library: String, ordinal: u16 },
+	#[error("import record {address:#010x} lies outside the {image_size:#x}-byte image")]
+	ImportRecordOutOfRange { address: u32, image_size: usize },
+	#[error("import record {address:#010x} holds {word:#010x}, which is not an import address or thunk word")]
+	InvalidImportRecord { address: u32, word: u32 },
+	#[error("the ImportLibraries header is malformed")]
+	MalformedImportLibraries,
+	#[error("an import library record does not fit in one header page")]
+	ImportRecordTooLarge,
 	#[error("malformed basefile PE: {0}")]
 	MalformedBasefilePe(BasefileDefect),
 	#[error("FileFormatInfo does not describe its data format")]

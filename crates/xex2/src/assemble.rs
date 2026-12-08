@@ -1,7 +1,7 @@
 //! Full-rebuild assembler for length-changing transforms.
 //!
 //! [`crate::patch::Patch`] and [`crate::writer::plan_edits`] handle
-//! length-preserving edits. Compression transforms (None <-> Normal) change the
+//! length-preserving edits. Compression transforms (None, Basic, Normal) change the
 //! size of both the FileFormatInfo blob and the data region, so they require
 //! laying the file out from scratch. A replacement PE can change the data
 //! region length, so it also uses this path before assembly.
@@ -24,8 +24,11 @@ use crate::hashes;
 use crate::header::OptionalHeaderKey;
 use crate::header::OptionalHeaderValue;
 use crate::header::SecurityInfo;
+use crate::header::Sha1Hash;
 use crate::header::XEX2_MAGIC;
 use crate::header::Xex2Header;
+use crate::imports;
+use crate::imports::ImportOrdinal;
 use crate::opt::ImageFlags;
 use crate::page_descriptors;
 use crate::writer::TargetCompression;
@@ -49,7 +52,8 @@ const DEFAULT_LZX_WINDOW: u32 = 0x10000;
 /// provided, swaps the inner PE for these bytes (decompressed+decrypted
 /// reference) before (re)compression. `page_types` assigns section types to
 /// pages appended past the source image; see
-/// [`page_descriptors::PageTypeRange`].
+/// [`page_descriptors::PageTypeRange`]. `dropped_imports` are removed from the
+/// import table.
 pub fn rebuild_with_compression(
 	xex: &Xex2,
 	source: &[u8],
@@ -57,6 +61,7 @@ pub fn rebuild_with_compression(
 	replace_pe: Option<Vec<u8>>,
 	page_types: &[page_descriptors::PageTypeRange],
 	load_address: xenon_types::VirtualAddress,
+	dropped_imports: &[ImportOrdinal],
 ) -> Result<Vec<u8>> {
 	let original_ff = xex.header.file_format_info()?;
 	let machine = crate::hashes::verify_headers(source, xex)?;
@@ -68,6 +73,10 @@ pub fn rebuild_with_compression(
 			page_descriptors::verify_chain(&image, &xex.header, &xex.security_info, source)?;
 			image
 		}
+	};
+	let shortened_imports = match dropped_imports {
+		[] => None,
+		dropped => Some(shortened_import_table(xex, source, &pe, dropped)?),
 	};
 
 	// Generate descriptors up front so the match arms below can *move* `pe`
@@ -131,17 +140,27 @@ pub fn rebuild_with_compression(
 			(data, blob)
 		}
 		TargetCompression::Basic => {
-			return Err(Xex2Error::RebuildTransformNotImplemented.into_report());
+			let layout = crate::builder::basic_layout(&pe)?;
+			let blob = crate::builder::file_format_info_basic(encryption, &layout.runs);
+			let data = match session_key {
+				Some(key) => crate::crypto::encrypt_data(&layout.data, &key),
+				None => layout.data,
+			};
+			(data, blob)
 		}
 	};
 
 	let existing_ff_range =
 		xex.header.optional_header_source_range(source, OptionalHeaderKey::FileFormatInfo).map(|span| span.as_range());
-	let preserved_header = if existing_ff_range.as_ref().is_some_and(|range| range.len() == ff_blob.len()) {
-		header_with_descriptor_capacity(source, xex, descriptors.len())?
-	} else {
-		None
-	};
+	let import_blob = shortened_imports.as_ref().map(|(blob, _)| blob.as_slice());
+	let import_table_hash =
+		shortened_imports.as_ref().map_or(xex.security_info.image_info.import_table_hash, |(_, hash)| *hash);
+	let preserved_header =
+		if import_blob.is_none() && existing_ff_range.as_ref().is_some_and(|range| range.len() == ff_blob.len()) {
+			header_with_descriptor_capacity(source, xex, descriptors.len())?
+		} else {
+			None
+		};
 	let (layout, mut out) = if let Some(mut out) = preserved_header {
 		let preserved = Xex2Header::parse(&out)?;
 		let ff_range = preserved
@@ -157,16 +176,25 @@ pub fn rebuild_with_compression(
 		out[ff_range].copy_from_slice(&ff_blob);
 		(layout, out)
 	} else {
-		let layout = Layout::compute(&xex.header, &ff_blob, descriptors.len());
+		let layout = Layout::compute(&xex.header, &ff_blob, import_blob, descriptors.len())?;
 		let out_size = layout.data_offset + data_region.len();
 		let mut out = vec![0u8; out_size];
 		write_main_header(&mut out, &xex.header, &layout);
 		write_opt_index(&mut out, &xex.header, &layout);
-		write_blobs(&mut out, &xex.header, &layout, &ff_blob);
+		write_blobs(&mut out, &xex.header, &layout, &ff_blob, import_blob);
 		(layout, out)
 	};
 
-	write_security_info(&mut out, &xex.security_info, &layout, image_size, image_hash, file_key, &descriptors);
+	write_security_info(
+		&mut out,
+		&xex.security_info,
+		&layout,
+		image_size,
+		image_hash,
+		import_table_hash,
+		file_key,
+		&descriptors,
+	);
 	out[layout.data_offset..layout.data_offset + data_region.len()].copy_from_slice(&data_region);
 
 	// header_hash covers bytes we just wrote, so compute it after layout.
@@ -183,8 +211,40 @@ pub fn rebuild_with_compression(
 	Ok(out)
 }
 
+/// The ImportLibraries blob of `xex` without the records of `dropped`, with its digest chain
+/// rewritten, and the resulting import table hash. `pe` holds the record words.
+fn shortened_import_table(
+	xex: &Xex2,
+	source: &[u8],
+	pe: &[u8],
+	dropped: &[ImportOrdinal],
+) -> Result<(Vec<u8>, Sha1Hash)> {
+	let malformed = || Xex2Error::MalformedImportLibraries.into_report();
+	let table = xex.header.import_table().ok_or_else(malformed)?;
+	let records = imports::find_import_records(&table, pe, xex.security_info.image_info.load_address.0, dropped)?;
+	let span =
+		xex.header.optional_header_source_range(source, OptionalHeaderKey::ImportLibraries).ok_or_else(malformed)?;
+	let mut blob = source[span.as_range()].to_vec();
+	imports::remove_import_records(&mut blob, &records)?;
+	let hash = hashes::rewrite_import_table_hashes(&mut blob).ok_or_else(malformed)?;
+	blob.truncate(BigEndian::read_u32(&blob[0..4]) as usize);
+	Ok((blob, hash))
+}
+
+/// The bytes written for optional header `key`, whose source data is `bytes`.
+fn blob_bytes<'a>(key: u32, bytes: &'a [u8], ff_blob: &'a [u8], import_blob: Option<&'a [u8]>) -> &'a [u8] {
+	if key == OptionalHeaderKey::FileFormatInfo as u32 {
+		ff_blob
+	} else if key == OptionalHeaderKey::ImportLibraries as u32 {
+		import_blob.unwrap_or(bytes)
+	} else {
+		bytes
+	}
+}
+
 #[derive(Debug)]
 struct HeaderBlob {
+	key: u32,
 	value_offset: usize,
 	range: std::ops::Range<usize>,
 }
@@ -219,7 +279,7 @@ fn header_with_descriptor_capacity(source: &[u8], xex: &Xex2, descriptor_count: 
 		if end > header_end {
 			return Ok(None);
 		}
-		blobs.push(HeaderBlob { value_offset: offset + 4, range: pointer..end });
+		blobs.push(HeaderBlob { key, value_offset: offset + 4, range: pointer..end });
 	}
 
 	let mut occupied = vec![0..index_end, security_start..security_end];
@@ -233,6 +293,8 @@ fn header_with_descriptor_capacity(source: &[u8], xex: &Xex2, descriptor_count: 
 			let range = candidate..candidate + len;
 			!occupied.iter().any(|item| range.start < item.end && item.start < range.end)
 				&& source[range].iter().all(|byte| *byte == 0)
+				&& (blob.key != OptionalHeaderKey::ImportLibraries as u32
+					|| imports::import_records_fit(&source[blob.range.clone()], candidate))
 		});
 		let Some(target) = target else {
 			return Ok(None);
@@ -257,24 +319,34 @@ struct Layout {
 
 impl Layout {
 	/// Compute placements for every blob in `header.optional_headers`, using
-	/// `ff_blob.len()` for the FileFormatInfo entry. Subsequent offsets (and
-	/// eventually `security_offset` / page-aligned `data_offset`) fall out.
-	fn compute(header: &Xex2Header, ff_blob: &[u8], descriptor_count: usize) -> Self {
+	/// `ff_blob` for the FileFormatInfo entry and `import_blob`, when given, for
+	/// the ImportLibraries entry, which is placed so that each import record
+	/// lies within one header page. Subsequent offsets (and eventually
+	/// `security_offset` / page-aligned `data_offset`) fall out.
+	fn compute(
+		header: &Xex2Header,
+		ff_blob: &[u8],
+		import_blob: Option<&[u8]>,
+		descriptor_count: usize,
+	) -> Result<Self> {
 		let mut blob_offset_by_key = std::collections::BTreeMap::new();
 		let mut cursor = OPT_INDEX_START + header.optional_header_count as usize * 8;
 		for (&key, value) in &header.optional_headers {
 			let OptionalHeaderValue::Data(bytes) = value else {
 				continue;
 			};
-			let blob_len = if key == OptionalHeaderKey::FileFormatInfo as u32 { ff_blob.len() } else { bytes.len() };
+			let blob = blob_bytes(key, bytes, ff_blob, import_blob);
+			if key == OptionalHeaderKey::ImportLibraries as u32 {
+				cursor = imports::place_import_table(blob, cursor)?;
+			}
 			blob_offset_by_key.insert(key, cursor);
-			cursor += blob_len;
+			cursor += blob.len();
 			cursor = align_up(cursor, 4);
 		}
 		let security_offset = cursor;
 		cursor += 0x184 + descriptor_count * 24;
 		let data_offset = align_up(cursor, PAGE_ALIGN);
-		Self { blob_offset_by_key, security_offset, data_offset }
+		Ok(Self { blob_offset_by_key, security_offset, data_offset })
 	}
 }
 
@@ -313,23 +385,25 @@ fn write_opt_index(out: &mut [u8], header: &Xex2Header, layout: &Layout) {
 	}
 }
 
-fn write_blobs(out: &mut [u8], header: &Xex2Header, layout: &Layout, ff_blob: &[u8]) {
+fn write_blobs(out: &mut [u8], header: &Xex2Header, layout: &Layout, ff_blob: &[u8], import_blob: Option<&[u8]>) {
 	for (&key, value) in &header.optional_headers {
 		let OptionalHeaderValue::Data(bytes) = value else {
 			continue;
 		};
 		let off = layout.blob_offset_by_key.get(&key).copied().expect("blob placement missing");
-		let src = if key == OptionalHeaderKey::FileFormatInfo as u32 { ff_blob } else { bytes.as_slice() };
+		let src = blob_bytes(key, bytes, ff_blob, import_blob);
 		out[off..off + src.len()].copy_from_slice(src);
 	}
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_security_info(
 	out: &mut [u8],
 	sec: &SecurityInfo,
 	layout: &Layout,
 	image_size: u32,
 	image_hash: crate::header::Sha1Hash,
+	import_table_hash: Sha1Hash,
 	file_key: crate::header::AesKey,
 	descriptors: &[page_descriptors::PageDescriptor],
 ) {
@@ -346,7 +420,7 @@ fn write_security_info(
 	BigEndian::write_u32(&mut out[ii + 0x08..ii + 0x0C], sec.image_info.load_address.0);
 	out[ii + 0x0C..ii + 0x20].copy_from_slice(&*image_hash);
 	BigEndian::write_u32(&mut out[ii + 0x20..ii + 0x24], sec.image_info.import_table_count);
-	out[ii + 0x24..ii + 0x38].copy_from_slice(&*sec.image_info.import_table_hash);
+	out[ii + 0x24..ii + 0x38].copy_from_slice(&*import_table_hash);
 	out[ii + 0x38..ii + 0x48].copy_from_slice(&sec.image_info.media_id);
 	out[ii + 0x48..ii + 0x58].copy_from_slice(&*file_key);
 	BigEndian::write_u32(&mut out[ii + 0x58..ii + 0x5C], sec.image_info.export_table_address);
@@ -391,8 +465,7 @@ mod tests {
 			.find(|offset| {
 				BigEndian::read_u32(&source[*offset..*offset + 4]) == OptionalHeaderKey::FileFormatInfo as u32
 			})
-			.unwrap()
-			+ 4;
+			.unwrap() + 4;
 		BigEndian::write_u32(&mut source[value_offset..value_offset + 4], target as u32);
 
 		let relocated_source = Xex2::parse(&source).unwrap();

@@ -17,10 +17,14 @@ use serde::Serialize;
 use std::io::Cursor;
 use std::io::Read;
 
+use crate::error::Result;
+use crate::error::Xex2Error;
 use crate::hashes::LIBRARY_ENTRY_HEADER_SIZE;
 use crate::hashes::library_entry_offsets;
 use crate::header::OptionalHeaderKey;
 use crate::header::Xex2Header;
+use byteorder::ByteOrder;
+use rootcause::IntoReport;
 use xenon_types::Sha1Hash;
 use xenon_types::Version;
 
@@ -131,6 +135,130 @@ pub fn serialize_import_libraries(libraries: &[ImportLibrary]) -> Vec<u8> {
 	out.extend_from_slice(&strings);
 	out.extend_from_slice(&lib_blobs);
 	out
+}
+
+/// One import of a library: its name in the import table and the ordinal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportOrdinal {
+	pub library: String,
+	pub ordinal: u16,
+}
+
+/// An import record: the index of its library entry and the record's address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ImportRecordRef {
+	pub library_index: usize,
+	pub address: u32,
+}
+
+/// Library entry header: size, digest, id, version, minimum version, name index, record count.
+const LIBRARY_HEADER_SIZE: usize = 0x28;
+const LIBRARY_RECORD_COUNT: usize = 0x26;
+
+/// The records of `table` that name one of `imports`. The image word at a record address holds
+/// the record type in its top byte (0 import address, 1 thunk) and the ordinal in its low 16 bits.
+/// Fails for an import that no record names.
+pub(crate) fn find_import_records(
+	table: &ImportTable,
+	image: &[u8],
+	load_address: u32,
+	imports: &[ImportOrdinal],
+) -> Result<Vec<ImportRecordRef>> {
+	let mut found = Vec::new();
+	for import in imports {
+		let start = found.len();
+		for (library_index, library) in table.libraries.iter().enumerate() {
+			if library.name != import.library {
+				continue;
+			}
+			for &address in &library.records {
+				if record_word(image, load_address, address)? & 0xFFFF == u32::from(import.ordinal) {
+					found.push(ImportRecordRef { library_index, address });
+				}
+			}
+		}
+		if found.len() == start {
+			return Err(Xex2Error::ImportOrdinalNotFound { library: import.library.clone(), ordinal: import.ordinal }
+				.into_report());
+		}
+	}
+	Ok(found)
+}
+
+fn record_word(image: &[u8], load_address: u32, address: u32) -> Result<u32> {
+	let word = address
+		.checked_sub(load_address)
+		.and_then(|offset| image.get(offset as usize..offset as usize + 4))
+		.ok_or_else(|| Xex2Error::ImportRecordOutOfRange { address, image_size: image.len() }.into_report())?;
+	let word = BigEndian::read_u32(word);
+	if word >> 24 > 1 {
+		return Err(Xex2Error::InvalidImportRecord { address, word }.into_report());
+	}
+	Ok(word)
+}
+
+/// Remove `removed` from the library entries of an ImportLibraries blob in place. The entries
+/// move down over the removed records, the entry sizes, record counts and total size shrink, and
+/// the vacated tail is zeroed. The digest chain is left to the caller.
+pub(crate) fn remove_import_records(blob: &mut [u8], removed: &[ImportRecordRef]) -> Result<()> {
+	let malformed = || Xex2Error::MalformedImportLibraries.into_report();
+	let spans = library_entry_offsets(blob).ok_or_else(malformed)?;
+	let Some(first) = spans.first() else {
+		return Ok(());
+	};
+	let end = BigEndian::read_u32(&blob[0..4]) as usize;
+	let mut write = first.offset;
+	for (library_index, span) in spans.iter().enumerate() {
+		if span.size < LIBRARY_HEADER_SIZE {
+			return Err(malformed());
+		}
+		let count = BigEndian::read_u16(&blob[span.offset + LIBRARY_RECORD_COUNT..]) as usize;
+		if span.size != LIBRARY_HEADER_SIZE + count * 4 {
+			return Err(malformed());
+		}
+		blob.copy_within(span.offset..span.offset + LIBRARY_HEADER_SIZE, write);
+		let mut kept = 0;
+		for index in 0..count {
+			let at = span.offset + LIBRARY_HEADER_SIZE + index * 4;
+			let address = BigEndian::read_u32(&blob[at..]);
+			if removed.contains(&ImportRecordRef { library_index, address }) {
+				continue;
+			}
+			blob.copy_within(at..at + 4, write + LIBRARY_HEADER_SIZE + kept * 4);
+			kept += 1;
+		}
+		let size = LIBRARY_HEADER_SIZE + kept * 4;
+		BigEndian::write_u32(&mut blob[write..], size as u32);
+		BigEndian::write_u16(&mut blob[write + LIBRARY_RECORD_COUNT..], kept as u16);
+		write += size;
+	}
+	blob[write..end].fill(0);
+	BigEndian::write_u32(&mut blob[0..4], write as u32);
+	Ok(())
+}
+
+/// Header page size; the hypervisor reads each import record from one page of the header.
+const HEADER_PAGE: usize = 0x1000;
+
+/// True when every library record of the ImportLibraries `blob`, placed at header offset `offset`,
+/// lies within one header page. The hypervisor reads a record from its digest field to its last
+/// address and fails the load with 0xC0000141 when it crosses a page.
+pub(crate) fn import_records_fit(blob: &[u8], offset: usize) -> bool {
+	library_entry_offsets(blob).is_some_and(|spans| {
+		spans.iter().all(|span| {
+			let start = offset + span.offset + 4;
+			let end = offset + span.offset + span.size;
+			start / HEADER_PAGE == (end - 1) / HEADER_PAGE
+		})
+	})
+}
+
+/// The first 4-byte aligned header offset from `from` at which every record of `blob` fits a page.
+pub(crate) fn place_import_table(blob: &[u8], from: usize) -> Result<usize> {
+	(from..from + HEADER_PAGE)
+		.step_by(4)
+		.find(|&offset| import_records_fit(blob, offset))
+		.ok_or_else(|| Xex2Error::ImportRecordTooLarge.into_report())
 }
 
 #[cfg(test)]

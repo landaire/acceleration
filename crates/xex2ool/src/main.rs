@@ -290,6 +290,12 @@ enum Commands {
 		#[arg(long)]
 		page_type: Vec<String>,
 
+		/// Remove the import records of an ordinal as LIBRARY:ORDINAL; the
+		/// loader leaves its address words and thunks unresolved, and a call
+		/// through them faults
+		#[arg(long)]
+		drop_import: Vec<String>,
+
 		/// Convert to devkit format
 		#[arg(long, conflicts_with = "retail")]
 		devkit: bool,
@@ -314,7 +320,7 @@ enum Commands {
 		#[arg(long, conflicts_with_all = ["compress", "basic_compress"])]
 		decompress: bool,
 
-		/// Use basic compression (zero-padded blocks; not implemented, fails)
+		/// Use basic compression (uncompressed runs with zero fill)
 		#[arg(long, conflicts_with_all = ["compress", "decompress"])]
 		basic_compress: bool,
 
@@ -417,6 +423,7 @@ fn main() -> anyhow::Result<()> {
 			add_resource,
 			replace_resource,
 			page_type,
+			drop_import,
 			devkit,
 			retail,
 			encrypt,
@@ -452,6 +459,7 @@ fn main() -> anyhow::Result<()> {
 				add_resource,
 				replace_resource,
 				page_type,
+				drop_import,
 				machine,
 				compression,
 				encryption,
@@ -1141,6 +1149,7 @@ fn cmd_patch(
 	add_resources: Vec<String>,
 	replace_resources: Vec<String>,
 	page_types: Vec<String>,
+	drop_imports: Vec<String>,
 	machine: Option<xex2::writer::TargetMachine>,
 	compression: Option<xex2::writer::TargetCompression>,
 	encryption: Option<xex2::writer::TargetEncryption>,
@@ -1171,6 +1180,7 @@ fn cmd_patch(
 	let replaced =
 		replace_resources.into_iter().map(|spec| parse_resource(&spec)).collect::<anyhow::Result<Vec<_>>>()?;
 	let page_types = page_types.into_iter().map(|spec| parse_page_type(&spec)).collect::<anyhow::Result<Vec<_>>>()?;
+	let drop_imports = drop_imports.into_iter().map(|spec| parse_import(&spec)).collect::<anyhow::Result<Vec<_>>>()?;
 	let mut rb = xex.rebuild(&data).remove_limits(limits);
 	if let Some(e) = encryption {
 		rb = rb.target_encryption(e);
@@ -1195,6 +1205,9 @@ fn cmd_patch(
 	}
 	for range in page_types {
 		rb = rb.page_type(range);
+	}
+	for import in drop_imports {
+		rb = rb.drop_import(import);
 	}
 	let parent = out_path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
 	let output_permissions = match fs::metadata(&out_path) {
@@ -1236,6 +1249,11 @@ fn parse_resource(spec: &str) -> anyhow::Result<xex2::opt::ResourceEntry> {
 		address: xenon_types::VirtualAddress(parse_u32(address)?),
 		size: parse_u32(size)?,
 	})
+}
+
+fn parse_import(spec: &str) -> anyhow::Result<xex2::imports::ImportOrdinal> {
+	let (library, ordinal) = spec.rsplit_once(':').ok_or_else(|| anyhow::anyhow!("import must be LIBRARY:ORDINAL"))?;
+	Ok(xex2::imports::ImportOrdinal { library: library.to_owned(), ordinal: u16::try_from(parse_u32(ordinal)?)? })
 }
 
 fn parse_page_type(spec: &str) -> anyhow::Result<xex2::page_descriptors::PageTypeRange> {
@@ -1539,6 +1557,7 @@ mod tests {
 			Vec::new(),
 			Vec::new(),
 			Vec::new(),
+			Vec::new(),
 			None,
 			None,
 			None,
@@ -1629,6 +1648,7 @@ mod tests {
 			false,
 			None,
 			None,
+			Vec::new(),
 			Vec::new(),
 			Vec::new(),
 			Vec::new(),
