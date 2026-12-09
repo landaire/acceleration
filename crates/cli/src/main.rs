@@ -210,6 +210,7 @@ fn main() -> anyhow::Result<()> {
 			let value = json!({
 				"calculated": {
 					"header_hash": header_hash_hex,
+					"storage_path": storage_path,
 				},
 				"header": serde_json::value::to_value(header).expect("failed to convert XContentHeader to JSON Value"),
 				"metadata": serde_json::value::to_value(metadata).expect("failed to convert XContentMetadata to JSON Value"),
