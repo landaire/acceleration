@@ -10,7 +10,7 @@ repository = "https://github.com/landaire/acceleration"
 readme = "README.md"
 keywords = ["xbox360", "flash", "nand", "xbox", "parser"]
 categories = ["parser-implementations"]
-include = ["src/**", "README.md"]
+include = ["src/**", "README.md", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [features]
 default = []

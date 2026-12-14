@@ -10,7 +10,7 @@ readme = "README.md"
 description = "Xbox 360 cryptographic primitives (AES, SHA-1, RSA signature verification)"
 keywords = ["xbox360", "crypto", "aes", "rsa"]
 categories = ["cryptography"]
-include = ["src/**", "README.md"]
+include = ["src/**", "README.md", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [dependencies]
 rsa = { version = "0.9.10", features = ["sha1"] }

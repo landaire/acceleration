@@ -9,7 +9,7 @@ authors = ["Lander Brandt <landerbrandt@gmail.com>"]
 description = "LZX decoder with the frame, reference-window and E8 behavior of the Xbox 360 kernel's LDI decompressor"
 keywords = ["xbox360", "lzx", "xbox", "decompression"]
 categories = ["compression", "no-std"]
-include = ["src/**"]
+include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [dependencies]
 thiserror = { version = "2.0", default-features = false }

@@ -10,7 +10,7 @@ repository = "https://github.com/landaire/acceleration"
 readme = "README.md"
 keywords = ["xbox360", "flash", "xbox", "cli"]
 categories = ["command-line-utilities"]
-include = ["src/**", "README.md"]
+include = ["src/**", "README.md", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [features]
 dhat = ["dep:dhat"]

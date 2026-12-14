@@ -9,7 +9,7 @@ description = "Sans-io reader, writer and forensic scanner for Xbox 360 FATX vol
 repository = "https://github.com/landaire/acceleration"
 keywords = ["xbox360", "fatx", "xbox", "forensics", "parser"]
 categories = ["parser-implementations", "filesystem"]
-include = ["src/**"]
+include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [lib]
 name = "fatx"

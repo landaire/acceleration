@@ -9,7 +9,7 @@ authors = ["Lander Brandt <landerbrandt@gmail.com>"]
 description = "Applies Xbox 360 system update packages to a set of system flash files"
 keywords = ["xbox360", "xex", "xbox", "update"]
 categories = ["parser-implementations"]
-include = ["src/**"]
+include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [dependencies]
 rootcause = "0.12"

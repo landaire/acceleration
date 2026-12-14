@@ -9,7 +9,7 @@ description = "Xbox 360 hypervisor expansion package (HXPC) builder, signer and 
 repository = "https://github.com/landaire/acceleration"
 keywords = ["xbox360", "hypervisor", "xbox", "cli"]
 categories = ["command-line-utilities"]
-include = ["src/**"]
+include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [dependencies]
 xecrypt = { version = "0.4", path = "../xecrypt" }

@@ -9,7 +9,7 @@ authors = ["Lander Brandt <landerbrandt@gmail.com>"]
 description = "Reads Xbox 360 XDK remote recovery packages and plans the files they install"
 keywords = ["xbox360", "xdk", "xbox", "recovery"]
 categories = ["parser-implementations"]
-include = ["src/**"]
+include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [dependencies]
 rootcause = "0.12"

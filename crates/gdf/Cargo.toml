@@ -9,7 +9,7 @@ authors = ["Lander Brandt <landerbrandt@gmail.com>"]
 description = "Reader for Xbox and Xbox 360 game disc (GDF, also called XDVDFS) images"
 keywords = ["xbox360", "xbox", "gdf", "xdvdfs", "iso"]
 categories = ["parser-implementations", "filesystem"]
-include = ["src/**"]
+include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [features]
 default = []

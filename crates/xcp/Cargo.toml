@@ -9,7 +9,7 @@ authors = ["Lander Brandt <landerbrandt@gmail.com>"]
 description = "Reader for Xbox 360 content packages (XCP), the Xbox Live Marketplace download format"
 keywords = ["xbox360", "xbox", "xcp", "cabinet", "marketplace"]
 categories = ["parser-implementations", "compression"]
-include = ["src/**"]
+include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [lib]
 name = "xcp"

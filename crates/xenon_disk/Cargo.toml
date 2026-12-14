@@ -9,7 +9,7 @@ description = "Sans-io partition layouts, devkit partition tables and device det
 repository = "https://github.com/landaire/acceleration"
 keywords = ["xbox360", "xbox", "partition", "sans-io", "parser"]
 categories = ["parser-implementations", "filesystem"]
-include = ["src/**"]
+include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [dependencies]
 fskit = { workspace = true }
