@@ -14,7 +14,7 @@ include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
 [dependencies]
 rootcause = "0.12"
 thiserror = { workspace = true }
-xenon_lzx = { version = "0.4", path = "../xenon_lzx" }
+xenon_lzx = { version = "0.5", path = "../xenon_lzx" }
 
 [dev-dependencies]
 insta = { workspace = true }

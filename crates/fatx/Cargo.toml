@@ -22,7 +22,7 @@ async-vfs = ["vfs", "fskit/async-vfs", "dep:async-trait", "dep:futures"]
 [dependencies]
 fskit = { workspace = true }
 thiserror = { workspace = true }
-xenon_io = { version = "0.4", path = "../xenon_io" }
+xenon_io = { version = "0.5", path = "../xenon_io" }
 vfs = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }

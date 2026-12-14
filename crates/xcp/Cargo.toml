@@ -16,12 +16,12 @@ name = "xcp"
 
 [dependencies]
 miniz_oxide = "0.9"
-svod = { version = "0.4", path = "../svod" }
+svod = { version = "0.5", path = "../svod" }
 thiserror = { workspace = true }
-xcontent = { version = "0.4", path = "../xcontent" }
-xecrypt = { version = "0.4", path = "../xecrypt" }
-xenon_io = { version = "0.4", path = "../xenon_io" }
-xenon_lzx = { version = "0.4", path = "../xenon_lzx" }
+xcontent = { version = "0.5", path = "../xcontent" }
+xecrypt = { version = "0.5", path = "../xecrypt" }
+xenon_io = { version = "0.5", path = "../xenon_io" }
+xenon_lzx = { version = "0.5", path = "../xenon_lzx" }
 
 [dev-dependencies]
 futures = { workspace = true }
