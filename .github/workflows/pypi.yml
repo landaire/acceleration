@@ -25,8 +25,30 @@ permissions:
   contents: read
 
 jobs:
+  # A tag upload must name a version PyPI has not seen: PyPI refuses a file it
+  # already holds, so a tag that names a stale or released version fails late.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that the tag names the package and workspace versions
+        if: github.ref_type == 'tag'
+        run: |
+          read -r package workspace < <(python3 -c 'import tomllib; print(tomllib.load(open("bindings/python/pyproject.toml", "rb"))["project"]["version"], tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          if [ "${GITHUB_REF_NAME}" != "v${package}" ] || [ "${package}" != "${workspace}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME}, xex2 ${package} and workspace ${workspace} do not name one version"
+            exit 1
+          fi
+          status=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/xex2/${package}/json")
+          if [ "${status}" != 404 ]; then
+            echo "::error::PyPI answered ${status} for xex2 ${package}; expected 404 for an unreleased version"
+            exit 1
+          fi
+
   # Call the wheels workflow to build artifacts for every platform.
   build:
+    needs: [check]
     uses: ./.github/workflows/wheels.yml
 
   # Collect everything into one directory and upload via pypa/gh-action-
