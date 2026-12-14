@@ -12,12 +12,16 @@ crate-type = ["cdylib", "staticlib"]
 [dependencies]
 diplomat = "0.17"
 diplomat-runtime = "0.16"
+gdf = { version = "0.5", path = "../gdf" }
 lzxc = { version = "0.2", path = "../lzxc" }
 rootcause = "0.12"
+sfcx = { version = "0.5", path = "../sfcx" }
 stfs = { version = "0.5", path = "../stfs" }
 svod = { version = "0.5", path = "../svod" }
 xcontent = { version = "0.5", path = "../xcontent" }
 xecrypt = { version = "0.5", path = "../xecrypt" }
+xenon_disk = { version = "0.5", path = "../xenon_disk" }
+xenon_fatx = { version = "0.5", path = "../fatx" }
 xenon_io = { version = "0.5", path = "../xenon_io" }
 xenon_types = { version = "0.5", path = "../xenon_types" }
 xenon_xcp = { version = "0.5", path = "../xcp" }
