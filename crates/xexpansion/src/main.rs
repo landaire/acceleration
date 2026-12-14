@@ -5,17 +5,17 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use clap::Subcommand;
-use expansion::BuildError;
-use expansion::HvBuild;
-use expansion::HvImageError;
-use expansion::HvSection;
-use expansion::KernelSection;
-use expansion::PackageSpec;
-use expansion::PublicKeyError;
-use expansion::RegionLayout;
-use expansion::Target;
-use expansion::VerifyError;
 use thiserror::Error;
+use xexpansion::BuildError;
+use xexpansion::HvBuild;
+use xexpansion::HvImageError;
+use xexpansion::HvSection;
+use xexpansion::KernelSection;
+use xexpansion::PackageSpec;
+use xexpansion::PublicKeyError;
+use xexpansion::RegionLayout;
+use xexpansion::Target;
+use xexpansion::VerifyError;
 
 #[derive(Debug, Parser)]
 #[command(about = "Build, sign and verify Xbox 360 hypervisor expansion packages (HXPC)")]
@@ -139,7 +139,7 @@ fn run(arguments: Arguments) -> Result<(), CliError> {
 			let layout = kernel_code_size
 				.zip(hv_code_size)
 				.map(|(kernel_code_size, hv_code_size)| RegionLayout { kernel_code_size, hv_code_size });
-			let package = expansion::build(&PackageSpec { id, minimum_build, maximum_build, kernel, layout, hv })?;
+			let package = xexpansion::build(&PackageSpec { id, minimum_build, maximum_build, kernel, layout, hv })?;
 			fs::write(&output, package).map_err(|source| CliError::Write { path: output, source })
 		}
 		Command::Verify {
@@ -151,14 +151,14 @@ fn run(arguments: Arguments) -> Result<(), CliError> {
 			hv_code_size,
 			package,
 		} => {
-			let key = expansion::load_public_key(&public_key, public_key_offset)?;
+			let key = xexpansion::load_public_key(&public_key, public_key_offset)?;
 			let build = match (&hypervisor, build) {
-				(Some(path), _) => expansion::hv_image_build(path)?,
+				(Some(path), _) => xexpansion::hv_image_build(path)?,
 				(None, Some(build)) => HvBuild(build),
 				(None, None) => unreachable!("clap requires --hypervisor or --build"),
 			};
 			let target = Target { build, layout: RegionLayout { kernel_code_size, hv_code_size } };
-			let report = expansion::verify(&read(&package)?, &key, &target)?;
+			let report = xexpansion::verify(&read(&package)?, &key, &target)?;
 			println!("{report}");
 			Ok(())
 		}

@@ -1,5 +1,5 @@
 ---
-source: crates/expansion/src/lib.rs
+source: crates/xexpansion/src/lib.rs
 expression: "verify(&package, &key()).unwrap().to_string()"
 ---
 id: 0x12345678

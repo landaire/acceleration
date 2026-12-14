@@ -40,7 +40,7 @@ hxy-view = { version = "0.5.1", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 openxbdm-client = { git = "https://github.com/landaire/openxbdm", rev = "1f54954c3e837e335e3a529e5553b903a023accc", default-features = false }
 
-fatx = { version = "0.4", path = "../fatx" }
+xenon_fatx = { version = "0.4", path = "../fatx" }
 gdf = { version = "0.4", path = "../gdf" }
 sfcx = { version = "0.4", path = "../sfcx", features = ["serde"] }
 shadowboot = { version = "0.4", path = "../shadowboot" }
@@ -48,7 +48,7 @@ stfs = { version = "0.4", path = "../stfs" }
 svod = { version = "0.4", path = "../svod" }
 system_update = { version = "0.4", path = "../system_update" }
 xcontent = { version = "0.4", path = "../xcontent" }
-xcp = { version = "0.4", path = "../xcp" }
+xenon_xcp = { version = "0.4", path = "../xcp" }
 xecrypt = { version = "0.4", path = "../xecrypt" }
 xenon_disk = { version = "0.4", path = "../xenon_disk" }
 xenon_io = { version = "0.4", path = "../xenon_io" }

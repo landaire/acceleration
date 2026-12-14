@@ -1,5 +1,5 @@
 [package]
-name = "fatx"
+name = "xenon_fatx"
 version.workspace = true
 edition = "2024"
 license = "MIT OR Apache-2.0"
@@ -10,6 +10,9 @@ repository = "https://github.com/landaire/acceleration"
 keywords = ["xbox360", "fatx", "xbox", "forensics", "parser"]
 categories = ["parser-implementations", "filesystem"]
 include = ["src/**"]
+
+[lib]
+name = "fatx"
 
 [features]
 default = []

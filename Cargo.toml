@@ -7,7 +7,7 @@ members = [
 	"crates/svod",
 	"crates/system_update",
 	"crates/shadowboot",
-	"crates/expansion",
+	"crates/xexpansion",
 	"crates/gdf",
 	"crates/fatx",
 	"crates/fatxtool",

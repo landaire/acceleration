@@ -1,5 +1,5 @@
 [package]
-name = "xcp"
+name = "xenon_xcp"
 version.workspace = true
 edition = "2024"
 license = "MIT OR Apache-2.0"
@@ -10,6 +10,9 @@ description = "Reader for Xbox 360 content packages (XCP), the Xbox Live Marketp
 keywords = ["xbox360", "xbox", "xcp", "cabinet", "marketplace"]
 categories = ["parser-implementations", "compression"]
 include = ["src/**"]
+
+[lib]
+name = "xcp"
 
 [dependencies]
 miniz_oxide = "0.9"

@@ -804,7 +804,7 @@ mod tests {
 
 	#[test]
 	fn hv_image_build_reads_the_header() {
-		let directory = std::env::temp_dir().join(format!("expansion-test-{}", std::process::id()));
+		let directory = std::env::temp_dir().join(format!("xexpansion-test-{}", std::process::id()));
 		std::fs::create_dir_all(&directory).unwrap();
 		let path = directory.join("hypervisor.bin");
 		std::fs::write(&path, [0x5e, 0x4e, 0x44, 0x51, 0, 0, 0, 0]).unwrap();

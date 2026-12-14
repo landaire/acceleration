@@ -6,7 +6,7 @@
 //! - `FATX_FDF_IMAGE`: the flash `xlaunch.fdf` volume file, which the console mounts as a
 //!   0x1000000-byte partition.
 //!
-//! Run with `cargo test -p fatx --test real -- --ignored --nocapture`.
+//! Run with `cargo test -p xenon_fatx --test real -- --ignored --nocapture`.
 
 use std::fs::File;
 use std::ops::Range;

@@ -9,9 +9,9 @@ Libraries and tools for Xbox 360 file formats.
 - Reimplement the kernel's AES, RSA and RotSumSha primitives (`xecrypt`).
 - Read, edit and create XContent packages (CON/LIVE/PIRS over STFS or SVOD): browse and change their files through one read/write filesystem, edit their metadata, and commit the changes in place, rehashed and signed (`xcontent`, `stfs`, `svod`).
 - List and extract the files of Xbox and Xbox 360 game disc images (`gdf`, `acceleration`).
-- Unpack Xbox Live Marketplace downloads (XCP), decrypting cabinets with their package key, and open the package inside (`xcp`, `acceleration`).
+- Unpack Xbox Live Marketplace downloads (XCP), decrypting cabinets with their package key, and open the package inside (`xenon_xcp`, `acceleration`).
 - Inspect devkit flash captures and their internal memory unit, and compile shadowboot images (`xflash`, `shadowboot`).
-- List, extract and recover files of FATX volumes, including deleted ones, and format and change volumes in image files (`fatx`, `fatxtool`).
+- List, extract and recover files of FATX volumes, including deleted ones, and format and change volumes in image files (`xenon_fatx`, `fatxtool`).
 - Identify hard disk, memory unit and USB storage images, list their partitions, and write devkit partition tables (`xenon_disk`, `fatxtool`).
 - Prebuilt executables for Linux, macOS and Windows on every release, a Nix flake, and `cargo install` for the published tools.
 
@@ -26,12 +26,12 @@ Libraries and tools for Xbox 360 file formats.
 | [`xecrypt`](crates/xecrypt/) | AES, RSA, and RotSumSha primitives from the Xbox 360 kernel |
 | [`sfcx`](crates/sfcx/) | Sans-io reader for devkit flash images, logical or raw NAND with spare areas, with a VFS |
 | [`xflash`](crates/xflash/) | Command-line inspector for devkit flash images and their memory unit |
-| [`fatx`](crates/fatx/) | Sans-io reader, writer and forensic scanner for FATX volumes |
+| [`xenon_fatx`](crates/fatx/) | Sans-io reader, writer and forensic scanner for FATX volumes |
 | [`fatxtool`](crates/fatxtool/) | Command-line inspector, recovery tool and editor for FATX volumes |
 | [`shadowboot`](crates/shadowboot/) | Layer compiler for deanxbox shadowboot images |
-| [`expansion`](crates/expansion/) | Builder, devkit signer and verifier for hypervisor expansion packages (HXPC) |
+| [`xexpansion`](crates/xexpansion/) | Builder, devkit signer and verifier for hypervisor expansion packages (HXPC) |
 | [`xcontent`](crates/xcontent/) | XContent package (CON/LIVE/PIRS) reader, editor, builder and signer |
-| [`xcp`](crates/xcp/) | Sans-io reader for Xbox Live Marketplace downloads (XCP): encrypted or plain cabinets and compressed SVOD packages |
+| [`xenon_xcp`](crates/xcp/) | Sans-io reader for Xbox Live Marketplace downloads (XCP): encrypted or plain cabinets and compressed SVOD packages |
 | [`stfs`](crates/stfs/) | STFS read/write filesystem and VFS |
 | [`gdf`](crates/gdf/) | Reader for Xbox and Xbox 360 game disc images (GDF, also called XDVDFS), with a VFS |
 | [`system_update`](crates/system_update/) | Installs a system update package over a set of system flash files |

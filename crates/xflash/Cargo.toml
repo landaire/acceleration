@@ -17,7 +17,7 @@ dhat = ["dep:dhat"]
 
 [dependencies]
 sfcx = { version = "0.4", path = "../sfcx", features = ["clap"] }
-fatx = { version = "0.4", path = "../fatx" }
+xenon_fatx = { version = "0.4", path = "../fatx" }
 fatxtool = { version = "0.4", path = "../fatxtool" }
 thiserror = { workspace = true }
 clap = { version = "4.6.1", features = ["derive"] }
