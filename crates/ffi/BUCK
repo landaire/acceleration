@@ -28,6 +28,11 @@ rust_library(
     features = [],
     deps = [
         "//crates/lzxc:lzxc",
+        "//crates/stfs:stfs",
+        "//crates/svod:svod",
+        "//crates/xcontent:xcontent",
+        "//crates/xcp:xcp",
+        "//crates/xenon_io:xenon_io",
         "//crates/xenon_types:xenon_types",
         "//crates/xex2:xex2",
         "//third-party/rust:diplomat",
@@ -53,6 +58,11 @@ rust_test(
     },
     deps = [
         "//crates/lzxc:lzxc",
+        "//crates/stfs:stfs",
+        "//crates/svod:svod",
+        "//crates/xcontent:xcontent",
+        "//crates/xcp:xcp",
+        "//crates/xenon_io:xenon_io",
         "//crates/xenon_types:xenon_types",
         "//crates/xex2:xex2",
         "//third-party/rust:diplomat",

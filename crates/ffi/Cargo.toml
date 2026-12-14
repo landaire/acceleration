@@ -14,5 +14,10 @@ diplomat = "0.17"
 diplomat-runtime = "0.16"
 lzxc = { version = "0.2", path = "../lzxc" }
 rootcause = "0.12"
+stfs = { version = "0.5", path = "../stfs" }
+svod = { version = "0.5", path = "../svod" }
+xcontent = { version = "0.5", path = "../xcontent" }
+xenon_io = { version = "0.5", path = "../xenon_io" }
 xenon_types = { version = "0.5", path = "../xenon_types" }
+xenon_xcp = { version = "0.5", path = "../xcp" }
 xex2 = { version = "0.5", path = "../xex2" }

@@ -7,4 +7,6 @@
 //! [Diplomat]: https://rust-diplomat.github.io/diplomat/
 
 pub mod common;
+pub mod xcontent;
+pub mod xcp;
 pub mod xex2;

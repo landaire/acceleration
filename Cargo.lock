@@ -49,7 +49,12 @@ dependencies = [
  "diplomat-runtime",
  "lzxc",
  "rootcause 0.12.1",
+ "stfs",
+ "svod",
+ "xcontent",
+ "xenon_io",
  "xenon_types",
+ "xenon_xcp",
  "xex2",
 ]
 
