@@ -9,4 +9,5 @@
 pub mod common;
 pub mod xcontent;
 pub mod xcp;
+pub mod xecrypt;
 pub mod xex2;

@@ -15,7 +15,7 @@
 //! - [`RsaKeyKind`]: Xbox 360 RSA keys (retail + devkit) with verify/sign
 //!   helpers. Signing requires a devkit Executable, PIRS or LIVE key. Public
 //!   keys for devkit Console, Dvdx2 and XMacs and retail XMacs are not
-//!   implemented; requesting them panics.
+//!   implemented; requesting them is an error.
 //!
 //! # Example: verifying an XContent signature
 //!
@@ -219,7 +219,9 @@ impl RsaKeyKind {
 					use crate::keys::xsm3::*;
 					Ok(RsaPublicKey::new(BigUint::from_slice_native(MODULUS.as_slice()), EXPONENT.into())?)
 				}
-				RsaKeyKind::Console | RsaKeyKind::Dvdx2 | RsaKeyKind::XMacs => todo!(),
+				RsaKeyKind::Console | RsaKeyKind::Dvdx2 | RsaKeyKind::XMacs => {
+					Err(crate::error::Error::NoPublicKey(*self, console_kind))
+				}
 			},
 			ConsoleKind::Retail => match self {
 				RsaKeyKind::Executable | RsaKeyKind::Pirs => {
@@ -250,7 +252,7 @@ impl RsaKeyKind {
 					use crate::keys::xsm3::*;
 					Ok(RsaPublicKey::new(BigUint::from_slice_native(MODULUS.as_slice()), EXPONENT.into())?)
 				}
-				RsaKeyKind::XMacs => todo!(),
+				RsaKeyKind::XMacs => Err(crate::error::Error::NoPublicKey(*self, console_kind)),
 			},
 		}
 	}

@@ -17,6 +17,7 @@ rootcause = "0.12"
 stfs = { version = "0.5", path = "../stfs" }
 svod = { version = "0.5", path = "../svod" }
 xcontent = { version = "0.5", path = "../xcontent" }
+xecrypt = { version = "0.5", path = "../xecrypt" }
 xenon_io = { version = "0.5", path = "../xenon_io" }
 xenon_types = { version = "0.5", path = "../xenon_types" }
 xenon_xcp = { version = "0.5", path = "../xcp" }

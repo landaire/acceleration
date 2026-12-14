@@ -89,10 +89,19 @@ impl Rc4 {
 	pub fn new<const N: usize>(key: &[u8; N]) -> Self {
 		const { assert!(N > 0, "an RC4 key has at least one byte") };
 
+		Self::schedule(key)
+	}
+
+	/// A keystream for a key whose length is known only at run time; `None` for an empty key.
+	pub fn from_slice(key: &[u8]) -> Option<Self> {
+		(!key.is_empty()).then(|| Self::schedule(key))
+	}
+
+	fn schedule(key: &[u8]) -> Self {
 		let mut state: [u8; 256] = core::array::from_fn(|index| index as u8);
 		let mut j = 0u8;
 		for i in 0..state.len() {
-			j = j.wrapping_add(state[i]).wrapping_add(key[i % N]);
+			j = j.wrapping_add(state[i]).wrapping_add(key[i % key.len()]);
 			state.swap(i, j as usize);
 		}
 

@@ -52,6 +52,7 @@ dependencies = [
  "stfs",
  "svod",
  "xcontent",
+ "xecrypt",
  "xenon_io",
  "xenon_types",
  "xenon_xcp",
