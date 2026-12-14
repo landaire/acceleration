@@ -27,10 +27,12 @@ rust_library(
     env = ENV,
     features = [],
     deps = [
+        "//crates/lzxc:lzxc",
         "//crates/xenon_types:xenon_types",
         "//crates/xex2:xex2",
         "//third-party/rust:diplomat",
         "//third-party/rust:diplomat-runtime",
+        "//third-party/rust:rootcause",
     ],
     doctests = False,
     visibility = [
@@ -50,9 +52,11 @@ rust_test(
         "CARGO_MANIFEST_DIR": "crates/ffi",
     },
     deps = [
+        "//crates/lzxc:lzxc",
         "//crates/xenon_types:xenon_types",
         "//crates/xex2:xex2",
         "//third-party/rust:diplomat",
         "//third-party/rust:diplomat-runtime",
+        "//third-party/rust:rootcause",
     ],
 )

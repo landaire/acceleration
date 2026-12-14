@@ -63,6 +63,10 @@ pub enum Xex2Error {
 	ExportTableOutsideImage { address: u32 },
 	#[error("export table at {address:#010x} occupies non-code page {page:#010x}")]
 	ExportTableNotInCode { address: u32, page: u32 },
+	#[error("export table at {address:#010x} does not begin with the export table magic")]
+	ExportTableMagic { address: u32 },
+	#[error("export table at {address:#010x} lists {count} ordinals from {base_ordinal}, past the largest ordinal")]
+	ExportOrdinalRange { address: u32, base_ordinal: u32, count: u32 },
 	#[error("resource name \"{}\" must be 1 to 8 bytes without NUL", .name.escape_ascii())]
 	InvalidResourceName { name: Vec<u8> },
 	#[error("resource name \"{name}\" appears more than once")]
@@ -109,8 +113,18 @@ pub enum Xex2Error {
 	InvalidImportRecord { address: u32, word: u32 },
 	#[error("the ImportLibraries header is malformed")]
 	MalformedImportLibraries,
+	#[error("the digest of import library {library_index} does not match the next library entry")]
+	ImportDigestMismatch { library_index: usize },
+	#[error("import table hash {computed} does not match ImageInfo {expected}")]
+	ImportTableHashMismatch { expected: Sha1Hash, computed: Sha1Hash },
 	#[error("an import library record does not fit in one header page")]
 	ImportRecordTooLarge,
+	#[error("import library name {name:?} must be non-empty and without NUL")]
+	InvalidImportLibraryName { name: String },
+	#[error("import library {library:?} has {count} records; at most 65535 fit its record count")]
+	TooManyImportRecords { library: String, count: usize },
+	#[error("{count} import libraries exceed the 65535 a name index addresses")]
+	TooManyImportLibraries { count: usize },
 	#[error("malformed basefile PE: {0}")]
 	MalformedBasefilePe(BasefileDefect),
 	#[error("FileFormatInfo does not describe its data format")]

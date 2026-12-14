@@ -144,6 +144,26 @@ pub struct ImportOrdinal {
 	pub ordinal: u16,
 }
 
+/// What the image word at an import record holds, from its top byte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+pub enum ImportRecordKind {
+	/// An import address, which the loader replaces with the address of the export.
+	Address,
+	/// The first word of an import thunk.
+	Thunk,
+}
+
+/// An import record read from the image: its address, its kind and the
+/// ordinal it imports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+pub struct ImportRecord {
+	pub address: u32,
+	pub kind: ImportRecordKind,
+	pub ordinal: u16,
+}
+
 /// An import record: the index of its library entry and the record's address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ImportRecordRef {
@@ -155,9 +175,8 @@ pub(crate) struct ImportRecordRef {
 const LIBRARY_HEADER_SIZE: usize = 0x28;
 const LIBRARY_RECORD_COUNT: usize = 0x26;
 
-/// The records of `table` that name one of `imports`. The image word at a record address holds
-/// the record type in its top byte (0 import address, 1 thunk) and the ordinal in its low 16 bits.
-/// Fails for an import that no record names.
+/// The records of `table` that name one of `imports`. Fails for an import
+/// that no record names.
 pub(crate) fn find_import_records(
 	table: &ImportTable,
 	image: &[u8],
@@ -172,7 +191,7 @@ pub(crate) fn find_import_records(
 				continue;
 			}
 			for &address in &library.records {
-				if record_word(image, load_address, address)? & 0xFFFF == u32::from(import.ordinal) {
+				if read_import_record(image, load_address, address)?.ordinal == import.ordinal {
 					found.push(ImportRecordRef { library_index, address });
 				}
 			}
@@ -185,16 +204,23 @@ pub(crate) fn find_import_records(
 	Ok(found)
 }
 
-fn record_word(image: &[u8], load_address: u32, address: u32) -> Result<u32> {
+/// Read the import record at `address` of `image`, an image loaded at
+/// `load_address`. The image word at a record address holds the record kind
+/// in its top byte (0 import address, 1 thunk) and the ordinal in its low 16
+/// bits.
+pub fn read_import_record(image: &[u8], load_address: u32, address: u32) -> Result<ImportRecord> {
 	let word = address
 		.checked_sub(load_address)
 		.and_then(|offset| image.get(offset as usize..offset as usize + 4))
 		.ok_or_else(|| Xex2Error::ImportRecordOutOfRange { address, image_size: image.len() }.into_report())?;
 	let word = BigEndian::read_u32(word);
-	if word >> 24 > 1 {
-		return Err(Xex2Error::InvalidImportRecord { address, word }.into_report());
-	}
-	Ok(word)
+	let kind = match word >> 24 {
+		0 => ImportRecordKind::Address,
+		1 => ImportRecordKind::Thunk,
+		_ => return Err(Xex2Error::InvalidImportRecord { address, word }.into_report()),
+	};
+
+	Ok(ImportRecord { address, kind, ordinal: word as u16 })
 }
 
 /// Remove `removed` from the library entries of an ImportLibraries blob in place. The entries

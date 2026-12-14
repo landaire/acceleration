@@ -229,6 +229,39 @@ pub fn compute_import_table_hash(header: &Xex2Header) -> Option<Sha1Hash> {
 	Some(hash_entry_body(first))
 }
 
+/// Check the digest chain of the `ImportLibraries` header: the digest of each
+/// library entry is the SHA-1 of the next entry's body, and ImageInfo's
+/// `import_table_hash` the SHA-1 of the first entry's body. An executable
+/// without import libraries passes.
+pub fn verify_import_table(xex: &Xex2) -> Result<()> {
+	const DIGEST: std::ops::Range<usize> = 4..24;
+
+	let blob = match xex.header.get_optional_header(OptionalHeaderKey::ImportLibraries) {
+		None => return Ok(()),
+		Some(OptionalHeaderValue::Data(blob)) => blob,
+		Some(OptionalHeaderValue::Inline(_)) => return Err(Xex2Error::MalformedImportLibraries.into_report()),
+	};
+	let spans = library_entry_offsets(blob).ok_or_else(|| Xex2Error::MalformedImportLibraries.into_report())?;
+	let Some(first) = spans.first() else {
+		return Ok(());
+	};
+
+	for (library_index, pair) in spans.windows(2).enumerate() {
+		let digest = &blob[pair[0].range()][DIGEST];
+		if digest != *hash_entry_body(&blob[pair[1].range()]) {
+			return Err(Xex2Error::ImportDigestMismatch { library_index }.into_report());
+		}
+	}
+
+	let computed = hash_entry_body(&blob[first.range()]);
+	let expected = xex.security_info.image_info.import_table_hash;
+	if computed != expected {
+		return Err(Xex2Error::ImportTableHashMismatch { expected, computed }.into_report());
+	}
+
+	Ok(())
+}
+
 /// Position of one library entry within the ImportLibraries blob.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LibraryEntrySpan {

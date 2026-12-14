@@ -726,6 +726,39 @@ pub struct PageHeapOptions {
 	pub flags: u32,
 }
 
+/// One entry of the `StaticLibraries` optional header: a library the
+/// executable was linked with and its version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+pub struct StaticLibrary {
+	pub name: String,
+	pub major: u16,
+	pub minor: u16,
+	pub build: u16,
+	/// Approval flags the linker records, as stored.
+	pub approval: u8,
+	pub qfe: u8,
+}
+
+impl StaticLibrary {
+	const SIZE: usize = 16;
+
+	fn parse(bytes: &[u8; Self::SIZE]) -> Self {
+		let half = |offset: usize| u16::from_be_bytes([bytes[offset], bytes[offset + 1]]);
+		let name = &bytes[..8];
+		let end = name.iter().position(|byte| *byte == 0).unwrap_or(name.len());
+
+		Self {
+			name: String::from_utf8_lossy(&name[..end]).into_owned(),
+			major: half(8),
+			minor: half(10),
+			build: half(12),
+			approval: bytes[14],
+			qfe: bytes[15],
+		}
+	}
+}
+
 impl Xex2Header {
 	pub fn tls_info(&self) -> Option<TlsInfo> {
 		let data = self.get_optional_data(OptionalHeaderKey::TlsInfo)?;
@@ -748,6 +781,16 @@ impl Xex2Header {
 		let resources = entries.as_chunks::<{ ResourceEntry::SIZE }>().0.iter().map(ResourceEntry::parse).collect();
 
 		Some(ResourceInfo { resources })
+	}
+
+	/// The `StaticLibraries` optional header: a size word that counts itself,
+	/// then one 16-byte entry per library.
+	pub fn static_libraries(&self) -> Option<Vec<StaticLibrary>> {
+		let data = self.get_optional_data(OptionalHeaderKey::StaticLibraries)?;
+		let size = u32::from_be_bytes(data.get(..4)?.try_into().unwrap()) as usize;
+		let entries = data.get(4..size)?;
+
+		Some(entries.as_chunks::<{ StaticLibrary::SIZE }>().0.iter().map(StaticLibrary::parse).collect())
 	}
 
 	pub fn game_ratings(&self) -> Option<GameRatings> {

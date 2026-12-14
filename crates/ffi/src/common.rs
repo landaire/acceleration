@@ -47,6 +47,14 @@ impl ffi::Error {
 	pub(crate) fn boxed(error: impl Display) -> Box<Self> {
 		Box::new(Self(error.to_string()))
 	}
+
+	/// The messages of a report and of its causes, outermost first. The `Display` of a report
+	/// draws a tree with source locations instead.
+	pub(crate) fn report<C: ?Sized>(report: rootcause::Report<C>) -> Box<Self> {
+		let messages: Vec<String> =
+			report.iter_reports().map(|report| report.format_current_context().to_string()).collect();
+		Box::new(Self(messages.join(": ")))
+	}
 }
 
 impl ffi::Bytes {

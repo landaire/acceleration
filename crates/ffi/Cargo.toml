@@ -10,7 +10,9 @@ publish = false
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-xenon_types = { version = "0.5", path = "../xenon_types" }
-xex2 = { version = "0.5", path = "../xex2" }
 diplomat = "0.17"
 diplomat-runtime = "0.16"
+lzxc = { version = "0.2", path = "../lzxc" }
+rootcause = "0.12"
+xenon_types = { version = "0.5", path = "../xenon_types" }
+xex2 = { version = "0.5", path = "../xex2" }

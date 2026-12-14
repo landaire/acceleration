@@ -47,6 +47,8 @@ version = "0.5.0"
 dependencies = [
  "diplomat",
  "diplomat-runtime",
+ "lzxc",
+ "rootcause 0.12.1",
  "xenon_types",
  "xex2",
 ]

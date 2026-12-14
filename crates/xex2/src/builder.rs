@@ -235,6 +235,8 @@ const OPT_INDEX_START: usize = 0x18;
 const PAGE_ALIGN: usize = 0x1000;
 
 fn build_inner(b: Xex2Builder) -> Result<Vec<u8>> {
+	check_imports(&b.imports)?;
+
 	// Optional headers we emit, indexed in ascending key order:
 	// - 0x000002FF ResourceInfo (variable) -- if provided
 	// - 0x000003FF FileFormatInfo (Basic runs or the Normal LZX descriptor)
@@ -590,6 +592,30 @@ fn page_section_types(pe: &[u8], page_size: u32, page_count: u32) -> Result<Vec<
 		.collect())
 }
 
+/// Reject import libraries the `ImportLibraries` header cannot store: a name
+/// that its NUL-terminated string table would lose or cut short, and counts
+/// past the 16-bit name index and record count.
+fn check_imports(imports: &[ImportLibrary]) -> Result<()> {
+	if imports.len() > usize::from(u16::MAX) {
+		return Err(Xex2Error::TooManyImportLibraries { count: imports.len() }.into_report());
+	}
+
+	for library in imports {
+		if library.name.is_empty() || library.name.contains('\0') {
+			return Err(Xex2Error::InvalidImportLibraryName { name: library.name.clone() }.into_report());
+		}
+		if library.records.len() > usize::from(u16::MAX) {
+			return Err(Xex2Error::TooManyImportRecords {
+				library: library.name.clone(),
+				count: library.records.len(),
+			}
+			.into_report());
+		}
+	}
+
+	Ok(())
+}
+
 /// Serialize the `ResourceInfo` blob, or `None` without resources. The kernel
 /// returns the first entry whose name matches, so a repeated name would hide
 /// later entries. It returns the stored address without checking it, so an
@@ -802,6 +828,31 @@ mod tests {
 		// Stock XBDM stores `\Device\Flash\xbdm.xex` in a 0x1c-byte blob: the
 		// size word counts itself, the terminator, and padding to 4 bytes.
 		assert_eq!(bounding_path_bytes(&BoundingPath::new(r"\Device\Flash\xbdm.xex").unwrap()).len(), 0x1c);
+	}
+
+	#[test]
+	fn rejects_import_libraries_the_header_cannot_store() {
+		let build = |name: &str, record_count: usize| {
+			let mut pe = synthetic_pe(&[]);
+			pe.resize(0x1_0000, 0);
+			let library = ImportLibrary {
+				name: name.to_owned(),
+				digest: xenon_types::Sha1Hash::ZERO,
+				import_id: 0,
+				version: Version::from(0),
+				version_min: Version::from(0),
+				records: vec![0x8200_0000; record_count],
+			};
+			Xex2Builder::new(pe).imports(vec![library]).build()
+		};
+
+		for name in ["", "xam\0.xex"] {
+			let error = build(name, 1).unwrap_err();
+			assert!(matches!(error.current_context(), Xex2Error::InvalidImportLibraryName { .. }));
+		}
+
+		let error = build("xam.xex", 0x1_0000).unwrap_err();
+		assert!(matches!(error.current_context(), Xex2Error::TooManyImportRecords { count: 0x1_0000, .. }));
 	}
 
 	#[test]

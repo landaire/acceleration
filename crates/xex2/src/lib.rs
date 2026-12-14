@@ -29,6 +29,7 @@
 //! - [`opt`] -- typed accessors for optional headers (system flags, game ratings,
 //!   date range, etc.)
 //! - [`imports`] -- import library parsing
+//! - [`exports`] -- the export table of an extracted image
 //! - [`basefile`] -- decryption and decompression of the inner PE image
 //! - [`patch`] -- describing modifications as byte-level edits
 //! - [`writer`] -- planning length-preserving edits (limits, encryption, target
@@ -53,6 +54,7 @@ pub(crate) mod compress;
 pub(crate) mod crypto;
 pub mod delta;
 pub mod error;
+pub mod exports;
 pub mod hashes;
 pub mod header;
 pub mod image_patch;
