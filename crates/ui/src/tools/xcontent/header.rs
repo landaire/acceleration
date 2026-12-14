@@ -902,8 +902,10 @@ fn metadata_info(grid: &mut InfoGrid<'_>, info: &HeaderInfo) {
 		xcontent::FileSystemKind::Fatx => "FATX",
 	};
 	grid.text("Volume", volume);
+	// Xbox 360 executables and the packages the console and Xbox LIVE create record 0. Format
+	// references name 2 for Xbox 360 and 4 for PC.
 	let platform = match metadata.platform {
-		2 => "Xbox 360",
+		0 | 2 => "Xbox 360",
 		4 => "PC",
 		_ => "Unknown",
 	};
