@@ -42,6 +42,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "acceleration_ffi"
+version = "0.5.0"
+dependencies = [
+ "diplomat",
+ "diplomat-runtime",
+ "xenon_types",
+ "xex2",
+]
+
+[[package]]
 name = "acceleration_ui"
 version = "0.5.0"
 dependencies = [
@@ -1100,34 +1110,34 @@ dependencies = [
 
 [[package]]
 name = "diplomat"
-version = "0.15.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7935649d00000f5c5d735448ad3dc07b9738160727017914cf42138b8e8e6611"
+checksum = "61a80510e6103d35c5cd031c0e3f21165b32742c301ee3dafdbb5904c6dca46a"
 dependencies = [
  "diplomat_core",
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.9",
 ]
 
 [[package]]
 name = "diplomat-runtime"
-version = "0.15.2"
+version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25b2f28ba90d2ffa95a531ea479769d4a6b2f5f187cd76ab5fd3bdcd64b3603e"
+checksum = "d9d981121ba76150987fda68185b37853c0b928a55dfdc28897348cd068440be"
 
 [[package]]
 name = "diplomat_core"
-version = "0.15.0"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cf41b94101a4bce993febaf0098092b0bb31deaf0ecaf6e0a2562465f61b383"
+checksum = "bfa5c594efd1d097105255fc325c430a517c97b7b7c69f8727f653593e1ce726"
 dependencies = [
  "proc-macro2",
  "quote",
  "serde",
  "smallvec",
  "strck",
- "syn 2.0.119",
+ "syn 3.0.9",
 ]
 
 [[package]]
@@ -5323,15 +5333,6 @@ dependencies = [
  "xecrypt",
  "xenon_lzx",
  "xenon_types",
-]
-
-[[package]]
-name = "xex2-ffi"
-version = "0.5.0"
-dependencies = [
- "diplomat",
- "diplomat-runtime",
- "xex2",
 ]
 
 [[package]]

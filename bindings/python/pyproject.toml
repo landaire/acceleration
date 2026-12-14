@@ -31,7 +31,8 @@ Repository = "https://github.com/landaire/acceleration"
 Issues     = "https://github.com/landaire/acceleration/issues"
 
 [build-system]
-requires = ["scikit-build-core>=0.10", "nanobind>=2.0"]
+# The generated module shims nanobind internals that nanobind 3 changed.
+requires = ["scikit-build-core>=0.10", "nanobind==2.9.2"]
 build-backend = "scikit_build_core.build"
 
 [dependency-groups]
@@ -39,6 +40,8 @@ dev = ["pytest"]
 
 [tool.scikit-build]
 cmake.build-type = "Release"
+# Reused between builds, so a rebuild compiles only the changed sources.
+build-dir = "build/{wheel_tag}"
 minimum-version = "build-system.requires"
 wheel.packages = []
 # Ship the workspace licenses alongside the wheel so PyPI's

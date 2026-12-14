@@ -3,7 +3,7 @@
 xex_files/
 
 # Generated Diplomat FFI bindings (regenerate with diplomat-tool)
-crates/xex2-ffi/bindings/
+crates/ffi/bindings/
 
 # Python build artifacts
 bindings/python/.venv/

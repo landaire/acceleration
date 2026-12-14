@@ -1,8 +1,8 @@
 name: Wheels
 
 # Two-stage pipeline:
-#   1. `rust-build`: per-target static lib + diplomat-generated C++
-#      headers. Python-version-agnostic; cacheable.
+#   1. `rust-build`: per-target static lib + the extension sources
+#      diplomat-tool generates. Python-version-agnostic; cacheable.
 #   2. `wheels`: per-target cibuildwheel run. Fans out to every
 #      supported Python version internally. Downloads the Stage 1
 #      artifact for its target so no Rust toolchain is needed in this
@@ -15,8 +15,9 @@ on:
   pull_request:
     paths:
       - "bindings/python/**"
-      - "crates/xex2-ffi/**"
-      - "crates/xex2/**"
+      # The bindings cover most workspace crates.
+      - "crates/**"
+      - "Cargo.lock"
       - ".github/workflows/wheels.yml"
   workflow_dispatch:
   workflow_call:
@@ -72,8 +73,11 @@ jobs:
           # the same key.
           shared-key: ${{ matrix.artifact }}
 
+      # The nanobind backend of the 0.17 release names a library `somelib`
+      # (fixed by rust-diplomat/diplomat#1308); this revision has the fix and
+      # still generates code for the 0.17 macros and 0.16 runtime.
       - name: Install diplomat-tool
-        run: cargo install diplomat-tool --version '^0.15' --locked
+        run: cargo install diplomat-tool --git https://github.com/rust-diplomat/diplomat --rev 13e37944b8 --locked
 
       # On macOS we cross-compile to both aarch64 and x86_64, then
       # merge the two thin static archives into one universal (fat)
@@ -84,38 +88,36 @@ jobs:
         if: matrix.os == 'macos-15'
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
 
-      - name: Build xex2-ffi (static, universal on macOS)
+      - name: Build acceleration_ffi (static, universal on macOS)
         shell: bash
         run: |
           if [[ "${{ matrix.os }}" == "macos-15" ]]; then
-              cargo build -p xex2-ffi --release --target aarch64-apple-darwin
-              cargo build -p xex2-ffi --release --target x86_64-apple-darwin
+              cargo build -p acceleration_ffi --release --target aarch64-apple-darwin
+              cargo build -p acceleration_ffi --release --target x86_64-apple-darwin
               mkdir -p target/release
               lipo -create \
-                  target/aarch64-apple-darwin/release/libxex2_ffi.a \
-                  target/x86_64-apple-darwin/release/libxex2_ffi.a \
-                  -output target/release/libxex2_ffi.a
-              lipo -info target/release/libxex2_ffi.a
+                  target/aarch64-apple-darwin/release/libacceleration_ffi.a \
+                  target/x86_64-apple-darwin/release/libacceleration_ffi.a \
+                  -output target/release/libacceleration_ffi.a
+              lipo -info target/release/libacceleration_ffi.a
           else
-              cargo build -p xex2-ffi --release
+              cargo build -p acceleration_ffi --release
           fi
 
-      - name: Generate C++ bindings
+      - name: Generate the extension sources
         shell: bash
-        run: |
-          diplomat-tool cpp crates/xex2-ffi/bindings/cpp \
-              --entry crates/xex2-ffi/src/lib.rs
+        run: $(command -v python3 || command -v python) bindings/python/generate.py
 
       - name: Stage artifact directory
         shell: bash
         run: |
           mkdir -p rust-artifacts/target/release
-          mkdir -p rust-artifacts/crates/xex2-ffi/bindings
+          mkdir -p rust-artifacts/crates/ffi/bindings
           # .a on unix, .lib on windows; glob what cargo emits.
-          cp target/release/*xex2_ffi* rust-artifacts/target/release/ 2>/dev/null || true
-          cp -r crates/xex2-ffi/bindings/cpp rust-artifacts/crates/xex2-ffi/bindings/cpp
+          cp target/release/*acceleration_ffi* rust-artifacts/target/release/ 2>/dev/null || true
+          cp -r crates/ffi/bindings/nanobind rust-artifacts/crates/ffi/bindings/nanobind
           ls -la rust-artifacts/target/release/
-          ls rust-artifacts/crates/xex2-ffi/bindings/cpp/ | head
+          ls rust-artifacts/crates/ffi/bindings/nanobind/ | head
 
       - uses: actions/upload-artifact@v4
         with:
@@ -147,8 +149,8 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: rust-${{ matrix.artifact }}
-          # Extract at the workspace root so target/release/libxex2_ffi.a
-          # and crates/xex2-ffi/bindings/cpp/ land where CMakeLists.txt
+          # Extract at the workspace root so target/release/libacceleration_ffi.a
+          # and crates/ffi/bindings/nanobind/ land where CMakeLists.txt
           # expects them.
           path: .
 
@@ -156,7 +158,7 @@ jobs:
         shell: bash
         run: |
           ls -la target/release/ | head
-          ls crates/xex2-ffi/bindings/cpp/ | head
+          ls crates/ffi/bindings/nanobind/ | head
 
       - name: Build wheels
         uses: pypa/cibuildwheel@v4.1.0

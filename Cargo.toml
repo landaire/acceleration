@@ -17,7 +17,7 @@ members = [
 	"crates/xecrypt",
 	"crates/xex2",
 	"crates/xflash",
-	"crates/xex2-ffi",
+	"crates/ffi",
 	"crates/xex2ool",
 	"crates/xcp",
 	"crates/xenon_io",

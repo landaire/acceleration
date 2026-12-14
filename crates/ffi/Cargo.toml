@@ -1,0 +1,16 @@
+[package]
+name = "acceleration_ffi"
+version.workspace = true
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Diplomat bridge for the workspace crates, the source of the xex2 Python bindings"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+xenon_types = { version = "0.5", path = "../xenon_types" }
+xex2 = { version = "0.5", path = "../xex2" }
+diplomat = "0.17"
+diplomat-runtime = "0.16"

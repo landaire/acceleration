@@ -1,32 +1,10 @@
 # xex2 (Python)
 
-Python bindings for the [`xex2`](../../crates/xex2/) crate via
-[`diplomat`](https://rust-diplomat.github.io/book/) +
-[`nanobind`](https://github.com/wjakob/nanobind). Parse Xbox 360 XEX2
-executables and extract the inner PE from Python.
-
-## Build pipeline
-
-The pipeline is intentionally small; everything below the `src/xex2.cpp`
-glue file is auto-generated or stock tooling.
-
-```
-crates/xex2-ffi/src/lib.rs           #[diplomat::bridge], hand-written
-    |  diplomat-tool cpp
-    v
-crates/xex2-ffi/bindings/cpp/*.hpp   auto-generated C++ (gitignored)
-  (Xex2.hpp, Xex2Bytes.hpp, Xex2Error.hpp, diplomat_runtime.hpp, ...)
-    |  #include
-    v
-bindings/python/src/xex2.cpp         nanobind glue, hand-written
-    |  nanobind + scikit-build-core
-    v
-xex2.cpython-<ver>-<abi>.so          final Python extension module (.pyd on Windows)
-```
+- Parse, inspect, convert and patch Xbox 360 XEX2 executables from Python.
+- Read the Xbox 360 formats the [acceleration](https://github.com/landaire/acceleration) crates read, each in a submodule.
+- Wheels for CPython 3.10 to 3.14 on Linux x86_64, macOS (universal2) and Windows x86_64, with the Rust code linked in.
 
 ## Install
-
-From PyPI (once published):
 
 ```sh
 pip install xex2
@@ -34,106 +12,47 @@ pip install xex2
 uv add xex2
 ```
 
-Pre-built wheels cover CPython 3.10 to 3.14 on Linux (manylinux_2_28 x86_64),
-macOS (arm64 + x86_64), and Windows x86_64. The extension statically links
-the xex2-ffi archive (`libxex2_ffi.a`, or `xex2_ffi.lib` on Windows), so wheels have no dependency on a separately
-installed native library.
-
-## Building from source
-
-Source builds need the full Rust workspace available; they're only
-intended for local development.
-
-```sh
-# From the workspace root:
-cargo install diplomat-tool --version '^0.15' --locked
-cargo build -p xex2-ffi --release
-diplomat-tool cpp crates/xex2-ffi/bindings/cpp \
-    --entry crates/xex2-ffi/src/lib.rs
-
-# Then:
-cd bindings/python
-uv pip install scikit-build-core nanobind
-uv pip install -e . --no-build-isolation
-```
-
 ## Use
 
 ```python
 import xex2
 
-data = open("game.xex", "rb").read()
-x = xex2.Xex2.parse(data)
+xex = xex2.Xex2.parse(open("default.xex", "rb").read())
+print(f"{xex.load_address:#010x}")
 
-# Always-present fields (from SecurityInfo / ImageInfo / Xex2Header).
-print(f"load_address:  {x.load_address:#010x}")
-print(f"image_size:    {x.image_size:#x}")
-print(f"module_flags:  {x.module_flags:#x}")
-print(f"image_flags:   {x.image_flags:#x}")
+info = xex.execution_info  # None when the executable has no ExecutionInfo header
+if info is not None:
+    print(f"title {info.title_id:08X}, version {info.version.major}.{info.version.minor}")
 
-# Optional-header-backed fields raise RuntimeError when absent:
-# `xex2`'s `Option<T>` is propagated as a typed error rather than a
-# silent default. Catch or use .get-style wrappers yourself.
-try:
-    print(f"entry_point:   {x.entry_point:#010x}")
-except RuntimeError:
-    print("no entry point set")
+for library in xex.imports:
+    print(library.name, library.record_count)
 
-# ExecutionInfo-derived fields.
-for field in ("title_id", "version", "disc_number", "disc_count"):
-    try:
-        print(f"{field:14s} {getattr(x, field)!r}")
-    except RuntimeError:
-        pass
-
-# Fixed-size byte fields come back as `bytes`.
-print(f"image_hash:    {x.image_hash.hex()}")
-print(f"rsa_signature: {len(x.rsa_signature)} bytes")
-
-# Imports / resources are iterable.
-for lib in (x.imports()[i] for i in range(len(x.imports()))):
-    print(f"import: {lib.name} v{lib.version:#010x} ({len(lib)} records)")
-
-# Modify: strip restrictions, get a re-signed XEX back as bytes.
-limits = xex2.Xex2RemoveLimits.all()
-open("game-unlocked.xex", "wb").write(x.modify(limits))
-
-# Extract the decrypted / decompressed PE.
-open("game.pe", "wb").write(x.extract_basefile())
+pe = bytes(xex.extract_basefile())
+patched = bytes(xex.modify(xex2.RemoveLimits.all()))
 ```
 
-### Surface
+Byte results are `xex2.Bytes` objects. `bytes()` copies them into a Python `bytes`.
 
-- **Always present:** `load_address`, `image_size`, `header_size`,
-  `page_descriptor_count`, `info_size`, `image_flags`,
-  `import_table_count`, `export_table_address`, `game_regions`,
-  `allowed_media_types`, `module_flags`, `data_offset`,
-  `security_offset`, `optional_header_count`.
-- **Optional scalars** (raise on absence): `entry_point`,
-  `original_base_address`, `default_stack_size`, `default_heap_size`,
-  `default_fs_cache_size`, `date_range_not_before`,
-  `date_range_not_after`, `bounding_path`.
-- **ExecutionInfo** (raise on absence): `title_id`, `exec_media_id`,
-  `version`, `base_version`, `platform`, `executable_table`,
-  `disc_number`, `disc_count`, `savegame_id`.
-- **FileFormatInfo** (raise on absence): `compression_type`,
-  `encryption_type`, `window_size`.
-- **Fixed-size bytes:** `image_hash` (20), `import_table_hash` (20),
-  `header_hash` (20), `media_id` (16), `file_key` (16),
-  `rsa_signature` (256).
-- **Collections:** `imports()` -> `Xex2Imports`, `resources()` ->
-  `Xex2Resources`. Both support `len()`, `[i]`, and `get(i)`; OOB
-  indices raise `RuntimeError`.
-- **Operations:** `extract_basefile()` -> `bytes` (decrypted/decompressed
-  PE); `modify(Xex2RemoveLimits)` -> `bytes` (re-signed XEX with the
-  requested restrictions stripped).
+A failed call raises `Exception` with an `xex2.Error` as its argument. `str()` of the exception gives the message.
 
-## Tests
+## Building from source
+
+The extension is generated. [Diplomat](https://rust-diplomat.github.io/diplomat/) reads the bridge in [`crates/ffi`](../../crates/ffi/) and writes the [nanobind](https://github.com/wjakob/nanobind) sources, which link against the bridge as a static library.
+
+You need Rust, CMake, [uv](https://docs.astral.sh/uv/) and this revision of `diplomat-tool`:
 
 ```sh
+cargo install diplomat-tool --git https://github.com/rust-diplomat/diplomat --rev 13e37944b8 --locked
+```
+
+From the workspace root:
+
+```sh
+cargo build -p acceleration_ffi --release
+python3 bindings/python/generate.py
 cd bindings/python
+uv sync --reinstall-package xex2
 uv run pytest
 ```
 
-Tests that need a real fixture (`xex_files/afplayer.xex`) skip when the
-file isn't present so a fresh clone still runs the suite.
+Run all four steps again after you change the bridge.

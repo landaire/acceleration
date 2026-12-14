@@ -4639,38 +4639,38 @@ cargo.rust_library(
 
 alias(
     name = "diplomat",
-    actual = ":diplomat-0.15",
+    actual = ":diplomat-0.17",
     visibility = ["PUBLIC"],
 )
 
 cargo.http_archive(
-    name = "diplomat-0.15.0.crate",
-    sha256 = "7935649d00000f5c5d735448ad3dc07b9738160727017914cf42138b8e8e6611",
-    strip_prefix = "diplomat-0.15.0",
-    urls = ["https://static.crates.io/crates/diplomat/0.15.0/download"],
+    name = "diplomat-0.17.0.crate",
+    sha256 = "61a80510e6103d35c5cd031c0e3f21165b32742c301ee3dafdbb5904c6dca46a",
+    strip_prefix = "diplomat-0.17.0",
+    urls = ["https://static.crates.io/crates/diplomat/0.17.0/download"],
     visibility = [],
 )
 
 cargo.rust_library(
-    name = "diplomat-0.15",
-    srcs = [":diplomat-0.15.0.crate"],
+    name = "diplomat-0.17",
+    srcs = [":diplomat-0.17.0.crate"],
     crate = "diplomat",
-    crate_root = "diplomat-0.15.0.crate/src/lib.rs",
+    crate_root = "diplomat-0.17.0.crate/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_BIN_NAME": "diplomat",
         "CARGO_CRATE_NAME": "diplomat",
-        "CARGO_MANIFEST_DIR": "diplomat-0.15.0.crate",
+        "CARGO_MANIFEST_DIR": "diplomat-0.17.0.crate",
         "CARGO_PKG_AUTHORS": "Shadaj Laddad <shadaj@users.noreply.github.com>:Manish Goregaokar <manishsmail@gmail.com>:Quinn Okabayashi <QnnOkabayashi@users.noreply.github.com>",
         "CARGO_PKG_DESCRIPTION": "The diplomat FFI generation macro",
         "CARGO_PKG_HOMEPAGE": "",
         "CARGO_PKG_NAME": "diplomat",
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/rust-diplomat/diplomat",
-        "CARGO_PKG_RUST_VERSION": "1.81",
-        "CARGO_PKG_VERSION": "0.15.0",
+        "CARGO_PKG_RUST_VERSION": "1.88",
+        "CARGO_PKG_VERSION": "0.17.0",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "15",
+        "CARGO_PKG_VERSION_MINOR": "17",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
@@ -4682,37 +4682,37 @@ cargo.rust_library(
     proc_macro = True,
     visibility = [],
     deps = [
-        ":diplomat_core-0.15",
+        ":diplomat_core-0.17",
         ":proc-macro2-1",
         ":quote-1",
-        ":syn-2",
+        ":syn-3",
     ],
 )
 
 alias(
     name = "diplomat-runtime",
-    actual = ":diplomat-runtime-0.15",
+    actual = ":diplomat-runtime-0.16",
     visibility = ["PUBLIC"],
 )
 
 cargo.http_archive(
-    name = "diplomat-runtime-0.15.2.crate",
-    sha256 = "25b2f28ba90d2ffa95a531ea479769d4a6b2f5f187cd76ab5fd3bdcd64b3603e",
-    strip_prefix = "diplomat-runtime-0.15.2",
-    urls = ["https://static.crates.io/crates/diplomat-runtime/0.15.2/download"],
+    name = "diplomat-runtime-0.16.1.crate",
+    sha256 = "d9d981121ba76150987fda68185b37853c0b928a55dfdc28897348cd068440be",
+    strip_prefix = "diplomat-runtime-0.16.1",
+    urls = ["https://static.crates.io/crates/diplomat-runtime/0.16.1/download"],
     visibility = [],
 )
 
 cargo.rust_library(
-    name = "diplomat-runtime-0.15",
-    srcs = [":diplomat-runtime-0.15.2.crate"],
+    name = "diplomat-runtime-0.16",
+    srcs = [":diplomat-runtime-0.16.1.crate"],
     crate = "diplomat_runtime",
-    crate_root = "diplomat-runtime-0.15.2.crate/src/lib.rs",
+    crate_root = "diplomat-runtime-0.16.1.crate/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_BIN_NAME": "diplomat_runtime",
         "CARGO_CRATE_NAME": "diplomat_runtime",
-        "CARGO_MANIFEST_DIR": "diplomat-runtime-0.15.2.crate",
+        "CARGO_MANIFEST_DIR": "diplomat-runtime-0.16.1.crate",
         "CARGO_PKG_AUTHORS": "Shadaj Laddad <shadaj@users.noreply.github.com>:Manish Goregaokar <manishsmail@gmail.com>:Quinn Okabayashi <QnnOkabayashi@users.noreply.github.com>",
         "CARGO_PKG_DESCRIPTION": "Common runtime utilities used by diplomat codegen",
         "CARGO_PKG_HOMEPAGE": "",
@@ -4720,10 +4720,10 @@ cargo.rust_library(
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/rust-diplomat/diplomat",
         "CARGO_PKG_RUST_VERSION": "1.88",
-        "CARGO_PKG_VERSION": "0.15.2",
+        "CARGO_PKG_VERSION": "0.16.1",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "15",
-        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_MINOR": "16",
+        "CARGO_PKG_VERSION_PATCH": "1",
         "CARGO_PKG_VERSION_PRE": "",
     },
     platform = {
@@ -4735,33 +4735,33 @@ cargo.rust_library(
 )
 
 cargo.http_archive(
-    name = "diplomat_core-0.15.0.crate",
-    sha256 = "9cf41b94101a4bce993febaf0098092b0bb31deaf0ecaf6e0a2562465f61b383",
-    strip_prefix = "diplomat_core-0.15.0",
-    urls = ["https://static.crates.io/crates/diplomat_core/0.15.0/download"],
+    name = "diplomat_core-0.17.0.crate",
+    sha256 = "bfa5c594efd1d097105255fc325c430a517c97b7b7c69f8727f653593e1ce726",
+    strip_prefix = "diplomat_core-0.17.0",
+    urls = ["https://static.crates.io/crates/diplomat_core/0.17.0/download"],
     visibility = [],
 )
 
 cargo.rust_library(
-    name = "diplomat_core-0.15",
-    srcs = [":diplomat_core-0.15.0.crate"],
+    name = "diplomat_core-0.17",
+    srcs = [":diplomat_core-0.17.0.crate"],
     crate = "diplomat_core",
-    crate_root = "diplomat_core-0.15.0.crate/src/lib.rs",
+    crate_root = "diplomat_core-0.17.0.crate/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_BIN_NAME": "diplomat_core",
         "CARGO_CRATE_NAME": "diplomat_core",
-        "CARGO_MANIFEST_DIR": "diplomat_core-0.15.0.crate",
+        "CARGO_MANIFEST_DIR": "diplomat_core-0.17.0.crate",
         "CARGO_PKG_AUTHORS": "Shadaj Laddad <shadaj@users.noreply.github.com>:Manish Goregaokar <manishsmail@gmail.com>:Quinn Okabayashi <QnnOkabayashi@users.noreply.github.com>",
         "CARGO_PKG_DESCRIPTION": "Shared utilities between Diplomat macros and code generation",
         "CARGO_PKG_HOMEPAGE": "",
         "CARGO_PKG_NAME": "diplomat_core",
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/rust-diplomat/diplomat",
-        "CARGO_PKG_RUST_VERSION": "1.81",
-        "CARGO_PKG_VERSION": "0.15.0",
+        "CARGO_PKG_RUST_VERSION": "1.88",
+        "CARGO_PKG_VERSION": "0.17.0",
         "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "15",
+        "CARGO_PKG_VERSION_MINOR": "17",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
@@ -4777,7 +4777,7 @@ cargo.rust_library(
         ":serde-1",
         ":smallvec-1",
         ":strck-1",
-        ":syn-2",
+        ":syn-3",
     ],
 )
 
@@ -13882,6 +13882,7 @@ cargo.rust_library(
     features = [
         "default",
         "proc-macro",
+        "span-locations",
     ],
     platform = {
         "linux-x86_64": dict(),
@@ -13919,6 +13920,7 @@ cargo.rust_binary(
     features = [
         "default",
         "proc-macro",
+        "span-locations",
     ],
     platform = {
         "linux-x86_64": dict(),
@@ -13947,6 +13949,7 @@ buildscript_run(
     features = [
         "default",
         "proc-macro",
+        "span-locations",
     ],
     platform = {
         "linux-x86_64": dict(),
@@ -17567,6 +17570,7 @@ cargo.rust_library(
         "clone-impls",
         "default",
         "derive",
+        "extra-traits",
         "full",
         "parsing",
         "printing",
