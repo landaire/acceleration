@@ -44,6 +44,8 @@ pub enum WriteCommand {
 		/// Path of the new directory in the volume
 		path: String,
 		#[command(flatten)]
+		time: Time,
+		#[command(flatten)]
 		force: Force,
 	},
 	/// Copy a host file into the volume, replacing a file of the same name
@@ -52,6 +54,8 @@ pub enum WriteCommand {
 		host_file: PathBuf,
 		/// Path of the file in the volume
 		path: String,
+		#[command(flatten)]
+		time: Time,
 		#[command(flatten)]
 		force: Force,
 	},
@@ -92,6 +96,24 @@ pub struct Force {
 	/// Change the volume even though its listing failed integrity checks
 	#[arg(long)]
 	pub force: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Args)]
+pub struct Time {
+	/// Time of the entry in seconds since 1970-01-01 00:00:00, in place of the host clock, for
+	/// images that do not depend on when they were written
+	#[arg(long, value_name = "UNIX_SECONDS", allow_negative_numbers = true)]
+	pub time: Option<i64>,
+}
+
+impl Time {
+	/// The timestamp of a new or replaced entry: `--time`, or the host clock.
+	fn timestamp(self) -> Result<Timestamp, FatxToolError> {
+		match self.time {
+			Some(seconds) => Timestamp::from_unix(seconds, 0).ok_or(FatxToolError::TimeOutOfRange { seconds }),
+			None => Timestamp::from_system_time(SystemTime::now()).ok_or(FatxToolError::ClockOutOfRange),
+		}
+	}
 }
 
 /// An image file opened for reading and writing.
@@ -212,13 +234,12 @@ where
 	let mut volume = location.open(source)?;
 	check_integrity(&volume, source, session, request_force.force)?;
 
-	let now = Timestamp::from_system_time(SystemTime::now()).ok_or(FatxToolError::ClockOutOfRange)?;
 	let request = match command {
 		WriteCommand::Format(_) => unreachable!("format runs without a volume"),
-		WriteCommand::Mkdir { path, .. } => Request::create_directory(path, now),
-		WriteCommand::Put { path, .. } => {
+		WriteCommand::Mkdir { path, time, .. } => Request::create_directory(path, time.timestamp()?),
+		WriteCommand::Put { path, time, .. } => {
 			let data = host_data.as_deref().expect("put reads its host file");
-			Request::write_file(path, data, WriteMode::Replace, now)
+			Request::write_file(path, data, WriteMode::Replace, time.timestamp()?)
 		}
 		WriteCommand::Rm { path, .. } => Request::remove(path),
 		WriteCommand::Mv { from, to, .. } => Request::rename(from, to),

@@ -135,6 +135,28 @@ fn alternate_partition_round_trip() {
 }
 
 #[test]
+fn time_replaces_the_host_clock() {
+	let directory = Directory::new("time");
+	let image = directory.image("volume.bin", LENGTH);
+	let image = path(&image);
+	let host = directory.join("host.bin");
+	fs::write(&host, b"data").unwrap();
+	stdout(&[image, "format", "--serial", "1"]);
+
+	// 2001-09-09 01:46:40 UTC.
+	stdout(&[image, "mkdir", "/Content", "--time", "1000000000"]);
+	stdout(&[image, "put", path(&host), "/Content/a.bin", "--time", "1000000000"]);
+	let listing = stdout(&[image, "list", "--long"]);
+	for line in listing.lines() {
+		assert_eq!(line.matches("2001-09-09 01:46:40").count(), 3, "{listing}");
+	}
+	assert_eq!(listing.lines().count(), 2, "{listing}");
+
+	let error = failure(&[image, "mkdir", "/old", "--time", "0"]);
+	assert!(error.contains("--time 0 is outside the years 1980 to 2107"), "{error}");
+}
+
+#[test]
 fn format_keeps_an_existing_volume_without_force() {
 	let directory = Directory::new("format-force");
 	let image = directory.image("volume.bin", LENGTH);

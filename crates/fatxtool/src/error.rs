@@ -138,6 +138,8 @@ pub enum FatxToolError {
 	VolumeExists { offset: u64 },
 	#[error("the host clock is outside the years 1980 to 2107 that a FATX timestamp holds")]
 	ClockOutOfRange,
+	#[error("--time {seconds} is outside the years 1980 to 2107 that a FATX timestamp holds")]
+	TimeOutOfRange { seconds: i64 },
 }
 
 /// A failure of a command on the partitions of a whole device.

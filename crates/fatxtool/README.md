@@ -98,6 +98,7 @@ fatxtool /tmp/blank.bin format --cluster-size 0x4000
 ```
 
 - `put` replaces a file of the same name, and `rm` deletes a file or an empty directory.
+- `mkdir` and `put` stamp the entry with the host clock, or with `--time <seconds since 1970>`, so that images written at different times are byte for byte the same.
 - Names are 1 to 42 characters, match without regard to case, and may not hold control characters or `" * + , / : ; < = > ? \ |`. A path is at most 250 characters, and a directory holds at most 4096 records.
 - A deleted file keeps its record until a new entry in that directory takes the slot, so `recover` works on it until then.
 - `format` writes an empty volume over the selected range the way the console formats one, with 16 KiB clusters and a serial number from the clock unless you give `--cluster-size` or `--serial`. It refuses to replace an existing volume without `--force`.
