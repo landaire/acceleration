@@ -19,8 +19,8 @@ in
 
   packages = [
     rustToolchain
-    # One of its tests fails on darwin.
-    (pkgs.reindeer.overrideAttrs { doCheck = false; })
+    # One of its tests fails on darwin; elsewhere use the binary cache build.
+    (if pkgs.stdenv.hostPlatform.isDarwin then pkgs.reindeer.overrideAttrs { doCheck = false; } else pkgs.reindeer)
     pkgs.python3
   ];
 

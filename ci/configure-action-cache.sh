@@ -16,5 +16,5 @@ cat >"$root/.buckconfig.local" <<CONFIG
   execution_platforms = root//platforms:cached
 
 [action_cache]
-  host_tools = $ImageOS-$ImageVersion-$RUNNER_ARCH
+  host_tools = ${ImageOS:-unknown}-${ImageVersion:-unknown}-${RUNNER_ARCH:-unknown}
 CONFIG

@@ -27,12 +27,17 @@ jobs:
   unix:
     name: ${{ matrix.target }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
           - os: macos-15
             target: aarch64-apple-darwin
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -98,8 +103,16 @@ jobs:
           path: dist/*
 
   windows:
-    name: x86_64-pc-windows-msvc
-    runs-on: windows-latest
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -132,9 +145,10 @@ jobs:
         working-directory: C:\a
         env:
           VERSION: ${{ inputs.version }}
+          TARGET: ${{ matrix.target }}
         run: >-
           python build_defs/package_release.py
-          --version $env:VERSION --target x86_64-pc-windows-msvc
+          --version $env:VERSION --target $env:TARGET
           --out-dir $env:GITHUB_WORKSPACE\dist
 
       - name: Package the desktop app
@@ -142,14 +156,15 @@ jobs:
         working-directory: C:\a
         env:
           VERSION: ${{ inputs.version }}
+          TARGET: ${{ matrix.target }}
           REF: ${{ inputs.ref }}
         run: >-
           python build_defs/package_app.py
-          --version $env:VERSION --target x86_64-pc-windows-msvc
+          --version $env:VERSION --target $env:TARGET
           --revision $($env:REF.Substring(0, 12))
           --out-dir $env:GITHUB_WORKSPACE\dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: acceleration-x86_64-pc-windows-msvc
+          name: acceleration-${{ matrix.target }}
           path: dist/*

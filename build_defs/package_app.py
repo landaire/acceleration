@@ -7,10 +7,14 @@ Usage: build_defs/package_app.py --version VERSION --target TRIPLE
 
 Runs from the repository root on the platform it packages for:
 - x86_64-unknown-linux-gnu: `Acceleration-VERSION-x86_64.flatpak`, a single-file Flatpak bundle.
-  Needs `flatpak` with the org.freedesktop.Platform runtime and org.freedesktop.Sdk of
-  FLATPAK_BRANCH installed.
+- aarch64-unknown-linux-gnu: `Acceleration-VERSION-aarch64.flatpak`, a single-file Flatpak bundle.
+  Both Linux bundles need `flatpak` with the org.freedesktop.Platform runtime and
+  org.freedesktop.Sdk of FLATPAK_BRANCH installed.
 - aarch64-apple-darwin: `Acceleration-VERSION-macos-arm64.dmg` holding `Acceleration.app`.
+- x86_64-apple-darwin: `Acceleration-VERSION-macos-x86_64.dmg` holding `Acceleration.app`.
 - x86_64-pc-windows-msvc: `Acceleration-VERSION-windows-x86_64-portable.zip` holding an
+  `Acceleration` directory with `Acceleration.exe`.
+- aarch64-pc-windows-msvc: `Acceleration-VERSION-windows-arm64-portable.zip` holding an
   `Acceleration` directory with `Acceleration.exe`.
 
 The window title shows the build date and revision, passed to the build as Buck2 config.
@@ -85,19 +89,19 @@ def default_revision():
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def check_linux_binary(binary):
+def check_linux_binary(binary, loader):
     """A Flatpak runtime has the standard loader and no Nix store, so the executable must name
     the standard loader and carry no runpath (a Nix dev shell adds one)."""
     headers = run("readelf", "-l", "-d", str(binary), capture_output=True, text=True).stdout
-    if "/lib64/ld-linux-x86-64.so.2" not in headers:
-        sys.exit(f"error: {binary} does not use the standard loader /lib64/ld-linux-x86-64.so.2")
+    if loader not in headers:
+        sys.exit(f"error: {binary} does not use the standard loader {loader}")
     if "(RUNPATH)" in headers or "(RPATH)" in headers:
         if shutil.which("patchelf") is None:
             sys.exit(f"error: {binary} has a runpath and patchelf is not installed to remove it")
         run("patchelf", "--remove-rpath", str(binary))
 
 
-def package_flatpak(binary, version, out_dir):
+def package_flatpak(binary, version, out_dir, arch):
     with tempfile.TemporaryDirectory() as scratch:
         scratch = Path(scratch)
         build_dir = scratch / "build"
@@ -105,6 +109,7 @@ def package_flatpak(binary, version, out_dir):
         run(
             "flatpak",
             "build-init",
+            f"--arch={arch}",
             str(build_dir),
             APP_ID,
             "org.freedesktop.Sdk",
@@ -135,9 +140,9 @@ def package_flatpak(binary, version, out_dir):
             "--filesystem=host",
             f"--command={LINUX_COMMAND}",
         )
-        run("flatpak", "build-export", str(repo), str(build_dir))
-        bundle = out_dir / f"{APP_NAME}-{version}-x86_64.flatpak"
-        run("flatpak", "build-bundle", str(repo), str(bundle), APP_ID)
+        run("flatpak", "build-export", f"--arch={arch}", str(repo), str(build_dir))
+        bundle = out_dir / f"{APP_NAME}-{version}-{arch}.flatpak"
+        run("flatpak", "build-bundle", f"--arch={arch}", str(repo), str(bundle), APP_ID)
     return bundle
 
 
@@ -150,7 +155,7 @@ def check_macos_binary(binary):
         sys.exit(f"error: {binary} loads libraries macOS does not provide: {', '.join(foreign)}")
 
 
-def package_macos(binary, version, out_dir):
+def package_macos(binary, version, out_dir, arch):
     with tempfile.TemporaryDirectory() as scratch:
         scratch = Path(scratch)
         app = scratch / f"{APP_NAME}.app"
@@ -194,7 +199,7 @@ def package_macos(binary, version, out_dir):
         with open(contents / "Info.plist", "wb") as plist:
             plistlib.dump(info, plist)
 
-        image = out_dir / f"{APP_NAME}-{version}-macos-arm64.dmg"
+        image = out_dir / f"{APP_NAME}-{version}-macos-{arch}.dmg"
         # hdiutil's estimate from -srcfolder can leave the image too small, so size it from the
         # bundle with headroom.
         megabytes = sum(path.stat().st_size for path in app.rglob("*") if path.is_file()) // (1 << 20)
@@ -215,8 +220,8 @@ def package_macos(binary, version, out_dir):
     return image
 
 
-def package_windows(binary, version, out_dir):
-    archive = out_dir / f"{APP_NAME}-{version}-windows-x86_64-portable.zip"
+def package_windows(binary, version, out_dir, arch):
+    archive = out_dir / f"{APP_NAME}-{version}-windows-{arch}-portable.zip"
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as out:
         out.write(binary, f"{APP_NAME}/{APP_NAME}.exe")
         for document in DOCUMENTS:
@@ -244,9 +249,30 @@ def main():
     args = parser.parse_args()
 
     packagers = {
-        "x86_64-unknown-linux-gnu": (check_linux_binary, package_flatpak),
-        "aarch64-apple-darwin": (check_macos_binary, package_macos),
-        "x86_64-pc-windows-msvc": (None, package_windows),
+        "x86_64-unknown-linux-gnu": (
+            lambda binary: check_linux_binary(binary, "/lib64/ld-linux-x86-64.so.2"),
+            lambda binary, version, out_dir: package_flatpak(binary, version, out_dir, "x86_64"),
+        ),
+        "aarch64-unknown-linux-gnu": (
+            lambda binary: check_linux_binary(binary, "/lib/ld-linux-aarch64.so.1"),
+            lambda binary, version, out_dir: package_flatpak(binary, version, out_dir, "aarch64"),
+        ),
+        "aarch64-apple-darwin": (
+            check_macos_binary,
+            lambda binary, version, out_dir: package_macos(binary, version, out_dir, "arm64"),
+        ),
+        "x86_64-apple-darwin": (
+            check_macos_binary,
+            lambda binary, version, out_dir: package_macos(binary, version, out_dir, "x86_64"),
+        ),
+        "x86_64-pc-windows-msvc": (
+            None,
+            lambda binary, version, out_dir: package_windows(binary, version, out_dir, "x86_64"),
+        ),
+        "aarch64-pc-windows-msvc": (
+            None,
+            lambda binary, version, out_dir: package_windows(binary, version, out_dir, "arm64"),
+        ),
     }
     if args.target not in packagers:
         sys.exit(f"error: no desktop package for {args.target}")

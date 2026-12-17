@@ -9,6 +9,23 @@ RUST_RELEASE = "1.98.0"
 # os -> cpu -> host triple and component archives.
 RUST_HOSTS = {
     "linux": {
+        "arm64": {
+            "triple": "aarch64-unknown-linux-gnu",
+            "archives": {
+                "rustc": {
+                    "sha256": "00590657f2356d7163ca5ef295283523974c340fa21bb94b420ce794f29b358c",
+                    "url": "https://static.rust-lang.org/dist/2026-08-20/rustc-1.98.0-aarch64-unknown-linux-gnu.tar.xz",
+                },
+                "rust-std": {
+                    "sha256": "a36f7ac98af20ef0ba6368aace0345efabbebaef7962eba99f47190fd256162d",
+                    "url": "https://static.rust-lang.org/dist/2026-08-20/rust-std-1.98.0-aarch64-unknown-linux-gnu.tar.xz",
+                },
+                "clippy-preview": {
+                    "sha256": "bc9b5636170e4b067794bfb8962c6f22b2aee5cb7358f4d9523072bb2976062a",
+                    "url": "https://static.rust-lang.org/dist/2026-08-20/clippy-1.98.0-aarch64-unknown-linux-gnu.tar.xz",
+                },
+            },
+        },
         "x86_64": {
             "triple": "x86_64-unknown-linux-gnu",
             "archives": {
@@ -45,8 +62,42 @@ RUST_HOSTS = {
                 },
             },
         },
+        "x86_64": {
+            "triple": "x86_64-apple-darwin",
+            "archives": {
+                "rustc": {
+                    "sha256": "c82d8f536955a9d6fc4465637fce5dcacf1d3913a98b5eb7edd9ead5a8b3f509",
+                    "url": "https://static.rust-lang.org/dist/2026-08-20/rustc-1.98.0-x86_64-apple-darwin.tar.xz",
+                },
+                "rust-std": {
+                    "sha256": "8923fa9d0e0407b8a492e59d568e7aceff75949e1eee2e3e1b60e174373890cb",
+                    "url": "https://static.rust-lang.org/dist/2026-08-20/rust-std-1.98.0-x86_64-apple-darwin.tar.xz",
+                },
+                "clippy-preview": {
+                    "sha256": "e4c976879ad68e093522c1079a6c45beb1cdad059fe5b564f8c3950e1a4e0758",
+                    "url": "https://static.rust-lang.org/dist/2026-08-20/clippy-1.98.0-x86_64-apple-darwin.tar.xz",
+                },
+            },
+        },
     },
     "windows": {
+        "arm64": {
+            "triple": "aarch64-pc-windows-msvc",
+            "archives": {
+                "rustc": {
+                    "sha256": "5c47ea5a6b04ac437530be856d65d3aac04e4e54c4668e632f7ed203570e4ead",
+                    "url": "https://static.rust-lang.org/dist/2026-08-20/rustc-1.98.0-aarch64-pc-windows-msvc.tar.xz",
+                },
+                "rust-std": {
+                    "sha256": "df28cbf39697dfbfac0633814b56c1ca6f07fd32a70ab2074cb095f3871ae338",
+                    "url": "https://static.rust-lang.org/dist/2026-08-20/rust-std-1.98.0-aarch64-pc-windows-msvc.tar.xz",
+                },
+                "clippy-preview": {
+                    "sha256": "dda638c196ad00b9eccc1b1a188efdb22015a54b3765006c06852476318f9657",
+                    "url": "https://static.rust-lang.org/dist/2026-08-20/clippy-1.98.0-aarch64-pc-windows-msvc.tar.xz",
+                },
+            },
+        },
         "x86_64": {
             "triple": "x86_64-pc-windows-msvc",
             "archives": {
@@ -72,6 +123,19 @@ RUSTFMT_NIGHTLY = "2026-10-14"
 # os -> cpu -> host triple and component archives.
 RUSTFMT_HOSTS = {
     "linux": {
+        "arm64": {
+            "triple": "aarch64-unknown-linux-gnu",
+            "archives": {
+                "rustc": {
+                    "sha256": "a68375b02ba8887e94a1abecebd46bad3a51fd828585d83f32eb1c855ac2143f",
+                    "url": "https://static.rust-lang.org/dist/2026-10-14/rustc-nightly-aarch64-unknown-linux-gnu.tar.xz",
+                },
+                "rustfmt-preview": {
+                    "sha256": "35fe8e3363dfae8ce641967881a97b88be9fad81d4edf6a42b7e5f89c6a06ca4",
+                    "url": "https://static.rust-lang.org/dist/2026-10-14/rustfmt-nightly-aarch64-unknown-linux-gnu.tar.xz",
+                },
+            },
+        },
         "x86_64": {
             "triple": "x86_64-unknown-linux-gnu",
             "archives": {
@@ -100,8 +164,34 @@ RUSTFMT_HOSTS = {
                 },
             },
         },
+        "x86_64": {
+            "triple": "x86_64-apple-darwin",
+            "archives": {
+                "rustc": {
+                    "sha256": "4e57e92f12079bb9fddcf27bf609acc7ab533768314ac8dd6515dea878c9dad0",
+                    "url": "https://static.rust-lang.org/dist/2026-10-14/rustc-nightly-x86_64-apple-darwin.tar.xz",
+                },
+                "rustfmt-preview": {
+                    "sha256": "b7e66bb99bc4fdeeb6fe4a0899abc44402669ae7119d0afaa5b07718db9e1362",
+                    "url": "https://static.rust-lang.org/dist/2026-10-14/rustfmt-nightly-x86_64-apple-darwin.tar.xz",
+                },
+            },
+        },
     },
     "windows": {
+        "arm64": {
+            "triple": "aarch64-pc-windows-msvc",
+            "archives": {
+                "rustc": {
+                    "sha256": "81c4684b2e3df18a6828318701ad2922336e6f862fcd990b3c5a452bddfc760a",
+                    "url": "https://static.rust-lang.org/dist/2026-10-14/rustc-nightly-aarch64-pc-windows-msvc.tar.xz",
+                },
+                "rustfmt-preview": {
+                    "sha256": "4d7b8c59a4e9a64654c47c1f909af0427a799e50f8712ae7e64ca415a4f85dce",
+                    "url": "https://static.rust-lang.org/dist/2026-10-14/rustfmt-nightly-aarch64-pc-windows-msvc.tar.xz",
+                },
+            },
+        },
         "x86_64": {
             "triple": "x86_64-pc-windows-msvc",
             "archives": {

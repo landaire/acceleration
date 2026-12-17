@@ -4,6 +4,7 @@ load("@prelude//toolchains:genrule.bzl", "system_genrule_toolchain")
 load("@prelude//toolchains:python.bzl", "remote_python_toolchain")
 load("@prelude//toolchains:remote_test_execution.bzl", "remote_test_execution_toolchain")
 load(":cxx.bzl", "path_cxx_tools")
+load(":msvc_arm64.bzl", "find_msvc_arm64_tools")
 load(":rust.bzl", "release_tool", "rust_release", "rust_release_toolchain")
 
 export_file(
@@ -79,6 +80,16 @@ path_cxx_tools(
     linker_type = "darwin",
 )
 
+python_bootstrap_binary(
+    name = "msvc-arm64-vswhere",
+    main = "msvc_arm64.py",
+)
+
+find_msvc_arm64_tools(
+    name = "windows-arm64-msvc-tools",
+    target_compatible_with = ["prelude//os:windows", "prelude//cpu:arm64"],
+)
+
 # Host C and C++ tools: the drivers on PATH (Xcode's clang on macOS) and
 # the Visual Studio build tools on Windows. They link Rust executables and
 # compile the C sources of some third-party crates.
@@ -87,7 +98,10 @@ cxx_tools_info_toolchain(
     cxx_tools_info = select({
         "prelude//os:linux": ":linux-cxx-tools",
         "prelude//os:macos": ":macos-cxx-tools",
-        "prelude//os:windows": "prelude//toolchains/msvc:msvc_tools",
+        "prelude//os:windows": select({
+            "prelude//cpu:arm64": ":windows-arm64-msvc-tools",
+            "prelude//cpu:x86_64": "prelude//toolchains/msvc:msvc_tools",
+        }),
     }),
     visibility = ["PUBLIC"],
 )
