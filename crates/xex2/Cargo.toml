@@ -19,11 +19,11 @@ bitflags = { workspace = true }
 sha-1 = { workspace = true }
 thiserror = { workspace = true }
 num_enum = { workspace = true }
-xenon_lzx = { version = "0.5", path = "../xenon_lzx" }
+xenon_lzx = { version = "0.6", path = "../xenon_lzx" }
 lzxc = { version = "0.2", path = "../lzxc" }
 rootcause = "0.12"
-xecrypt = { version = "0.5", path = "../xecrypt" }
-xenon_types = { version = "0.5", path = "../xenon_types" }
+xecrypt = { version = "0.6", path = "../xecrypt" }
+xenon_types = { version = "0.6", path = "../xenon_types" }
 jiff = { workspace = true, optional = true }
 
 [dev-dependencies]

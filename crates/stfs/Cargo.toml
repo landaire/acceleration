@@ -22,14 +22,14 @@ vfs = ["dep:vfs"]
 async-vfs = ["vfs", "vfs/async-vfs", "dep:async-trait", "dep:futures"]
 
 [dependencies]
-xenon_io = { version = "0.5", path = "../xenon_io" }
+xenon_io = { version = "0.6", path = "../xenon_io" }
 sha-1 = { workspace = true }
 thiserror = { workspace = true }
 byteorder = { workspace = true }
 num_enum = { workspace = true }
 serde = { workspace = true }
-xecrypt = { version = "0.5", path = "../xecrypt", features = ["serde"] }
-xenon_types = { version = "0.5", path = "../xenon_types" }
+xecrypt = { version = "0.6", path = "../xecrypt", features = ["serde"] }
+xenon_types = { version = "0.6", path = "../xenon_types" }
 base64 = { workspace = true, optional = true }
 vfs = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }

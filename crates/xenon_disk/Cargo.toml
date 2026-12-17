@@ -15,9 +15,9 @@ include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
 fskit = { workspace = true }
 sha-1 = { workspace = true }
 thiserror = { workspace = true }
-xecrypt = { version = "0.5", path = "../xecrypt" }
-xenon_io = { version = "0.5", path = "../xenon_io" }
-xenon_types = { version = "0.5", path = "../xenon_types" }
+xecrypt = { version = "0.6", path = "../xecrypt" }
+xenon_io = { version = "0.6", path = "../xenon_io" }
+xenon_types = { version = "0.6", path = "../xenon_types" }
 
 [dev-dependencies]
 futures = { workspace = true }

@@ -13,23 +13,23 @@ categories = ["parser-implementations"]
 include = ["src/**", "README.md", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [dependencies]
-xenon_io = { version = "0.5", path = "../xenon_io" }
+xenon_io = { version = "0.6", path = "../xenon_io" }
 sha-1 = { workspace = true }
 thiserror = { workspace = true }
 byteorder = { workspace = true }
 num_enum = { workspace = true }
 serde = { workspace = true }
-stfs = { version = "0.5", path = "../stfs", features = ["vfs"] }
-svod = { version = "0.5", path = "../svod", features = ["vfs"] }
-xecrypt = { version = "0.5", path = "../xecrypt", features = ["serde"] }
-xenon_types = { version = "0.5", path = "../xenon_types" }
+stfs = { version = "0.6", path = "../stfs", features = ["vfs"] }
+svod = { version = "0.6", path = "../svod", features = ["vfs"] }
+xecrypt = { version = "0.6", path = "../xecrypt", features = ["serde"] }
+xenon_types = { version = "0.6", path = "../xenon_types" }
 
 [dev-dependencies]
-gdf = { version = "0.5", path = "../gdf", features = ["test-image"] }
+gdf = { version = "0.6", path = "../gdf", features = ["test-image"] }
 rsa = "0.9.10"
 vfs = { workspace = true }
-xenon_io = { version = "0.5", path = "../xenon_io" }
+xenon_io = { version = "0.6", path = "../xenon_io" }
 insta = { workspace = true, features = ["json"] }
 serde_json = "1.0"
-xenon_types = { version = "0.5", path = "../xenon_types" }
-xex2 = { version = "0.5", path = "../xex2" }
+xenon_types = { version = "0.6", path = "../xenon_types" }
+xex2 = { version = "0.6", path = "../xex2" }

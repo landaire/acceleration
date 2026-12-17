@@ -12,7 +12,7 @@ categories = ["command-line-utilities"]
 include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [dependencies]
-xecrypt = { version = "0.5", path = "../xecrypt" }
+xecrypt = { version = "0.6", path = "../xecrypt" }
 thiserror = { workspace = true }
 clap = { version = "4.6.1", features = ["derive"] }
 

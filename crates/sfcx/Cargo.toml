@@ -22,9 +22,9 @@ serde = ["dep:serde"]
 [dependencies]
 fskit = { workspace = true }
 thiserror = { workspace = true }
-xenon_io = { version = "0.5", path = "../xenon_io" }
+xenon_io = { version = "0.6", path = "../xenon_io" }
 winnow = { version = "1.0.4", default-features = false, features = ["binary", "parser"] }
-xecrypt = { version = "0.5", path = "../xecrypt" }
+xecrypt = { version = "0.6", path = "../xecrypt" }
 clap = { version = "4.6.1", features = ["derive"], optional = true }
 vfs = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }

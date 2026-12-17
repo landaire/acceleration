@@ -16,9 +16,9 @@ include = ["src/**", "README.md", "!src/**/snapshots/**", "!src/**/tests.rs"]
 dhat = ["dep:dhat"]
 
 [dependencies]
-sfcx = { version = "0.5", path = "../sfcx", features = ["clap"] }
-xenon_fatx = { version = "0.5", path = "../fatx" }
-fatxtool = { version = "0.5", path = "../fatxtool" }
+sfcx = { version = "0.6", path = "../sfcx", features = ["clap"] }
+xenon_fatx = { version = "0.6", path = "../fatx" }
+fatxtool = { version = "0.6", path = "../fatxtool" }
 thiserror = { workspace = true }
 clap = { version = "4.6.1", features = ["derive"] }
 memmap2 = "0.9.9"

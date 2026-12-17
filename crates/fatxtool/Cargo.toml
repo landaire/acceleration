@@ -13,9 +13,9 @@ categories = ["command-line-utilities", "filesystem"]
 include = ["src/**", "README.md", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [dependencies]
-xenon_fatx = { version = "0.5", path = "../fatx" }
-xenon_io = { version = "0.5", path = "../xenon_io" }
-xenon_disk = { version = "0.5", path = "../xenon_disk" }
+xenon_fatx = { version = "0.6", path = "../fatx" }
+xenon_io = { version = "0.6", path = "../xenon_io" }
+xenon_disk = { version = "0.6", path = "../xenon_disk" }
 thiserror = { workspace = true }
 clap = { version = "4.6.1", features = ["derive"] }
 anstream = "1.0"

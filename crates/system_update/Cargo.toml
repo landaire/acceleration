@@ -13,11 +13,11 @@ include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
 
 [dependencies]
 rootcause = "0.12"
-stfs = { version = "0.5", path = "../stfs" }
+stfs = { version = "0.6", path = "../stfs" }
 thiserror = { workspace = true }
-xcontent = { version = "0.5", path = "../xcontent" }
-xex2 = { version = "0.5", path = "../xex2" }
+xcontent = { version = "0.6", path = "../xcontent" }
+xex2 = { version = "0.6", path = "../xex2" }
 
 [dev-dependencies]
 memmap2 = "0.9"
-xecrypt = { version = "0.5", path = "../xecrypt" }
+xecrypt = { version = "0.6", path = "../xecrypt" }

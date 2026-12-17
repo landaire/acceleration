@@ -16,10 +16,10 @@ include = ["src/**", "README.md", "!src/**/snapshots/**", "!src/**/tests.rs"]
 dhat = ["dep:dhat"]
 
 [dependencies]
-sfcx = { version = "0.5", path = "../sfcx", features = ["clap"] }
+sfcx = { version = "0.6", path = "../sfcx", features = ["clap"] }
 lzxc = { version = "0.2", path = "../lzxc" }
 lzxd = "0.2"
-xecrypt = { version = "0.5", path = "../xecrypt" }
+xecrypt = { version = "0.6", path = "../xecrypt" }
 anstream = "1.0"
 anstyle = "1.0"
 sha-1 = { workspace = true }

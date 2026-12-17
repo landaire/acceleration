@@ -16,7 +16,7 @@ default = []
 vfs = ["fskit/vfs", "dep:vfs"]
 
 [dependencies]
-xenon_io = { version = "0.5", path = "../xenon_io" }
+xenon_io = { version = "0.6", path = "../xenon_io" }
 fskit = { workspace = true }
 serde = { workspace = true }
 sha-1 = { workspace = true }
@@ -24,7 +24,7 @@ thiserror = { workspace = true }
 vfs = { workspace = true, optional = true }
 
 [dev-dependencies]
-gdf = { version = "0.5", path = "../gdf", features = ["test-image"] }
+gdf = { version = "0.6", path = "../gdf", features = ["test-image"] }
 insta = { workspace = true }
 
 [package.metadata.docs.rs]
