@@ -25,7 +25,7 @@ cargo install xex2ool
 | `xml <file>`                | Dump XEX metadata as XML (matches the legacy `xextool` layout).                                       |
 | `patch <file> [flags]`      | Modify the XEX: image patches, resources, compression, encryption, target machine and restrictions. See below. |
 | `generate-patch <base> <patched> -o OUT` | Generate an XEXP or Suture JSON patch from two XEX files. |
-| `flash <base> [-u UPDATE]... [--filter FIELD=VALUE]... [OPERATION]` | Inspect system flash modules after system updates, in memory, and run `info`, `imports`, `xml`, `idc`, `basefile` or `resources` on the ones you select. See below. |
+| `flash <base> [-u UPDATE]... [--filter FIELD=VALUE]... [OPERATION]` | Inspect system flash modules after system updates, in memory, and run `info`, `imports`, `xml`, `idc`, `basefile`, `xex` or `resources` on the ones you select. See below. |
 
 `info`, `imports` and `flash` accept `-f json` (global flag) to emit JSON
 instead of formatted tables, for scripting, and `-f markdown` to emit
@@ -175,14 +175,15 @@ Each `--filter FIELD=VALUE` keeps the modules that meet it. Repeat it to add con
 | `xml` | `xml` output of the selected module. |
 | `idc [-o OUT]` | An IDC script, written to `<module>.idc` by default. |
 | `basefile [-o OUT] [--headers-output PATH]` | The PE image, written to `<module>.pe` by default. `--headers-output` also writes the rebuilt headers of a virtual XEXP result. |
+| `xex [-o OUT]` | The module's XEX file as its input stores it (a full XEX of the base files or an update), verified, written to `<module>` by default. A virtual XEXP result has no XEX file and fails. |
 | `resources [-o DIR]` | Every resource, written to `DIR` (the current directory by default). |
 
 - Operations produce the output of the top-level command of the same name. Their options match too.
 - In JSON, `info` and `imports` give `{"modules": [...], "unknown": [...], "failures": [...]}`. Each module entry names the module and holds the command's output under `info` or `imports`. Text and Markdown start with a table of the selected modules and title each section with a module name.
 - An operation runs on the modules that match every filter. Modules kept as unknown and modules that fail to verify are listed after its output.
-- `xml`, `idc`, `basefile` and `resources` each produce one artifact, so they need exactly one module. They fail when the filters select none or several, or keep unknown or unverified modules that could also match. Add `--filter name=...` to select one.
+- `xml`, `idc`, `basefile`, `xex` and `resources` each produce one artifact, so they need exactly one module. They fail when the filters select none or several, or keep unknown or unverified modules that could also match. Add `--filter name=...` to select one.
 - `info`, `imports`, `xml` and `idc` read only headers, so only the headers of selected modules are kept. `basefile` and `resources` need the image of the one selected module. A virtual XEXP result is rebuilt from its base file and its patch, which is read again from the update that installed it. A XEX file from an update archive, directory or package is read again from that input.
-- Only `idc`, `basefile` and `resources` write files. Each writes only its own output, at the path you give or the default in the table above. The listing, `info`, `imports` and `xml` write nothing.
+- Only `idc`, `basefile`, `xex` and `resources` write files. Each writes only its own output, at the path you give or the default in the table above. The listing, `info`, `imports` and `xml` write nothing.
 
 ## Image patches and resources
 

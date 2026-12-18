@@ -59,6 +59,11 @@ pub enum FlashError {
 	PatchSourceUnknown { module: String },
 	#[error("update package {package} has no delta patch for {module}")]
 	MissingPatch { package: String, module: String },
+	#[error(
+		"{module} is a virtual XEXP result: the console keeps its base file and delta patch and rebuilds it in \
+		 memory, so no XEX file of it exists"
+	)]
+	NoXexFile { module: String },
 	#[error("update package {package} has no file {file}")]
 	MissingPackageFile { package: String, file: String },
 	#[error("{module} read again from {input} differs from the module the survey read; the input changed")]
@@ -421,6 +426,36 @@ impl<'a> FlashSurvey<'a> {
 		}
 
 		Ok(rebuilt)
+	}
+
+	/// The XEX file of a kept module as its input stores it: a full XEX of
+	/// the base flash files or of an update, or a XEX file outside the flash
+	/// files read again from its input. A virtual XEXP result has no XEX
+	/// file.
+	pub fn xex_file(&self, module: &ModuleSummary) -> anyhow::Result<Vec<u8>> {
+		match &module.location {
+			ModuleLocation::Loose { headers, file } => {
+				let bytes = self.read_loose(file, &module.source)?;
+				if !bytes.starts_with(headers) {
+					return Err(module.input_changed().into());
+				}
+
+				Ok(bytes)
+			}
+			ModuleLocation::Flash { .. } => {
+				match self
+					.files
+					.get(&module.name)
+					.ok_or_else(|| FlashError::MissingFile { module: module.name.clone() })?
+				{
+					FlashFile::Supplied(bytes) => Ok(bytes.to_vec()),
+					FlashFile::Update(bytes) => Ok(bytes.clone()),
+					FlashFile::Patched { .. } | FlashFile::PatchedHeaders { .. } => {
+						Err(FlashError::NoXexFile { module: module.name.clone() }.into())
+					}
+				}
+			}
+		}
 	}
 
 	/// The modules table, with every signed policy field.

@@ -206,8 +206,8 @@ enum Commands {
 	/// Inspect the XEX modules of system flash files after system updates.
 	/// Updates are applied in memory: delta patched modules are rebuilt
 	/// virtually and no intermediate file is written. Lists the selected
-	/// modules, or runs an operation on them. Only the idc, basefile and
-	/// resources operations write files, and only their own outputs
+	/// modules, or runs an operation on them. Only the idc, basefile, xex
+	/// and resources operations write files, and only their own outputs
 	Flash {
 		/// Base flash files: a ZIP archive or a directory of flash files
 		base: PathBuf,
@@ -360,6 +360,14 @@ enum FlashOperation {
 		/// first `data_offset` bytes of the patched module, to this path
 		#[arg(long)]
 		headers_output: Option<PathBuf>,
+	},
+	/// Write the XEX file of the selected module as its input stores it,
+	/// after verifying it as the console loads it. A virtual XEXP result has
+	/// no XEX file and fails
+	Xex {
+		/// Output path (defaults to the module name)
+		#[arg(short, long)]
+		output: Option<PathBuf>,
 	},
 	/// Extract the resources of the selected module
 	Resources {
@@ -539,6 +547,14 @@ fn cmd_flash(
 			let loaded = survey.load(module)?;
 			let out_path = output.unwrap_or_else(|| Path::new(&module.name).with_extension("pe"));
 			write_basefile(&loaded.image, &out_path, headers_output.as_deref().zip(loaded.patched_headers.as_deref()))?;
+		}
+		FlashOperation::Xex { output } => {
+			let module = survey.single()?;
+			let bytes = survey.xex_file(module)?;
+			verify_xex(&bytes)?;
+			let out_path = output.unwrap_or_else(|| PathBuf::from(&module.name));
+			fs::write(&out_path, &bytes)?;
+			println!("Wrote {} bytes to {}", bytes.len(), out_path.display());
 		}
 		FlashOperation::Resources { output_dir } => {
 			let module = survey.single()?;
