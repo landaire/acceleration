@@ -17,15 +17,15 @@ use crate::Error;
 use crate::SE_ALIGNMENT;
 use crate::Warning;
 use crate::base_padding;
+use crate::write_chain;
 
-/// Applies the whole-stage replacements of `layer` to the retail chain of `region`, already
-/// copied to `output`. Each stage starts at the end of the one before it rounded up to 16 bytes;
-/// a stage the layer leaves alone keeps the base bytes up to there.
+/// Applies the whole-stage replacements of `layer` to the retail chain of `region`: the package,
+/// what was done, and where the stages lie. Each stage starts at the end of the one before it
+/// rounded up to 16 bytes; a stage the layer leaves alone keeps the base bytes up to there.
 pub(crate) fn apply_layer(
 	region: &BootRegion<'_>,
-	output: &mut [u8],
 	layer: &BootLayer<'_>,
-) -> Result<(BuildReport, ChainLayout), Error> {
+) -> Result<(Vec<u8>, BuildReport, ChainLayout), Error> {
 	let devkit_operation = if layer.hypervisor.is_some() {
 		Some(DevkitOperation::ReplaceHypervisor)
 	} else if layer.kernel.is_some() {
@@ -68,23 +68,12 @@ pub(crate) fn apply_layer(
 	}
 
 	let chain_offset = region.boot_chain_offset().get();
-	let limit = region.bytes().len();
-	let end = pieces
-		.iter()
-		.try_fold(chain_offset, |offset, piece| offset.checked_add(piece.len()))
-		.ok_or(Error::BootChainSizeOverflow)?;
-	if end > limit {
-		return Err(Error::BootRegionOverflow { end, limit });
-	}
-	if changed {
+	let image = if changed {
 		let (_, last) = chain.last().expect("a chain has stages");
-		output[chain_offset..last.aligned_end().min(limit).max(end)].fill(0);
-		let mut offset = chain_offset;
-		for piece in pieces.iter().copied() {
-			output[offset..offset + piece.len()].copy_from_slice(piece);
-			offset += piece.len();
-		}
-	}
+		write_chain(region, last.aligned_end(), &pieces)?
+	} else {
+		region.bytes().to_vec()
+	};
 
 	let (_, first) = chain[0];
 	let report = BuildReport {
@@ -96,7 +85,7 @@ pub(crate) fn apply_layer(
 	};
 	let roles: Vec<StageRole> = chain.iter().map(|(role, _)| *role).collect();
 
-	Ok((report, ChainLayout::planned(chain_offset, &roles, &pieces)))
+	Ok((image, report, ChainLayout::planned(chain_offset, &roles, &pieces)))
 }
 
 /// A replacement first stage must keep what selects the chain's shape: the console key letter,

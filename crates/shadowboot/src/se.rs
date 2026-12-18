@@ -12,6 +12,9 @@ const STAGE_HEADER_SIZE: usize = 0x20;
 const SE_STREAM_OFFSET: usize = 0x30;
 pub(crate) const NONCE_OFFSET: usize = 0x10;
 pub(crate) const NONCE_SIZE: usize = 0x10;
+/// SE plaintext fields that say where SD decompresses SE: a 64-bit address and a 32-bit size
+/// (`SD_SE_HEADER`).
+const SE_DESTINATION_OFFSET: usize = 0x20;
 const SE_OUTPUT_SIZE_OFFSET: usize = 0x28;
 const FRAME_HEADER_SIZE: usize = 4;
 /// The hypervisor starts the SE payload with this image header, which declares its size.
@@ -212,6 +215,23 @@ pub fn padding(sc: &[u8], sd: &[u8], se: &[u8]) -> Result<Vec<u8>, Error> {
 	let mut stream = vec![0u8; se.len().next_multiple_of(SE_ALIGNMENT) - STAGE_HEADER_SIZE];
 	xe_crypt_rc4(&key, &mut stream);
 	Ok(stream.split_off(body))
+}
+
+/// Where SD decompresses SE: from the address in the SE plaintext at 0x20, as many bytes as the
+/// size at 0x28 says.
+pub(crate) fn output_range(sc: &[u8], sd: &[u8], se: &[u8]) -> Result<std::ops::Range<u64>, Error> {
+	let mut fields: [u8; SE_STREAM_OFFSET - STAGE_HEADER_SIZE] =
+		se.get(STAGE_HEADER_SIZE..SE_STREAM_OFFSET).ok_or(Error::SeHeaderTruncated)?.try_into().expect("fixed range");
+	xe_crypt_rc4(&derive_key_chain([sc, sd, se])?, &mut fields);
+	let at = |offset: usize| offset - STAGE_HEADER_SIZE;
+	let destination = u64::from_be_bytes(
+		fields[at(SE_DESTINATION_OFFSET)..at(SE_OUTPUT_SIZE_OFFSET)].try_into().expect("fixed destination field"),
+	);
+	let size = u32::from_be_bytes(
+		fields[at(SE_OUTPUT_SIZE_OFFSET)..at(SE_OUTPUT_SIZE_OFFSET) + 4].try_into().expect("fixed size field"),
+	);
+
+	Ok(destination..destination.saturating_add(u64::from(size)))
 }
 
 /// The XeCryptRotSumSha digest that SD keeps of SE: over the first 0x10 bytes of SE and the

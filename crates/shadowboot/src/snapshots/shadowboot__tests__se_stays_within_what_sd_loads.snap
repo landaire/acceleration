@@ -1,0 +1,6 @@
+---
+source: crates/shadowboot/src/lib.rs
+expression: "messages.map(|error| error.to_string()).join(\"\\n\")"
+---
+boot stage "SE" is 0xf0010 bytes; SD 17489 loads at most 0xf0000 bytes of it into its SE buffer at 0x280000 (SdLoadSe)
+boot stage "SE" decompresses to 0x27c000..0x284000; SD 17489 decompresses it from its SE buffer at 0x280000, so the payload must end there (SdDecompressSe)

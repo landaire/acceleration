@@ -2,6 +2,7 @@ use std::fmt;
 use std::fs;
 use std::fs::File;
 use std::io;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -10,7 +11,6 @@ use anstyle::AnsiColor;
 use anstyle::Style;
 use clap::Parser;
 use memmap2::Mmap;
-use memmap2::MmapMut;
 use same_file::Handle;
 use sfcx::Checked;
 use sfcx::FlashImage;
@@ -72,11 +72,11 @@ struct Arguments {
 	#[arg(long, conflicts_with_all = ["copyright", "extract"])]
 	default_copyright: bool,
 
-	/// Largest image, in bytes, that the kernel loading the shadowboot reads. The devkit kernel
-	/// reads the file into physical 0x01000000..0x01800000, so it loads at most 0x800000 bytes.
-	/// Without this option the size is not checked.
-	#[arg(long, value_name = "BYTES", conflicts_with = "extract")]
-	loader_size_limit: Option<LoaderSizeLimit>,
+	/// Largest package, in bytes, that the kernel loading the shadowboot reads. The default is
+	/// the limit of the 16547 and 17489 devkit kernels, which read the file into physical pages
+	/// 0x1000 through 0x1800; give another for another loading kernel.
+	#[arg(long, value_name = "BYTES", default_value_t = LoaderSizeLimit::DEVKIT_KERNEL, conflicts_with = "extract")]
+	loader_size_limit: LoaderSizeLimit,
 
 	/// Accept a retail base with a warning. Only whole-stage replacements of its own stages
 	/// (boot/cb.bin, cb_a.bin, cb_b.bin, cc.bin, cd.bin, ce.bin) and --copyright apply; the
@@ -188,15 +188,12 @@ fn run(arguments: Arguments) -> Result<()> {
 
 	let base = load_base(&base, arguments.format, policy(arguments.strict))?;
 	let region = base.boot_region();
-	let output_size = shadowboot::output_size(&region);
-	if let Some(limit) = arguments.loader_size_limit {
-		shadowboot::check_loader_size(output_size, limit)?;
-	}
 	let options = BuildOptions {
 		rebuild_se: arguments.rebuild_se,
 		bind: arguments.bind,
 		copyright,
 		ignore_retail_checks: arguments.ignore_retail_checks,
+		loader_size_limit: arguments.loader_size_limit,
 	};
 
 	// A bare file name has an empty parent: the current directory.
@@ -205,20 +202,16 @@ fn run(arguments: Arguments) -> Result<()> {
 		Some(parent) => parent,
 		None => return Err(CliError::MissingOutputParent { path: arguments.output.clone() }),
 	};
-	let temporary = NamedTempFile::new_in(parent)
+	let build = mapped_layer.boot.build(&region, &options)?;
+	print_warnings(&build.report.warnings);
+	reject_warnings(&build.report.warnings, policy(arguments.strict))?;
+	let mut temporary = NamedTempFile::new_in(parent)
 		.map_err(|source| io_error("create temporary output", &arguments.output, source))?;
 	temporary
-		.as_file()
-		.set_len(output_size as u64)
-		.map_err(|source| io_error("size temporary output", &arguments.output, source))?;
-	let mut output = unsafe { MmapMut::map_mut(temporary.as_file()) }
-		.map_err(|source| io_error("map temporary output", &arguments.output, source))?;
-	let report = mapped_layer.boot.compile(&region, &mut output, &options)?;
-	output.flush().map_err(|source| io_error("flush temporary output", &arguments.output, source))?;
-	drop(output);
-	print_warnings(&report.warnings);
-	reject_warnings(&report.warnings, policy(arguments.strict))?;
+		.write_all(&build.image)
+		.map_err(|source| io_error("write temporary output", &arguments.output, source))?;
 	temporary.persist(&arguments.output).map_err(|error| io_error("replace output", &arguments.output, error.error))?;
+	let report = build.report;
 
 	let copyright = match &options.copyright {
 		Some(text) => format!("{:?}", text.to_string()),
@@ -227,7 +220,7 @@ fn run(arguments: Arguments) -> Result<()> {
 	println!(
 		"wrote {} ({:#x} bytes): boot replaced={} se-rebuilt={} sd-signed={} sb-binding={} copyright={}",
 		arguments.output.display(),
-		output_size,
+		build.image.len(),
 		report.replaced_boot_stages,
 		report.rebuilt_se,
 		report.updated_sd_signature,
@@ -344,7 +337,7 @@ struct CompileArguments {
 	copyright: Option<Copyright>,
 	default_copyright: bool,
 	ignore_retail_checks: bool,
-	loader_size_limit: Option<LoaderSizeLimit>,
+	loader_size_limit: LoaderSizeLimit,
 }
 
 /// Writes the hypervisor and kernel of the base SE as a layer's boot inputs.

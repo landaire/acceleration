@@ -1,5 +1,5 @@
 //! A layer's boot inputs as a front end collects them: from the files of a layer directory, or
-//! from buffers. Every front end compiles through [`LayerInputs::compile`], so the same inputs
+//! from buffers. Every front end compiles through [`LayerInputs::build`], so the same inputs
 //! give the same image.
 
 use std::fmt;
@@ -14,6 +14,7 @@ use crate::ChainLayout;
 use crate::Copyright;
 use crate::DevkitOperation;
 use crate::Error;
+use crate::LoaderSizeLimit;
 use crate::Payload;
 use crate::SE_ALIGNMENT;
 use crate::retail;
@@ -79,9 +80,11 @@ pub struct BuildOptions {
 	pub copyright: Option<Copyright>,
 	/// Accept a retail base with a warning, for the changes that need no stage keys.
 	pub ignore_retail_checks: bool,
+	/// The largest package that the loading kernel reads.
+	pub loader_size_limit: LoaderSizeLimit,
 }
 
-/// A compiled image and where its stages lie.
+/// A compiled package and where its stages lie.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Build {
 	pub image: Vec<u8>,
@@ -161,14 +164,8 @@ where
 		stages.chain(hypervisor).chain(kernel)
 	}
 
-	/// Compiles `region` with these inputs into `output`, which must be
-	/// [`crate::output_size`] bytes long.
-	pub fn compile(
-		&self,
-		region: &BootRegion<'_>,
-		output: &mut [u8],
-		options: &BuildOptions,
-	) -> Result<BuildReport, Error> {
+	/// Compiles `region` with these inputs into a package ([`crate::compile`]).
+	pub fn build(&self, region: &BootRegion<'_>, options: &BuildOptions) -> Result<Build, Error> {
 		let stages: Vec<(StageRole, &[u8])> = self.stages.iter().map(|(role, bytes)| (*role, bytes.as_ref())).collect();
 		let layer = BootLayer {
 			stages: &stages,
@@ -178,19 +175,10 @@ where
 			bind: options.bind,
 			copyright: options.copyright.as_ref(),
 			ignore_retail_checks: options.ignore_retail_checks,
+			loader_size_limit: options.loader_size_limit,
 		};
 
-		crate::compile(region, output, &layer)
-	}
-
-	/// Compiles `region` with these inputs into a new image.
-	pub fn build(&self, region: &BootRegion<'_>, options: &BuildOptions) -> Result<Build, Error> {
-		let mut image = vec![0u8; crate::output_size(region)];
-		let report = self.compile(region, &mut image, options)?;
-		let compiled = BootRegion::parse(&image).map_err(|source| Error::OutputChainUnparsable { source })?;
-		let layout = ChainLayout::of(&compiled);
-
-		Ok(Build { image, report, layout })
+		crate::compile(region, &layer)
 	}
 }
 

@@ -36,7 +36,7 @@ The build 17559 kernel and hypervisor loaded in Binary Ninja must not be used as
 | SE decompression | verified | 80 big-endian-framed LZX blocks with a `0x20000`-byte window expand to `0x280000` bytes |
 | Hypervisor extraction | verified | First `0x40000` bytes of expanded SE payload; matching build header and PowerPC entry |
 | SE assembly | implemented | Plaintext hypervisor/kernel overlay, LZX framing, chained key derivation, RC4 encryption, and boot-region bounds |
-| Shadowboot image assembly | implemented | Declared boot region of the base image with the boot layer applied; output limited to the `0x800000`-byte kernel load limit; a changed SE needs an SD carrying the matching digest |
+| Shadowboot image assembly | implemented | Declared boot region of the base image with the boot layer applied, grown when the chain ends past it; output limited to the `0x801000`-byte kernel load limit and the stage limits of SB and SD; a changed SE needs an SD carrying the matching digest |
 | Development shadowboot loader path | identified | Build 16547 devkit kernel selects `xboxromw2d.bin` from host, flash, optical disc, or HDD root; inspected retail build 17559 has no matching loader strings |
 | Volatile console handoff | verified | Stock `0xe0000`-byte boot region at `HDD:\xboxromw2d.bin` selected on cold reboot; a 60 MiB image exceeds the load limit and is not selected |
 | Flash writing | prohibited | No writer targets a console or flash device |

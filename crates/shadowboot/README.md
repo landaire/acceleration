@@ -2,7 +2,7 @@
 
 Compiler for Xbox 360 devkit shadowboot images.
 
-The compiler reads a base image, applies a boot layer, and writes the image's boot region: the flash header followed by the SB, SC, SD, and SE stages. The boot region ends at the boot size the flash header declares, or at the end of the file when the header declares none, as the freeboot and XeLL shadowboot ROMs do. For the verified build 16547 devkit image the output is `0xe0000` bytes.
+The compiler reads a base image, applies a boot layer, and writes the image's boot region: the flash header followed by the SB, SC, SD, and SE stages. The boot region ends at the boot size the flash header declares, or at the end of the file when the header declares none, as the freeboot and XeLL shadowboot ROMs do. For the verified build 16547 devkit image the output is `0xe0000` bytes. A layer whose chain ends past the base's boot region, such as a kernel that compresses worse than the base's, grows the output to the chain's end rounded up to `0x800` bytes, and a header that declares a boot size then declares the output's. Only the limits of the code that loads and starts the image apply. See [Size limits](#size-limits).
 
 ## Base image
 
@@ -134,7 +134,7 @@ layer/
     xboxkrnl.exe       optional plaintext kernel image, the size of the base kernel
 ```
 
-`se.bin` conflicts with `hypervisor.bin` and `xboxkrnl.exe`. When either plaintext component is present, the missing component is recovered from the base SE stage. The SE payload is split where the hypervisor header's declared size ends. The compiler emits the verified 32 KiB record framing, 128 KiB LZX stream, chained HMAC-SHA1 key derivation, and RC4 body encryption. A replacement SC nonce changes the SD body key and therefore requires a re-encrypted `sd.bin`. When the selected SC and SD nonces change the SE body key, the compiler rebuilds SE unless `se.bin` is supplied. A supplied SE is decrypted and its complete framing and payload are validated. The resulting boot chain must fit the base image's declared boot region. A separately prepared complete `se.bin` can be used when another compressor is required.
+`se.bin` conflicts with `hypervisor.bin` and `xboxkrnl.exe`. When either plaintext component is present, the missing component is recovered from the base SE stage. The SE payload is split where the hypervisor header's declared size ends. The compiler emits the verified 32 KiB record framing, 128 KiB LZX stream, chained HMAC-SHA1 key derivation, and RC4 body encryption. A replacement SC nonce changes the SD body key and therefore requires a re-encrypted `sd.bin`. When the selected SC and SD nonces change the SE body key, the compiler rebuilds SE unless `se.bin` is supplied. A supplied SE is decrypted and its complete framing and payload are validated. The resulting boot chain may end past the base image's boot region; the output then grows. A separately prepared complete `se.bin` can be used when another compressor is required.
 
 The shadowed system mounts the console's own NAND file system, so flash root files are not part of the output and cannot be changed through a shadowboot image.
 
@@ -159,7 +159,7 @@ An unbound SB marks itself in the boot flags. When SB finds a zero binding it se
 
 ## Flash header
 
-On the shadowboot path the hypervisor reads only the magic and the entry point of the flash header. The kernel reads the whole file and passes its length on (`ExpTryToBootMediaKernel` in openxbox `kernel/src/init/init.c`), and `HvpShadowBootStart` (`hv/src/shadowboot/shadowboot.s`) checks the image against that length. It never reads the header's boot size, which is why a ROM can leave it zero. The compiler keeps the base's header as it is and checks the output the same way:
+On the shadowboot path the hypervisor reads only the magic and the entry point of the flash header. The kernel reads the whole file and passes its length on (`ExpTryToBootMediaKernel` in openxbox `kernel/src/init/init.c`), and `HvpShadowBootStart` (`hv/src/shadowboot/shadowboot.s`) checks the image against that length. It never reads the header's boot size, which is why a ROM can leave it zero, and SD reads the patch slot fields only when the boot is not a shadow boot (`SdLoadSe`). The compiler keeps the base's header as it is, except that a header that declares a boot size declares the output's size, so that the output parses as a base again. It checks the output the same way:
 
 - the entry point lies inside the image;
 - SB's entry point and SB's end both lie before the end of the image.
@@ -185,9 +185,22 @@ shadowboot --base base.bin --extract layer
 
 writes the hypervisor and kernel of the base SE as `layer/boot/hypervisor.bin` and `layer/boot/xboxkrnl.exe`, after checking the SD digest of SE. A failed SD signature check prints a warning. Replace either file and compile with `--layer layer`. An SE that is not an encrypted LZX payload, such as the unencrypted XeLL loader, cannot be extracted, and the compiler says so.
 
-## Size limit
+## Size limits
 
-The devkit kernel loads the whole file into physically contiguous memory restricted to physical `0x01000000..0x01800000`, so a file larger than `0x800000` bytes is never loaded. The build 16547 and 17489 kernels both use this window. The limit belongs to the kernel that loads the image, not to the base, so the compiler checks it only when you pass `--loader-size-limit 0x800000`. A devkit flash declares its boot size, so the output is the boot region alone and stays far below the limit.
+The base's boot region is not a limit: the output grows when the chain needs more room. These limits come from the code that loads and starts the image, and the compiler stops with an error that names the limit and its source when one fails.
+
+| Limit | Value | Source |
+| --- | --- | --- |
+| Output size | at most `0x801000` bytes | The 16547 and 17489 devkit kernels allocate the file with `MmAllocatePhysicalMemoryEx` between `0x01000000` and `0x01800000` (`ExpTryToBootMediaKernel` at `0x80081168`, the call at `0x80081248`). The highest acceptable address is inclusive, so pages `0x1000` through `0x1800` can hold the file. A larger file is never loaded. `--loader-size-limit` sets another limit for another loading kernel. |
+| Output length | a multiple of `0x800` when the output grows | The kernel opens the file without intermediate buffering, and `NtReadFile` rejects a length that is not a whole number of sectors (`0x200` on the hard disk and the flash, `0x800` on the CD-ROM). Host files of the kernel debugger have no sectors. |
+| Entry point, SB entry and SB end | before the end of the file | `HvpShadowBootStart` of the 16547 and 17489 devkit hypervisors |
+| SB | at most `0xac00` bytes | `HvpShadowBootVerifyCb` of the 16547 and 17489 devkit hypervisors (`0x320b8`) |
+| SB and SC | SB rounded up to 16 bytes plus SC at most `0xb000` bytes | On a shadow boot the hypervisor copies SB to SRAM `0x11000`; SB 14352 copies SC behind it and halts unless SC ends by SRAM `0x1c000` (`SbLoadSc`, POST `0xa6` and `0xa7`) |
+| SD | at most `0x10000` bytes | SB 14352 (`SbLoadSd`, POST `0xab`) |
+| SE | at most `0xf0000` bytes | SD 16547, 17489 and 21256 copy SE into the SE buffer at `0x280000`, which ends at the LZX decoder memory at `0x370000` (`SdLoadSe`) |
+| Decompressed payload | ends by `0x280000` | SD 16547, 17489 and 21256 decompress SE from the SE buffer at `0x280000` to the address SE names (`SdDecompressSe`) |
+
+The limits of SB and SD apply to the builds whose code establishes them. On a shadow boot, SD maps the image with one translation entry from physical `0x01000000` and keeps the low 24 bits of the image address as SE's offset (`SdEntry`). An entry maps 16 MiB, as eight of them map the 128 MiB flash window on a flash boot, so it covers the whole window that the kernel loads the image into, and the image's size does not limit where SD reads SE.
 
 ## Build
 

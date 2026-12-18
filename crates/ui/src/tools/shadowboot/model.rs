@@ -22,6 +22,7 @@ use shadowboot::BootInput;
 use shadowboot::BuildOptions;
 use shadowboot::Copyright;
 use shadowboot::LayerInputs;
+use shadowboot::LoaderSizeLimit;
 use shadowboot::Payload;
 
 use crate::io::FileHandle;
@@ -405,6 +406,7 @@ pub fn build(job: BuildJob) -> Result<BuildOutput, BuildError> {
 		bind: job.bind,
 		copyright,
 		ignore_retail_checks: job.ignore_retail_checks,
+		loader_size_limit: LoaderSizeLimit::DEVKIT_KERNEL,
 	};
 
 	let build = inputs.build(&region, &options).map_err(|error| BuildError::Compile(CompilerError::new(error)))?;

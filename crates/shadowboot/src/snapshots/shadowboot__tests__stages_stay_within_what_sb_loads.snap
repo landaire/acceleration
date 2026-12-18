@@ -1,0 +1,7 @@
+---
+source: crates/shadowboot/src/lib.rs
+expression: "messages.map(|error| error.to_string()).join(\"\\n\")"
+---
+boot stage "SB" is 0xac10 bytes; the 16547 and 17489 devkit hypervisors start a shadowboot only with an SB of at most 0xac00 bytes (HvpShadowBootVerifyCb)
+boot stages "SB" and "SC" take 0xb010 bytes of SRAM; on a shadowboot SB 14352 holds at most 0xb000 bytes of both, from SRAM 0x11000 to 0x1c000 (SbLoadSc, POST 0xa6 and 0xa7)
+boot stage "SD" is 0x10010 bytes; SB 14352 loads at most 0x10000 bytes of it (SbLoadSd, POST 0xab)
