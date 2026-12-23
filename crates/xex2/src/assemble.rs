@@ -64,14 +64,14 @@ pub fn rebuild_with_compression(
 	dropped_imports: &[ImportOrdinal],
 ) -> Result<Vec<u8>> {
 	let original_ff = xex.header.file_format_info()?;
-	let machine = crate::hashes::verify_headers(source, xex)?;
+	let signer = crate::hashes::verify_headers(source, xex)?;
 
-	let pe: Vec<u8> = match replace_pe {
-		Some(new_pe) => new_pe,
+	let (pe, machine) = match replace_pe {
+		// Any session key serves: the new image is encrypted with it.
+		Some(new_pe) => (new_pe, signer),
 		None => {
-			let image = crate::basefile::extract_basefile_unchecked(source, xex, machine)?;
-			page_descriptors::verify_chain(&image, &xex.header, &xex.security_info, source)?;
-			image
+			let keyed = crate::basefile::extract_keyed(source, xex, signer)?;
+			(keyed.image, keyed.key_machine.unwrap_or(signer))
 		}
 	};
 	let shortened_imports = match dropped_imports {

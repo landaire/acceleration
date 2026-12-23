@@ -186,3 +186,22 @@ fn make_retail_rewraps_the_file_key() {
 	assert_ne!(after.security_info.image_info.file_key, before.security_info.image_info.file_key);
 	assert_eq!(after.extract_basefile_unchecked(&patched, TargetMachine::Retail).unwrap(), image());
 }
+
+/// Tools sign a file for retail consoles with the development key, so the
+/// signature does not name the master key of its file key.
+#[test]
+fn retail_file_with_development_signature_can_be_rebuilt_again() {
+	let retail = rebuild(&restricted(), |rebuilder| rebuilder.target_machine(TargetMachine::Retail));
+	assert_eq!(Xex2::parse(&retail).unwrap().file_key_machine(&retail).unwrap(), Some(TargetMachine::Retail));
+
+	let decrypted = rebuild(&retail, |rebuilder| rebuilder.target_encryption(TargetEncryption::Decrypted));
+	assert!(verified(&decrypted).extract_basefile(&decrypted).unwrap() == image());
+
+	let decompressed = rebuild(&retail, |rebuilder| rebuilder.target_compression(TargetCompression::Uncompressed));
+	assert!(verified(&decompressed).extract_basefile(&decompressed).unwrap() == image());
+
+	let devkit = rebuild(&retail, |rebuilder| rebuilder.target_machine(TargetMachine::Devkit));
+	let xex = verified(&devkit);
+	assert_eq!(xex.file_key_machine(&devkit).unwrap(), Some(TargetMachine::Devkit));
+	assert!(xex.extract_basefile(&devkit).unwrap() == image());
+}

@@ -68,6 +68,15 @@ pub enum TargetMachine {
 	Retail,
 }
 
+impl TargetMachine {
+	pub(crate) fn other(self) -> Self {
+		match self {
+			Self::Devkit => Self::Retail,
+			Self::Retail => Self::Devkit,
+		}
+	}
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct RemoveLimits {
 	pub media: bool,
@@ -977,7 +986,8 @@ fn apply_encryption_transforms(
 
 	let file_format = xex.header.file_format_info()?;
 	let image_flags = xex.security_info.image_info.image_flags;
-	let current_machine = crate::hashes::verify_headers(source, xex)?;
+	let signer = crate::hashes::verify_headers(source, xex)?;
+	let current_machine = crate::basefile::key_machine(source, xex, signer)?;
 	let master = crate::crypto::master_key(current_machine, image_flags);
 	let session_key = crate::crypto::unwrap_key(&xex.security_info.image_info.file_key, &master);
 	let resolved_machine = plan.target_machine.unwrap_or(current_machine);

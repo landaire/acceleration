@@ -131,7 +131,7 @@ pub struct PatchedModule {
 	pub headers: Vec<u8>,
 	/// The loaded image (basefile) of the new module.
 	pub image: Vec<u8>,
-	/// The console type whose keys sign and decrypt the patched module.
+	/// The console type whose executable key signs the patched headers.
 	pub machine: TargetMachine,
 }
 
@@ -240,15 +240,25 @@ pub fn apply_delta_patch(base: &[u8], patch: &[u8], max_header_size: u32) -> Res
 	let patched = Xex2::parse(&headers)?;
 	let machine = crate::hashes::verify_headers(&headers, &patched)?;
 
-	let image_flags = patched.security_info.image_info.image_flags;
-	let master = crypto::master_key(machine, image_flags);
-	let session_key = crypto::unwrap_key(&patched.security_info.image_info.file_key, &master);
+	let patched_image = |console: TargetMachine| -> Result<Vec<u8>> {
+		let image_info = &patched.security_info.image_info;
+		let master = crypto::master_key(console, image_info.image_flags);
+		let session_key = crypto::unwrap_key(&image_info.file_key, &master);
 
-	let mut image = basefile::allocate(patched.security_info.image_size as usize)?;
-	load_base_image(base, &base_xex, &descriptor, &session_key, &mut image)?;
-	apply_image_delta(patch, &patch_xex, &session_key, &mut image)?;
+		let mut image = basefile::allocate(patched.security_info.image_size as usize)?;
+		load_base_image(base, &base_xex, &descriptor, &session_key, &mut image)?;
+		apply_image_delta(patch, &patch_xex, &session_key, &mut image)?;
+		crate::page_descriptors::verify_chain(&image, &patched.header, &patched.security_info, &headers)?;
 
-	crate::page_descriptors::verify_chain(&image, &patched.header, &patched.security_info, &headers)?;
+		Ok(image)
+	};
+
+	// Tools sign retail-keyed headers with the development key, so the
+	// signature does not always name the master key.
+	let image = match patched_image(machine) {
+		Ok(image) => image,
+		Err(error) => patched_image(machine.other()).map_err(|_| error)?,
+	};
 
 	Ok(PatchedModule { headers, image, machine })
 }

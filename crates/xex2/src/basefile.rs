@@ -38,14 +38,57 @@ const SECTOR_SIZE: u32 = 0x800;
 const MAX_BLOCK_SIZE: u32 = 0x1_0000;
 
 /// Load the image with the checks the console makes: the header signature
-/// and hash, which also identify the console type and so the master key;
-/// the SHA-1 of every Normal block; and the page descriptors.
+/// and hash, the SHA-1 of every Normal block, and the page descriptors.
 pub(crate) fn extract_basefile(data: &[u8], xex: &Xex2) -> Result<Vec<u8>> {
-	let machine = crate::hashes::verify_headers(data, xex)?;
-	let image = extract_basefile_unchecked(data, xex, machine)?;
-	crate::page_descriptors::verify_chain(&image, &xex.header, &xex.security_info, data)?;
+	let signer = crate::hashes::verify_headers(data, xex)?;
 
-	Ok(image)
+	Ok(extract_keyed(data, xex, signer)?.image)
+}
+
+/// A verified image and the console type whose master key wraps its file
+/// key, or `None` for unencrypted data.
+pub(crate) struct KeyedImage {
+	pub(crate) image: Vec<u8>,
+	pub(crate) key_machine: Option<TargetMachine>,
+}
+
+/// Load the image of a file whose headers `signer` signed, checked against
+/// its page descriptors. Tools sign retail-keyed files with the development
+/// key, so the signature does not always name the master key: the other
+/// console type's key is tried when the signer's does not load the image.
+pub(crate) fn extract_keyed(data: &[u8], xex: &Xex2, signer: TargetMachine) -> Result<KeyedImage> {
+	let encryption = xex.header.file_format_info()?.encryption_type;
+	let load = |machine: TargetMachine| -> Result<Vec<u8>> {
+		let image = extract_basefile_unchecked(data, xex, machine)?;
+		crate::page_descriptors::verify_chain(&image, &xex.header, &xex.security_info, data)?;
+
+		Ok(image)
+	};
+
+	if encryption == EncryptionType::None {
+		return Ok(KeyedImage { image: load(signer)?, key_machine: None });
+	}
+
+	let error = match load(signer) {
+		Ok(image) => return Ok(KeyedImage { image, key_machine: Some(signer) }),
+		Err(error) => error,
+	};
+
+	// The signer's key is the likelier one, so its error is the one reported.
+	let other = signer.other();
+	let image = load(other).map_err(|_| error)?;
+
+	Ok(KeyedImage { image, key_machine: Some(other) })
+}
+
+/// The console type whose master key wraps the file key of a file `signer`
+/// signed. Only the development key signs files for the other console, so the
+/// image is loaded to tell them apart for that signer alone.
+pub(crate) fn key_machine(data: &[u8], xex: &Xex2, signer: TargetMachine) -> Result<TargetMachine> {
+	match signer {
+		TargetMachine::Retail => Ok(signer),
+		TargetMachine::Devkit => Ok(extract_keyed(data, xex, signer)?.key_machine.unwrap_or(signer)),
+	}
 }
 
 /// Load the image without checking the headers or page descriptors. The

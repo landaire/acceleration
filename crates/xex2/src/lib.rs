@@ -131,6 +131,18 @@ impl Xex2 {
 		basefile::extract_basefile_unchecked(data.as_ref(), self, machine)
 	}
 
+	/// The console type whose master key wraps the file key, or `None` when
+	/// the image is not encrypted. Tools sign retail-keyed files with the
+	/// development key, so the signature does not always tell. Loads the
+	/// image and makes the checks of
+	/// [`extract_basefile`][Self::extract_basefile].
+	pub fn file_key_machine(&self, data: impl AsRef<[u8]>) -> Result<Option<writer::TargetMachine>> {
+		let data = data.as_ref();
+		let signer = hashes::verify_headers(data, self)?;
+
+		Ok(basefile::extract_keyed(data, self, signer)?.key_machine)
+	}
+
 	/// Start a streaming rebuild of this XEX.
 	///
 	/// Consumes `self` so the caller can't accidentally reuse a stale
