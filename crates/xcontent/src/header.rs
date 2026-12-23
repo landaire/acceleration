@@ -19,6 +19,7 @@ use xenon_types::Version;
 use crate::error::XContentError;
 use crate::parse::ContentType;
 use crate::parse::FileSystemKind;
+use crate::parse::InstallerType;
 use crate::parse::LicenseEntry;
 use crate::parse::XContentHeader;
 use crate::sign::PackageSigner;
@@ -61,6 +62,12 @@ pub(crate) mod offsets {
 	pub const DESCRIPTIONS_EX: usize = 0x941A;
 	/// The end of a header of metadata version 2 without installer metadata.
 	pub const END: usize = 0x971A;
+	/// Installer metadata, in the header of an update package.
+	pub const INSTALLER_TYPE: usize = END;
+	/// The version an update brings its title to, after the system version it needs.
+	pub const INSTALLER_VERSION: usize = 0x9722;
+	/// The end of a header with installer metadata.
+	pub const INSTALLER_END: usize = 0xAD0E;
 }
 
 /// Bytes of one localized string: 128 UTF-16 units.
@@ -138,6 +145,20 @@ pub struct RequiredMetadata {
 	pub display_name: String,
 }
 
+/// The header fields a new title update must have.
+#[derive(Debug, Clone)]
+pub struct TitleUpdateMetadata {
+	pub title_id: TitleId,
+	/// The English display name.
+	pub display_name: String,
+	/// The base version in the execution info of the executable the update applies to. XAM
+	/// offers the update to no other.
+	pub base_version: Version,
+	/// The version the update brings the title to. Of several updates XAM applies the one with
+	/// the highest.
+	pub update_version: Version,
+}
+
 /// The execution fields of the metadata that name the disc a title runs from, as the execution
 /// info of its executable records them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,6 +213,31 @@ impl HeaderImage {
 		image.set_title_id(required.title_id);
 		image.set_display_name(Locale::English, &required.display_name)?;
 		image.set_licenses(&[LicenseEntry::UNRESTRICTED])?;
+
+		Ok(image)
+	}
+
+	/// The header of an STFS title update for any system version, which ends with the installer
+	/// metadata. It has no magic or signature until a commit signs it.
+	///
+	/// XAM (17489 `XamUpdateOpenPackage`) requires both package versions to be the base version,
+	/// and otherwise destroys the signature of the package. The update version is in the
+	/// installer metadata alone.
+	pub fn new_title_update(update: &TitleUpdateMetadata) -> Result<Self, XContentError> {
+		let required = RequiredMetadata {
+			content_type: ContentType::Installer,
+			title_id: update.title_id,
+			display_name: update.display_name.clone(),
+		};
+		let mut image = Self::new(&required, FileSystemKind::Stfs)?;
+		image.bytes.resize(offsets::INSTALLER_END.next_multiple_of(PAGE_SIZE), 0);
+		image.put(offsets::HEADER_SIZE, &(offsets::INSTALLER_END as u32).to_be_bytes());
+		// As in the updates Microsoft published.
+		image.put(offsets::METADATA_VERSION, &0u32.to_be_bytes());
+		image.set_version(update.base_version);
+		image.set_base_version(update.base_version);
+		image.put(offsets::INSTALLER_TYPE, &(InstallerType::TitleUpdate as u32).to_be_bytes());
+		image.put(offsets::INSTALLER_VERSION, &u32::from(update.update_version).to_be_bytes());
 
 		Ok(image)
 	}

@@ -47,6 +47,8 @@ let mut package = Package::new(&required)?;
 
 The volume format follows the signer. A CON package gets a read-write volume that the console can change. LIVE and PIRS packages get a read-only volume, which takes fewer blocks. `Package::set_format` picks a format yourself. Committing an existing package with a signer of the other kind lays its volume out again in the new format, which rewrites the whole file. `Package::set_compact` drops the free blocks a read-only package collects as files are removed or shrunk.
 
+`Package::new_title_update` starts a title update package, which has installer metadata in its header.
+
 For SVOD packages, `Package::open_svod` takes the header file and the data file, and the commit writes both.
 
 The command line tool does the same:

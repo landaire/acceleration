@@ -55,6 +55,7 @@ use xenon_types::ContentId;
 use crate::error::XContentError;
 use crate::header::HeaderImage;
 use crate::header::RequiredMetadata;
+use crate::header::TitleUpdateMetadata;
 use crate::header::changed_ranges;
 use crate::header::offsets;
 use crate::parse::FileSystem;
@@ -246,11 +247,19 @@ impl Package<Stfs, ReadWrite> {
 	/// A new STFS package with `required` set and an empty volume, whose format the first
 	/// commit sets.
 	pub fn new(required: &RequiredMetadata) -> Result<Self, XContentError> {
-		let header = HeaderImage::new(required, FileSystemKind::Stfs)?;
+		Ok(Self::with_empty_volume(HeaderImage::new(required, FileSystemKind::Stfs)?))
+	}
+
+	/// A new title update with an empty volume, as [`Package::new`] makes other packages.
+	pub fn new_title_update(update: &TitleUpdateMetadata) -> Result<Self, XContentError> {
+		Ok(Self::with_empty_volume(HeaderImage::new_title_update(update)?))
+	}
+
+	fn with_empty_volume(header: HeaderImage) -> Self {
 		// An empty volume takes its format at the first commit without moving any block.
 		let filesystem = StfsFileSystem::new(StfsFormat::ReadOnly, header.data_start_offset());
 
-		Ok(Self::from_parts(header, None, filesystem))
+		Self::from_parts(header, None, filesystem)
 	}
 
 	pub fn layout(&self) -> StfsLayout {

@@ -49,6 +49,7 @@ pub use crate::header::HeaderField;
 pub use crate::header::HeaderImage;
 pub use crate::header::Locale;
 pub use crate::header::RequiredMetadata;
+pub use crate::header::TitleUpdateMetadata;
 pub use crate::package::CommittedPackage;
 pub use crate::package::CommittedVolume;
 pub use crate::package::HeaderCommit;
