@@ -31,6 +31,7 @@ Libraries and tools for Xbox 360 file formats.
 | [`shadowboot`](crates/shadowboot/) | Layer compiler for deanxbox shadowboot images |
 | [`xexpansion`](crates/xexpansion/) | Builder, devkit signer and verifier for hypervisor expansion packages (HXPC) |
 | [`xcontent`](crates/xcontent/) | XContent package (CON/LIVE/PIRS) reader, editor, builder and signer |
+| [`title_update`](crates/title_update/) | Builds title update packages from the original and updated executables of a title |
 | [`xenon_xcp`](crates/xcp/) | Sans-io reader for Xbox Live Marketplace downloads (XCP): encrypted or plain cabinets and compressed SVOD packages |
 | [`stfs`](crates/stfs/) | STFS read/write filesystem and VFS |
 | [`gdf`](crates/gdf/) | Reader for Xbox and Xbox 360 game disc images (GDF, also called XDVDFS), with a VFS |

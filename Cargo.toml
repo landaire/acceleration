@@ -6,6 +6,7 @@ members = [
 	"crates/stfs",
 	"crates/svod",
 	"crates/system_update",
+	"crates/title_update",
 	"crates/shadowboot",
 	"crates/xexpansion",
 	"crates/gdf",

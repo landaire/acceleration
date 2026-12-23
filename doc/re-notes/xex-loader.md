@@ -171,6 +171,22 @@ Only the patched headers and image exist on the console; no patched XEX file is 
 
 A base with compression type 0 can be patched when the base image source size of the descriptor is 0. The image is then built from the LZX data of the patch alone.
 
+## Title update packages
+
+A title update is a LIVE package of content type `0xB0000` in `Content/0000000000000000/<title ID>/000B0000`. XAM opens it as `UPDATE:`, and the loader looks there for the module name with a `p` appended.
+
+| Field | Value in the published updates examined |
+| --- | --- |
+| File name | `tu<base version, 8 hex digits>_00000000` |
+| Header size | `0xAD0E` |
+| Metadata version (`0x348`) | 0 |
+| Version and base version | Both the base version in the original's execution info |
+| Installer type (`0x971A`) | `TUPD` |
+| Installer word 1 (`0x971E`) | System version the update needs, 0 for any |
+| Installer word 2 (`0x9722`) | Version of the update: `0.0.N.<revision>` for update N |
+
+A title of several discs has one folder per disc, `disc001` and so on. An executable with no patch in the package does not start.
+
 ## Font files in system updates
 
 The 6717 update carries `$flash_XenonCLatin.xttp` and `$flash_XenonJKLatin.xttp`. Each is a complete `xttf` font file, not a patch: the same 0x118-byte header as the `.xtt` files (version `0x00010000`, stored file size equal to the real size), zlib table data that inflates to the declared size, the tables `cmap head hhea hmtx name xchk xttf xloc xglf`, and `xglf` running to the end of the file. `XenonCLatin.xttp` is named "Xbox TC" and covers 333 Unicode ranges, including Cyrillic U+0401, U+0410 to U+044F and U+0451; `XenonJKLatin.xttp` is named "Xbox JK" and covers the same Cyrillic letters and U+E000 to U+E009. Their RSA signatures were not checked.

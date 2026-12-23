@@ -4319,6 +4319,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "title_update"
+version = "0.6.0"
+dependencies = [
+ "stfs",
+ "thiserror 2.0.21",
+ "xcontent",
+ "xenon_io",
+ "xenon_types",
+ "xex2",
+]
+
+[[package]]
 name = "tokio"
 version = "1.53.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

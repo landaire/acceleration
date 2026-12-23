@@ -1,0 +1,20 @@
+[package]
+name = "title_update"
+version.workspace = true
+edition = "2024"
+license = "MIT OR Apache-2.0"
+license-file = "../LICENSE"
+repository = "https://github.com/landaire/acceleration"
+authors = ["Lander Brandt <landerbrandt@gmail.com>"]
+description = "Builds Xbox 360 title update packages from two versions of an executable"
+keywords = ["xbox360", "xex", "xbox", "update"]
+categories = ["encoding"]
+include = ["src/**", "!src/**/snapshots/**", "!src/**/tests.rs"]
+
+[dependencies]
+stfs = { version = "0.6", path = "../stfs" }
+thiserror = { workspace = true }
+xcontent = { version = "0.6", path = "../xcontent" }
+xenon_io = { version = "0.6", path = "../xenon_io" }
+xenon_types = { version = "0.6", path = "../xenon_types" }
+xex2 = { version = "0.6", path = "../xex2" }
