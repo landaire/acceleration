@@ -9,13 +9,13 @@ Parser, extractor, and rebuilder for Xbox 360 XEX2 executables.
 - Basefile (PE image) extraction
   - Uncompressed
   - Basic compression (zero-fill blocks)
-  - Normal compression (LZX via [lzxd](https://crates.io/crates/lzxd))
+  - Normal compression (LZX via [xenon_lzx](../xenon_lzx/))
 - Optional header decoding: execution info, TLS, resources, game ratings, import libraries, LAN key, bounding path
 - Import library table parsing (raw IAT / thunk records) and serialization
 - Restriction removal (region, media, bounding path, device/console ID, dates, keyvault, library versions, media ID) with devkit re-signing
 - Rebuilding: encrypt/decrypt, retail/devkit target, LZX recompression or decompression, PE replacement (`Xex2::rebuild`)
 - Building a XEX from a PE image (`builder::Xex2Builder`)
-- Applying and generating development-signed XEXP delta patches
+- Applying and generating development-signed XEXP delta patches, and merging one into a standalone XEX
 
 ## Usage
 
@@ -35,8 +35,7 @@ assert_eq!(&pe[0..2], b"MZ");
 
 ## Limitations
 
-- Full-patch XEXP files and standalone merging of delta patches are not supported
-- Basic (zero-fill) compression cannot be produced, and Basic-compressed sources cannot be converted
+- Full-patch XEXP files are not supported
 - Import ordinal resolution requires parsing the PE import descriptor table (not yet implemented)
 
 ## License

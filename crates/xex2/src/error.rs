@@ -147,6 +147,8 @@ pub enum Xex2Error {
 	DeltaPatchNeedsBase,
 	#[error("base XEX has patch module flags {module_flags:#010x}")]
 	BaseHasPatchFlags { module_flags: u32 },
+	#[error("the base and target are different kinds of module (flags {base:#010x} and {target:#010x})")]
+	ModuleKindMismatch { base: u32, target: u32 },
 	/// The kernel keeps the headers of a title executable in one hypervisor
 	/// buffer. The headers of a patch with the title flag replace the base
 	/// headers there, and the base signature digest no longer matches.

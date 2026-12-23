@@ -169,6 +169,12 @@ Only the patched headers and image exist on the console; no patched XEX file is 
 
 `XexpVerifyXexHeaders` transfers the headers of every module that has the TITLE flag (`0x1`) and neither DLL (`0x8`) nor USER_MODE (`0x80`) into the hypervisor's only title header buffer. A patch file that has TITLE therefore replaces the headers of its base there, and the base signature digest of the descriptor is then compared with the patch's own signature. All 265 patches of the system updates examined and all 32 of the published title updates examined have module flags `0x50`, also when the base is a title.
 
+The kernel keeps a copy of the base headers only when the hypervisor holds them, and continues with the copy only when the hypervisor also took the patched headers (`XexpDeltaDecompressHeaders`). A base and a target of which one has USER_MODE therefore leave it without base headers or with read-only ones.
+
+After the headers are patched, the hypervisor stores the source version of the descriptor as the base version, but only when the version and base version of the patched headers are equal (`HvxImageXexHeader`, operation for the execution info). Otherwise the patched headers keep their base version.
+
+A retail hypervisor modified to accept both kinds of signature unwraps the file key of development-signed headers with the all-zero key. A patch for such a console is made for development consoles, whatever the base.
+
 A base with compression type 0 can be patched when the base image source size of the descriptor is 0. The image is then built from the LZX data of the patch alone.
 
 ## Title update packages

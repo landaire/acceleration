@@ -12,6 +12,7 @@ use xex2::builder::Xex2Builder;
 use xex2::delta::DeltaPatchDescriptor;
 use xex2::delta::FILE_HEADER_LIMIT;
 use xex2::delta::apply_delta_patch;
+use xex2::delta::apply_delta_patch_for;
 use xex2::delta::create_delta_patch;
 use xex2::delta::create_delta_patch_for;
 use xex2::error::Report;
@@ -316,7 +317,7 @@ fn modules_of_different_formats_patch_each_other() {
 			for (machine, key) in consoles {
 				let case = format!("{base_format:?} to {target_format:?} on {machine:?}");
 				let patch = create_delta_patch_for(&base, &target, machine).unwrap();
-				let patched = apply_delta_patch(&base, &patch, FILE_HEADER_LIMIT).unwrap();
+				let patched = apply_delta_patch_for(&base, &patch, FILE_HEADER_LIMIT, machine).unwrap();
 
 				assert!(patched.image == target_image(), "{case}");
 				let keyed = Format { encryption: target_format.encryption.map(|_| key), ..target_format };
@@ -328,6 +329,35 @@ fn modules_of_different_formats_patch_each_other() {
 			assert!(patched.headers == target[..patched.headers.len()], "{base_format:?} to {target_format:?}");
 		}
 	}
+}
+
+#[test]
+fn a_patch_for_one_console_does_not_load_on_the_other() {
+	let base = Format { encryption: Some(EncryptionTarget::Retail), compressed: true }.build(base_image());
+	let target = Format { encryption: None, compressed: false }.build(target_image());
+
+	for (machine, other) in
+		[(TargetMachine::Retail, TargetMachine::Devkit), (TargetMachine::Devkit, TargetMachine::Retail)]
+	{
+		let patch = create_delta_patch_for(&base, &target, machine).unwrap();
+		assert!(apply_delta_patch_for(&base, &patch, FILE_HEADER_LIMIT, other).is_err(), "{machine:?}");
+	}
+}
+
+#[test]
+fn modules_of_different_kinds_are_not_patched_to_each_other() {
+	let build = |image, flags| {
+		Xex2Builder::new(image).load_address(VirtualAddress(LOAD_ADDRESS)).module_flags(flags).build().unwrap()
+	};
+	let base = build(base_image(), ModuleFlags::TITLE);
+	for flags in [ModuleFlags::TITLE | ModuleFlags::USER_MODE, ModuleFlags::TITLE | ModuleFlags::DLL] {
+		let error = create_delta_patch(&base, &build(target_image(), flags)).unwrap_err();
+		assert!(matches!(error.current_context(), Xex2Error::ModuleKindMismatch { .. }), "{error}");
+	}
+
+	// Neither module is a title, so the hypervisor holds the headers of neither.
+	let base = build(base_image(), ModuleFlags::empty());
+	create_delta_patch(&base, &build(target_image(), ModuleFlags::USER_MODE)).unwrap();
 }
 
 /// The header fields every genuine patch file has: 265 system update patches

@@ -73,8 +73,9 @@ pub struct Span {
 pub struct DeltaPatchDescriptor {
 	/// Version of the patched module.
 	pub target_version: Version,
-	/// Version of the base module. The kernel stores it as the base version
-	/// in the patched module's execution info after loading.
+	/// Version of the base module. The hypervisor stores it as the base
+	/// version in the execution info of a patched title whose version and base
+	/// version are equal (`HvxImageXexHeader`).
 	pub source_version: Version,
 	/// SHA-1 of the base file's RSA signature.
 	pub base_signature_digest: Sha1Hash,
@@ -204,7 +205,26 @@ pub const FILE_HEADER_LIMIT: u32 = 0x1_0000;
 /// headers' signature and hash, the SHA-1 of every data block of both files,
 /// and the page descriptors of the patched image. Patched headers larger
 /// than `max_header_size` are rejected before they are allocated.
+///
+/// The keys of both console types are tried. [`apply_delta_patch_for`] uses
+/// only those of one.
 pub fn apply_delta_patch(base: &[u8], patch: &[u8], max_header_size: u32) -> Result<PatchedModule> {
+	apply(base, patch, max_header_size, None)
+}
+
+/// [`apply_delta_patch`] with only the master key that a console of type
+/// `console` uses for the patched headers: a retail console its own, a
+/// development console that of the signature.
+pub fn apply_delta_patch_for(
+	base: &[u8],
+	patch: &[u8],
+	max_header_size: u32,
+	console: TargetMachine,
+) -> Result<PatchedModule> {
+	apply(base, patch, max_header_size, Some(console))
+}
+
+fn apply(base: &[u8], patch: &[u8], max_header_size: u32, console: Option<TargetMachine>) -> Result<PatchedModule> {
 	let base_xex = Xex2::parse(base)?;
 	let patch_xex = Xex2::parse(patch)?;
 
@@ -254,11 +274,15 @@ pub fn apply_delta_patch(base: &[u8], patch: &[u8], max_header_size: u32) -> Res
 		Ok(image)
 	};
 
-	// Tools sign retail-keyed headers with the development key, so the
-	// signature does not always name the master key.
-	let image = match patched_image(machine) {
-		Ok(image) => image,
-		Err(error) => patched_image(machine.other()).map_err(|_| error)?,
+	let image = match console {
+		Some(TargetMachine::Retail) => patched_image(TargetMachine::Retail)?,
+		Some(TargetMachine::Devkit) => patched_image(machine)?,
+		// Tools sign retail-keyed headers with the development key, so the
+		// signature does not always name the master key.
+		None => match patched_image(machine) {
+			Ok(image) => image,
+			Err(error) => patched_image(machine.other()).map_err(|_| error)?,
+		},
 	};
 
 	Ok(PatchedModule { headers, image, machine })
@@ -331,7 +355,7 @@ fn load_base_image(
 			.into_report()
 	};
 	let target = descriptor.image_target_offset as usize;
-	let Some(destination) = image.get_mut(target..target + source.size as usize) else {
+	let Some(destination) = target.checked_add(source.size as usize).and_then(|end| image.get_mut(target..end)) else {
 		return Err(range_error());
 	};
 

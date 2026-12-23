@@ -72,6 +72,19 @@ fn build_delta_patch(base: &[u8], target: &[u8], machine: Option<TargetMachine>)
 		return Err(Xex2Error::BaseHasPatchFlags { module_flags: base_xex.header.module_flags.bits() }.into_report());
 	}
 
+	// TITLE and DLL must match the flags of the load. The headers of a title
+	// executable without USER_MODE go to the hypervisor's buffer, and
+	// `XexpDeltaDecompressHeaders` loses the base headers when only one of the
+	// modules goes there.
+	let load_kind = ModuleFlags::TITLE | ModuleFlags::DLL;
+	let in_hypervisor = |flags: ModuleFlags| flags & (load_kind | ModuleFlags::USER_MODE) == ModuleFlags::TITLE;
+	let (base_flags, target_flags) = (base_xex.header.module_flags, target_xex.header.module_flags);
+	if base_flags & load_kind != target_flags & load_kind || in_hypervisor(base_flags) != in_hypervisor(target_flags) {
+		return Err(
+			Xex2Error::ModuleKindMismatch { base: base_flags.bits(), target: target_flags.bits() }.into_report()
+		);
+	}
+
 	let base_format = base_xex.header.file_format_info()?;
 	let KeyedImage { image: mut base_image, key_machine: base_key } =
 		basefile::extract_keyed(base, &base_xex, base_signer)?;

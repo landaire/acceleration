@@ -1128,18 +1128,28 @@ fn cmd_generate_patch(
 	machine: Option<xex2::writer::TargetMachine>,
 	output_path: &Path,
 ) -> anyhow::Result<()> {
+	if machine.is_some() && matches!(patch_format, GeneratedPatchFormat::Suture) {
+		anyhow::bail!("--retail and --devkit apply to the xexp patch format only");
+	}
+
 	let base = fs::read(base_path)?;
 	let patched = fs::read(patched_path)?;
 	let bytes = match patch_format {
 		GeneratedPatchFormat::Xexp => {
-			let patch = match machine {
-				Some(machine) => xex2::delta::create_delta_patch_for(&base, &patched, machine)?,
-				None => xex2::delta::create_delta_patch(&base, &patched)?,
-			};
 			// Applying the patch makes the console's checks of it and of the module it produces.
-			xex2::delta::apply_delta_patch(&base, &patch, xex2::delta::FILE_HEADER_LIMIT)?;
-
-			patch
+			let limit = xex2::delta::FILE_HEADER_LIMIT;
+			match machine {
+				Some(machine) => {
+					let patch = xex2::delta::create_delta_patch_for(&base, &patched, machine)?;
+					xex2::delta::apply_delta_patch_for(&base, &patch, limit, machine)?;
+					patch
+				}
+				None => {
+					let patch = xex2::delta::create_delta_patch(&base, &patched)?;
+					xex2::delta::apply_delta_patch(&base, &patch, limit)?;
+					patch
+				}
+			}
 		}
 		GeneratedPatchFormat::Suture => {
 			verify_xex(&base)?;
