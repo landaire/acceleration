@@ -167,6 +167,8 @@ A record (`0x800a5ed8`) is a source offset, target offset, 16-bit size and 16-bi
 
 Only the patched headers and image exist on the console; no patched XEX file is written.
 
+`XexpVerifyXexHeaders` transfers the headers of every module that has the TITLE flag (`0x1`) and neither DLL (`0x8`) nor USER_MODE (`0x80`) into the hypervisor's only title header buffer. A patch file that has TITLE therefore replaces the headers of its base there, and the base signature digest of the descriptor is then compared with the patch's own signature. All 265 patches of the system updates examined and all 32 of the published title updates examined have module flags `0x50`, also when the base is a title.
+
 ## Font files in system updates
 
 The 6717 update carries `$flash_XenonCLatin.xttp` and `$flash_XenonJKLatin.xttp`. Each is a complete `xttf` font file, not a patch: the same 0x118-byte header as the `.xtt` files (version `0x00010000`, stored file size equal to the real size), zlib table data that inflates to the declared size, the tables `cmap head hhea hmtx name xchk xttf xloc xglf`, and `xglf` running to the end of the file. `XenonCLatin.xttp` is named "Xbox TC" and covers 333 Unicode ranges, including Cyrillic U+0401, U+0410 to U+044F and U+0451; `XenonJKLatin.xttp` is named "Xbox JK" and covers the same Cyrillic letters and U+E000 to U+E009. Their RSA signatures were not checked.

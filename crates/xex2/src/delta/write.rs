@@ -23,6 +23,8 @@ const DATA_BLOCK_HEADER_SIZE: usize = 24;
 const SECURITY_INFO_SIZE: usize = 0x184;
 const IMAGE_INFO_OFFSET: usize = 0x108;
 const IMAGE_INFO_SIGNED_SIZE: usize = 0x74;
+/// Offset in ImageInfo.
+const GAME_REGIONS_OFFSET: usize = 0x70;
 const DELTA_DESCRIPTOR_FIXED_SIZE: usize = 0x4C;
 const RECORD_HEADER_SIZE: usize = 12;
 const OPTIONAL_HEADER_COUNT: usize = 2;
@@ -253,9 +255,8 @@ fn build_patch_file(
 
 	let mut out = vec![0u8; data_offset + data.len()];
 	out[..4].copy_from_slice(b"XEX2");
-	let target_kind = target.header.module_flags
-		& (ModuleFlags::TITLE | ModuleFlags::EXPORTS_TO_TITLE | ModuleFlags::SYSTEM_DEBUGGER | ModuleFlags::DLL);
-	let patch_flags = target_kind | ModuleFlags::PATCH | ModuleFlags::PATCH_FULL;
+	// Never the target's TITLE flag: see `Xex2Error::PatchHasTitleFlag`.
+	let patch_flags = ModuleFlags::PATCH | ModuleFlags::PATCH_DELTA;
 	out[4..8].copy_from_slice(&patch_flags.bits().to_be_bytes());
 	out[8..12].copy_from_slice(&(data_offset as u32).to_be_bytes());
 	out[0x10..0x14].copy_from_slice(&(security_offset as u32).to_be_bytes());
@@ -272,6 +273,8 @@ fn build_patch_file(
 	let patch_image_flags = target.security_info.image_info.image_flags & ImageFlags::SMALL_PAGES;
 	out[image_info + 4..image_info + 8].copy_from_slice(&patch_image_flags.bits().to_be_bytes());
 	out[image_info + 8..image_info + 12].copy_from_slice(&target.security_info.image_info.load_address.0.to_be_bytes());
+	let regions = target.security_info.image_info.game_regions;
+	out[image_info + GAME_REGIONS_OFFSET..image_info + GAME_REGIONS_OFFSET + 4].copy_from_slice(&regions.to_be_bytes());
 	out[security_offset + 0x17C..security_offset + 0x180].copy_from_slice(&u32::MAX.to_be_bytes());
 	out[file_format_offset..file_format_offset + file_format.len()].copy_from_slice(file_format);
 	out[descriptor_offset..descriptor_offset + descriptor.len()].copy_from_slice(descriptor);

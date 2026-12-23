@@ -225,6 +225,12 @@ pub fn apply_delta_patch(base: &[u8], patch: &[u8], max_header_size: u32) -> Res
 		return Err(Xex2Error::PatchFlagMissing { module_flags: patch_flags.bits() }.into_report());
 	}
 
+	// `XexpVerifyXexHeaders` (17559 `XexpTransferXexHeaders`).
+	let hypervisor_copy = ModuleFlags::TITLE | ModuleFlags::DLL | ModuleFlags::USER_MODE;
+	if patch_flags & hypervisor_copy == ModuleFlags::TITLE {
+		return Err(Xex2Error::PatchHasTitleFlag { module_flags: patch_flags.bits() }.into_report());
+	}
+
 	let descriptor = patch_xex.header.get_optional_data(OptionalHeaderKey::DeltaPatchDescriptor).ok_or_else(|| {
 		Xex2Error::MissingOptionalHeader(OptionalHeaderKey::DeltaPatchDescriptor as u32).into_report()
 	})?;

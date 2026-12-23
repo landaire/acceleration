@@ -4,15 +4,20 @@
 
 use sha1::Digest;
 use sha1::Sha1;
+use xenon_types::Version;
 use xenon_types::VirtualAddress;
 use xex2::Xex2;
 use xex2::builder::EncryptionTarget;
 use xex2::builder::Xex2Builder;
+use xex2::delta::DeltaPatchDescriptor;
 use xex2::delta::FILE_HEADER_LIMIT;
 use xex2::delta::apply_delta_patch;
 use xex2::delta::create_delta_patch;
 use xex2::error::Report;
 use xex2::error::Xex2Error;
+use xex2::header::CompressionType;
+use xex2::header::OptionalHeaderKey;
+use xex2::opt::ModuleFlags;
 use xex2::writer::TargetCompression;
 
 const IMAGE_SIZE: usize = 0x1_0000;
@@ -92,6 +97,7 @@ struct PatchSpec {
 	header_source_size: u32,
 	target_header_size: u32,
 	image_records: Vec<u8>,
+	module_flags: u32,
 	sign: bool,
 }
 
@@ -118,6 +124,7 @@ impl Fixture {
 			header_source_size: base_xex.header.data_offset.min(target_xex.header.data_offset),
 			target_header_size: target_xex.header.data_offset,
 			image_records,
+			module_flags: 0x50,
 			sign: true,
 		}
 	}
@@ -161,7 +168,7 @@ impl Fixture {
 
 		let mut patch = vec![0u8; PATCH_HEADER_SIZE];
 		patch[..4].copy_from_slice(b"XEX2");
-		patch[4..8].copy_from_slice(&be(0x31));
+		patch[4..8].copy_from_slice(&be(spec.module_flags));
 		patch[8..12].copy_from_slice(&be(PATCH_HEADER_SIZE as u32));
 		patch[0x10..0x14].copy_from_slice(&be(SECURITY_OFFSET as u32));
 		patch[0x14..0x18].copy_from_slice(&be(2));
@@ -261,6 +268,42 @@ fn generated_multiblock_patch_reconstructs_target() {
 	let patched = apply_delta_patch(&base, &patch, FILE_HEADER_LIMIT).unwrap();
 
 	assert_eq!(patched.image, target_image);
+}
+
+/// The header fields every genuine patch file has: 265 system update patches
+/// and 32 title update patches hold these values.
+#[test]
+fn patch_file_headers_match_genuine_patches() {
+	let version = |revision| Version { major: 0, minor: 0, build: 0, revision };
+	let build = |image, version| {
+		Xex2Builder::new(image).load_address(VirtualAddress(LOAD_ADDRESS)).version(version).compress().build().unwrap()
+	};
+	let base = build(base_image(), version(2));
+	let target = build(target_image(), version(3));
+	assert!(Xex2::parse(&target).unwrap().header.module_flags.contains(ModuleFlags::TITLE));
+
+	let patch = Xex2::parse(create_delta_patch(&base, &target).unwrap()).unwrap();
+
+	assert_eq!(patch.header.module_flags, ModuleFlags::PATCH | ModuleFlags::PATCH_DELTA);
+	assert_eq!(patch.header.optional_headers.keys().copied().collect::<Vec<_>>(), [0x3FF, 0x5FF]);
+	assert_eq!(patch.security_info.page_descriptor_count, 0);
+	assert_eq!(patch.security_info.image_info.info_size, 0x174);
+	let format = patch.header.file_format_info().unwrap();
+	assert_eq!((format.compression_type, format.window_size), (CompressionType::Delta, Some(0x8000)));
+	let descriptor =
+		DeltaPatchDescriptor::parse(patch.header.get_optional_data(OptionalHeaderKey::DeltaPatchDescriptor).unwrap())
+			.unwrap();
+	assert_eq!((descriptor.source_version, descriptor.target_version), (version(2), version(3)));
+}
+
+#[test]
+fn rejects_a_patch_with_the_title_flag() {
+	let fixture = Fixture::new();
+	let spec = PatchSpec { module_flags: 0x31, ..fixture.spec() };
+
+	let error = error(&fixture.base, &fixture.patch(&spec), FILE_HEADER_LIMIT);
+
+	assert!(matches!(error.current_context(), Xex2Error::PatchHasTitleFlag { module_flags: 0x31 }), "{error}");
 }
 
 #[test]
