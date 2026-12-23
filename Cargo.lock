@@ -96,6 +96,7 @@ dependencies = [
  "svod",
  "system_update",
  "thiserror 2.0.21",
+ "title_update",
  "tokio",
  "tracing",
  "tracing-subscriber",

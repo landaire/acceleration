@@ -97,7 +97,12 @@ pub fn xex_title(bytes: &[u8]) -> Result<TitleInfo, TitleError> {
 /// the executable, which takes a while, so it runs offloaded. `None` when the executable has no
 /// such resource or cannot be decrypted.
 pub fn spa_title(bytes: Vec<u8>) -> SpaTitle {
-	let Ok(xex) = Xex2::parse(&bytes) else {
+	read_spa_title(&bytes)
+}
+
+/// [`spa_title`] of bytes that offloaded work already holds.
+pub fn read_spa_title(bytes: &[u8]) -> SpaTitle {
+	let Ok(xex) = Xex2::parse(bytes) else {
 		return SpaTitle::default();
 	};
 	let Some(info) = xex.header.execution_info() else {
@@ -109,7 +114,7 @@ pub fn spa_title(bytes: Vec<u8>) -> SpaTitle {
 	}) else {
 		return SpaTitle::default();
 	};
-	let Ok(basefile) = xex.extract_basefile(&bytes) else {
+	let Ok(basefile) = xex.extract_basefile(bytes) else {
 		return SpaTitle::default();
 	};
 

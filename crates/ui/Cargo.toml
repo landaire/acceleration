@@ -47,6 +47,7 @@ shadowboot = { version = "0.6", path = "../shadowboot" }
 stfs = { version = "0.6", path = "../stfs" }
 svod = { version = "0.6", path = "../svod" }
 system_update = { version = "0.6", path = "../system_update" }
+title_update = { version = "0.6", path = "../title_update" }
 xcontent = { version = "0.6", path = "../xcontent" }
 xenon_xcp = { version = "0.6", path = "../xcp" }
 xecrypt = { version = "0.6", path = "../xecrypt" }

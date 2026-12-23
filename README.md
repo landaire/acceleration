@@ -10,6 +10,7 @@ Libraries and tools for Xbox 360 file formats.
 - Read, edit and create XContent packages (CON/LIVE/PIRS over STFS or SVOD): browse and change their files through one read/write filesystem, edit their metadata, and commit the changes in place, rehashed and signed (`xcontent`, `stfs`, `svod`).
 - List and extract the files of Xbox and Xbox 360 game disc images (`gdf`, `acceleration`).
 - Unpack Xbox Live Marketplace downloads (XCP), decrypting cabinets with their package key, and open the package inside (`xenon_xcp`, `acceleration`).
+- Build title updates from two versions of a game's executable, in the app or with a library (`acceleration_ui`, `title_update`).
 - Inspect devkit flash captures and their internal memory unit, and compile shadowboot images (`xflash`, `shadowboot`).
 - List, extract and recover files of FATX volumes, including deleted ones, and format and change volumes in image files (`xenon_fatx`, `fatxtool`).
 - Identify hard disk, memory unit and USB storage images, list their partitions, and write devkit partition tables (`xenon_disk`, `fatxtool`).

@@ -7,7 +7,7 @@ mod extract;
 mod god;
 mod image;
 mod linked;
-mod title;
+pub mod title;
 
 use egui_phosphor::regular as icons;
 use gdf::DirectoryEntry;

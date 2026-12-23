@@ -758,7 +758,7 @@ fn timestamp(stamp: StfsTimestamp) -> Option<jiff::Timestamp> {
 }
 
 /// The local time, stamped on entries a commit creates or changes.
-fn now() -> Option<StfsTimestamp> {
+pub fn now() -> Option<StfsTimestamp> {
 	#[cfg(not(target_arch = "wasm32"))]
 	{
 		let now = jiff::Zoned::now();

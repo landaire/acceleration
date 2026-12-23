@@ -5,6 +5,7 @@
 - One app for the Xbox 360 files you work with, on the desktop or in a browser.
 - Open XContent packages (CON, LIVE, PIRS). Inspect their headers and hash tables, edit titles, IDs and images, manage their files, then rehash and resign them. You can also create new packages.
 - Inspect XEX executables, apply patches and title updates, and keep your own patch presets.
+- Create title updates. You give it the original and updated `.xex` files, and it makes the patch and the package with the right versions and name.
 - Browse FATX disk images, memory unit and USB storage folders, and recover deleted files.
 - Read retail flash images, check their ECC, and replace the keyvault or SMC.
 - Inspect and decrypt keyvaults.

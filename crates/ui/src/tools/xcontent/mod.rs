@@ -38,6 +38,7 @@ use crate::widgets::common::error_banner;
 use crate::widgets::common::progress_view;
 
 pub use crate::tools::xcontent::signing::StrongKeyChoice;
+pub use crate::tools::xcontent::volume::now;
 
 const CREATE: Command = Command { id: "xcontent.create", title: "Create package" };
 const OPEN: Command = Command { id: "xcontent.open", title: "Open package" };

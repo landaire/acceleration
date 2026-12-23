@@ -6,6 +6,7 @@ pub mod fatx;
 pub mod flash;
 pub mod keyvault;
 pub mod shadowboot;
+pub mod title_update;
 pub mod xcontent;
 pub mod xcp;
 pub mod xex;
@@ -25,6 +26,7 @@ pub enum ToolKind {
 	XContent,
 	Xcp,
 	Xex,
+	TitleUpdate,
 	Devkit,
 	Fatx,
 	Disc,
@@ -34,10 +36,11 @@ pub enum ToolKind {
 }
 
 impl ToolKind {
-	pub const ALL: [Self; 9] = [
+	pub const ALL: [Self; 10] = [
 		Self::XContent,
 		Self::Xcp,
 		Self::Xex,
+		Self::TitleUpdate,
 		Self::Devkit,
 		Self::Fatx,
 		Self::Disc,
@@ -62,6 +65,7 @@ impl ToolKind {
 			Self::XContent => "Package",
 			Self::Xcp => "XCP",
 			Self::Xex => "Executable",
+			Self::TitleUpdate => "Title update",
 			Self::Devkit => "Devkit",
 			Self::Fatx => "FATX",
 			Self::Disc => "Disc",
@@ -76,6 +80,7 @@ impl ToolKind {
 			Self::XContent => icons::PACKAGE,
 			Self::Xcp => icons::ARCHIVE,
 			Self::Xex => icons::GEAR_SIX,
+			Self::TitleUpdate => icons::ARROW_FAT_LINES_UP,
 			Self::Devkit => icons::DESKTOP_TOWER,
 			Self::Fatx => icons::HARD_DRIVES,
 			Self::Disc => icons::DISC,
@@ -91,6 +96,7 @@ impl ToolKind {
 			Self::XContent => "CON, LIVE and PIRS packages",
 			Self::Xcp => "Marketplace downloads",
 			Self::Xex => "XEX executables and patches",
+			Self::TitleUpdate => "Build an update from two XEX files",
 			Self::Devkit => "Development consoles over XBDM",
 			Self::Fatx => "Hard disks, USB drives and xlaunch.fdf",
 			Self::Disc => "Game disc images",
@@ -106,7 +112,9 @@ impl ToolKind {
 			Self::Xcp => ToolStart::PickFile(xcp::FILTERS),
 			Self::Disc => ToolStart::PickFile(disc::DISC_FILTERS),
 			Self::Flash | Self::KeyVault => ToolStart::PickFile(&[]),
-			Self::XContent | Self::Xex | Self::Devkit | Self::Fatx | Self::Shadowboot => ToolStart::EmptyTab,
+			Self::XContent | Self::Xex | Self::TitleUpdate | Self::Devkit | Self::Fatx | Self::Shadowboot => {
+				ToolStart::EmptyTab
+			}
 		}
 	}
 
@@ -116,6 +124,7 @@ impl ToolKind {
 			Self::XContent => Box::new(xcontent::XContentTool::new()),
 			Self::Xcp => Box::new(xcp::XcpTool::new()),
 			Self::Xex => Box::new(xex::XexTool::new()),
+			Self::TitleUpdate => Box::new(title_update::TitleUpdateTool::new()),
 			Self::Devkit => Box::new(devkit::DevkitTool::new()),
 			Self::Fatx => Box::new(fatx::FatxTool::new()),
 			Self::Disc => Box::new(disc::DiscTool::new()),
@@ -132,6 +141,7 @@ impl ToolKind {
 			Self::XContent => xcontent::LAUNCH_COMMANDS,
 			Self::Xcp => xcp::LAUNCH_COMMANDS,
 			Self::Xex => xex::LAUNCH_COMMANDS,
+			Self::TitleUpdate => title_update::LAUNCH_COMMANDS,
 			Self::Devkit => devkit::LAUNCH_COMMANDS,
 			Self::Fatx => fatx::LAUNCH_COMMANDS,
 			Self::Disc => disc::LAUNCH_COMMANDS,

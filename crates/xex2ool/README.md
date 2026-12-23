@@ -205,7 +205,7 @@ The source base, size and SHA-1 must match. Records must not overlap. A record b
 
 The patch works on the kind of console that the patched XEX is encrypted for. Use `--retail` or `--devkit` to choose one yourself. The patch always has a development signature, so a retail console needs signature checks turned off.
 
-The two files can be encrypted, compressed and signed differently.
+The two files can be encrypted, compressed and signed differently. To get a complete title update package instead of a lone XEXP, use the Title update tool in [the app](https://landaire.net/acceleration/).
 
 `--patch-format suture` writes the Suture patch data model as JSON. It records the base length and CRC-32, then stores the changed middle range as one splice.
 
