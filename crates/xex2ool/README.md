@@ -201,7 +201,11 @@ The source base, size and SHA-1 must match. Records must not overlap. A record b
 
 ## Generated patches
 
-`generate-patch` verifies both XEX files before comparing them. Its default XEXP output is a development-signed delta patch. The patch copies the common base image and carries LZX records for changed regions. Applying it reconstructs the patched XEX headers and loaded image.
+`generate-patch` verifies both XEX files before comparing them. Its default XEXP output is a development-signed delta patch. The patch copies the common base image and carries LZX records for changed regions. Applying it reconstructs the patched XEX headers and loaded image. `generate-patch` applies the patch once to check it before it writes the file.
+
+The patch works on the kind of console that the patched XEX is encrypted for. Use `--retail` or `--devkit` to choose one yourself. The patch always has a development signature, so a retail console needs signature checks turned off.
+
+The two files can be encrypted, compressed and signed differently.
 
 `--patch-format suture` writes the Suture patch data model as JSON. It records the base length and CRC-32, then stores the changed middle range as one splice.
 

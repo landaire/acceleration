@@ -250,6 +250,16 @@ enum Commands {
 		#[arg(long, value_enum, default_value = "xexp")]
 		patch_format: GeneratedPatchFormat,
 
+		/// Make the XEXP for retail consoles whatever the patched XEX is made
+		/// for. They must run with signature checks disabled
+		#[arg(long, conflicts_with = "devkit")]
+		retail: bool,
+
+		/// Make the XEXP for development consoles whatever the patched XEX is
+		/// made for
+		#[arg(long)]
+		devkit: bool,
+
 		/// Output patch path
 		#[arg(short, long)]
 		output: PathBuf,
@@ -418,8 +428,13 @@ fn main() -> anyhow::Result<()> {
 		Commands::Flash { base, update, filters, operation } => {
 			cmd_flash(&base, &update, ModuleFilter::new(filters), operation, fmt)
 		}
-		Commands::GeneratePatch { base, patched, patch_format, output } => {
-			cmd_generate_patch(&base, &patched, patch_format, &output)
+		Commands::GeneratePatch { base, patched, patch_format, retail, devkit, output } => {
+			let machine = match (retail, devkit) {
+				(true, _) => Some(xex2::writer::TargetMachine::Retail),
+				(_, true) => Some(xex2::writer::TargetMachine::Devkit),
+				_ => None,
+			};
+			cmd_generate_patch(&base, &patched, patch_format, machine, &output)
 		}
 		Commands::Patch {
 			file,
@@ -1110,12 +1125,22 @@ fn cmd_generate_patch(
 	base_path: &Path,
 	patched_path: &Path,
 	patch_format: GeneratedPatchFormat,
+	machine: Option<xex2::writer::TargetMachine>,
 	output_path: &Path,
 ) -> anyhow::Result<()> {
 	let base = fs::read(base_path)?;
 	let patched = fs::read(patched_path)?;
 	let bytes = match patch_format {
-		GeneratedPatchFormat::Xexp => xex2::delta::create_delta_patch(&base, &patched)?,
+		GeneratedPatchFormat::Xexp => {
+			let patch = match machine {
+				Some(machine) => xex2::delta::create_delta_patch_for(&base, &patched, machine)?,
+				None => xex2::delta::create_delta_patch(&base, &patched)?,
+			};
+			// Applying the patch makes the console's checks of it and of the module it produces.
+			xex2::delta::apply_delta_patch(&base, &patch, xex2::delta::FILE_HEADER_LIMIT)?;
+
+			patch
+		}
 		GeneratedPatchFormat::Suture => {
 			verify_xex(&base)?;
 			verify_xex(&patched)?;
@@ -1638,7 +1663,7 @@ mod tests {
 		fs::write(&base_path, b"not a XEX").unwrap();
 		fs::write(&patched_path, b"also not a XEX").unwrap();
 
-		let result = cmd_generate_patch(&base_path, &patched_path, GeneratedPatchFormat::Suture, &output_path);
+		let result = cmd_generate_patch(&base_path, &patched_path, GeneratedPatchFormat::Suture, None, &output_path);
 
 		assert!(result.is_err());
 		assert!(!output_path.exists());

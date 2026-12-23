@@ -13,12 +13,15 @@ use xex2::delta::DeltaPatchDescriptor;
 use xex2::delta::FILE_HEADER_LIMIT;
 use xex2::delta::apply_delta_patch;
 use xex2::delta::create_delta_patch;
+use xex2::delta::create_delta_patch_for;
 use xex2::error::Report;
 use xex2::error::Xex2Error;
 use xex2::header::CompressionType;
 use xex2::header::OptionalHeaderKey;
 use xex2::opt::ModuleFlags;
 use xex2::writer::TargetCompression;
+use xex2::writer::TargetEncryption;
+use xex2::writer::TargetMachine;
 
 const IMAGE_SIZE: usize = 0x1_0000;
 const LOAD_ADDRESS: u32 = 0x8200_0000;
@@ -270,6 +273,63 @@ fn generated_multiblock_patch_reconstructs_target() {
 	assert_eq!(patched.image, target_image);
 }
 
+/// How a module of the format matrix is stored.
+#[derive(Debug, Clone, Copy)]
+struct Format {
+	encryption: Option<EncryptionTarget>,
+	compressed: bool,
+}
+
+impl Format {
+	const ALL: [Self; 6] = [
+		Self { encryption: None, compressed: false },
+		Self { encryption: None, compressed: true },
+		Self { encryption: Some(EncryptionTarget::Devkit), compressed: false },
+		Self { encryption: Some(EncryptionTarget::Devkit), compressed: true },
+		Self { encryption: Some(EncryptionTarget::Retail), compressed: false },
+		Self { encryption: Some(EncryptionTarget::Retail), compressed: true },
+	];
+
+	fn build(self, image: Vec<u8>) -> Vec<u8> {
+		let mut builder = Xex2Builder::new(image).load_address(VirtualAddress(LOAD_ADDRESS));
+		if let Some(target) = self.encryption {
+			builder = builder.encrypt(target);
+		}
+		if self.compressed {
+			builder = builder.compress();
+		}
+		builder.build().unwrap()
+	}
+}
+
+#[test]
+fn modules_of_different_formats_patch_each_other() {
+	let file_key = |headers: &[u8]| Xex2::parse(headers).unwrap().security_info.image_info.file_key;
+	let consoles =
+		[(TargetMachine::Retail, EncryptionTarget::Retail), (TargetMachine::Devkit, EncryptionTarget::Devkit)];
+
+	for base_format in Format::ALL {
+		for target_format in Format::ALL {
+			let base = base_format.build(base_image());
+			let target = target_format.build(target_image());
+
+			for (machine, key) in consoles {
+				let case = format!("{base_format:?} to {target_format:?} on {machine:?}");
+				let patch = create_delta_patch_for(&base, &target, machine).unwrap();
+				let patched = apply_delta_patch(&base, &patch, FILE_HEADER_LIMIT).unwrap();
+
+				assert!(patched.image == target_image(), "{case}");
+				let keyed = Format { encryption: target_format.encryption.map(|_| key), ..target_format };
+				assert_eq!(file_key(&patched.headers), file_key(&keyed.build(target_image())), "{case}");
+			}
+
+			let patch = create_delta_patch(&base, &target).unwrap();
+			let patched = apply_delta_patch(&base, &patch, FILE_HEADER_LIMIT).unwrap();
+			assert!(patched.headers == target[..patched.headers.len()], "{base_format:?} to {target_format:?}");
+		}
+	}
+}
+
 /// The header fields every genuine patch file has: 265 system update patches
 /// and 32 title update patches hold these values.
 #[test]
@@ -307,7 +367,25 @@ fn rejects_a_patch_with_the_title_flag() {
 }
 
 #[test]
-fn rejects_uncompressed_base() {
+fn an_uncompressed_target_is_patched_to() {
+	let fixture = Fixture::new();
+	let mut target = Vec::new();
+	Xex2::parse(&fixture.target)
+		.unwrap()
+		.rebuild(&fixture.target)
+		.target_compression(TargetCompression::Uncompressed)
+		.target_encryption(TargetEncryption::Decrypted)
+		.write_to(&mut target)
+		.unwrap();
+
+	let patch = create_delta_patch(&fixture.base, &target).unwrap();
+	let patched = apply_delta_patch(&fixture.base, &patch, FILE_HEADER_LIMIT).unwrap();
+
+	assert_eq!(patched.image, target_image());
+}
+
+#[test]
+fn an_uncompressed_base_is_patched_without_loading_its_image() {
 	let fixture = Fixture::new();
 	let mut uncompressed = Vec::new();
 	Xex2::parse(&fixture.base)
@@ -317,9 +395,15 @@ fn rejects_uncompressed_base() {
 		.write_to(&mut uncompressed)
 		.unwrap();
 
-	let error = create_delta_patch(&uncompressed, &fixture.target).unwrap_err();
+	let patch = create_delta_patch(&uncompressed, &fixture.target).unwrap();
+	let patched = apply_delta_patch(&uncompressed, &patch, FILE_HEADER_LIMIT).unwrap();
 
-	assert!(matches!(error.current_context(), Xex2Error::InvalidCompressionFormat(0)), "{error}");
+	assert_eq!(patched.image, target_image());
+	let xex = Xex2::parse(&patch).unwrap();
+	let descriptor =
+		DeltaPatchDescriptor::parse(xex.header.get_optional_data(OptionalHeaderKey::DeltaPatchDescriptor).unwrap())
+			.unwrap();
+	assert_eq!(descriptor.image_source.size, 0);
 }
 
 #[test]

@@ -6,6 +6,8 @@ use sha1::Sha1;
 use xenon_types::AesKey;
 
 use crate::Xex2;
+use crate::basefile;
+use crate::basefile::KeyedImage;
 use crate::crypto;
 use crate::error::Result;
 use crate::error::Xex2Error;
@@ -15,6 +17,7 @@ use crate::header::OptionalHeaderKey;
 use crate::header::Sha1Hash;
 use crate::opt::ImageFlags;
 use crate::opt::ModuleFlags;
+use crate::writer::TargetMachine;
 
 const DELTA_WINDOW_SIZE: usize = 0x8000;
 const DATA_BLOCK_LIMIT: usize = 0x1_0000;
@@ -23,7 +26,8 @@ const DATA_BLOCK_HEADER_SIZE: usize = 24;
 const SECURITY_INFO_SIZE: usize = 0x184;
 const IMAGE_INFO_OFFSET: usize = 0x108;
 const IMAGE_INFO_SIGNED_SIZE: usize = 0x74;
-/// Offset in ImageInfo.
+/// Offsets in ImageInfo.
+const FILE_KEY_OFFSET: usize = 0x48;
 const GAME_REGIONS_OFFSET: usize = 0x70;
 const DELTA_DESCRIPTOR_FIXED_SIZE: usize = 0x4C;
 const RECORD_HEADER_SIZE: usize = 12;
@@ -32,16 +36,36 @@ const OPTIONAL_HEADER_INDEX_OFFSET: usize = 0x18;
 
 /// Build a development-signed XEXP that reconstructs `target` from `base`.
 ///
-/// The target headers are reproduced byte for byte. The target image starts
-/// with the common prefix of the base image, then one delta record replaces
-/// each changed 32 KiB region. Both inputs are verified before use.
+/// The target image starts with the common prefix of the base image, then one
+/// delta record replaces each changed 32 KiB region. Both inputs are verified
+/// before use, and may differ in signature, encryption and compression.
+///
+/// The target headers are reproduced byte for byte, so the patch loads on the
+/// consoles that load `target`. [`create_delta_patch_for`] chooses the console
+/// type instead.
 pub fn create_delta_patch(base: &[u8], target: &[u8]) -> Result<Vec<u8>> {
+	build_delta_patch(base, target, None)
+}
+
+/// [`create_delta_patch`] for the consoles of type `machine`.
+///
+/// The patched headers hold the key that unwraps the base image key, so a
+/// console must be able to unwrap it. A development console uses the key of
+/// the signature that verifies (hypervisor 17489 `HvpVerifyImageInfo`), a
+/// retail console always its own. When the target headers do not fit, their
+/// file key is wrapped for `machine` and they are signed with the development
+/// key.
+pub fn create_delta_patch_for(base: &[u8], target: &[u8], machine: TargetMachine) -> Result<Vec<u8>> {
+	build_delta_patch(base, target, Some(machine))
+}
+
+fn build_delta_patch(base: &[u8], target: &[u8], machine: Option<TargetMachine>) -> Result<Vec<u8>> {
 	let base_xex = Xex2::parse(base)?;
 	let target_xex = Xex2::parse(target)?;
 	crate::hashes::check_file_layout(base, &base_xex)?;
 	crate::hashes::check_file_layout(target, &target_xex)?;
-	let base_machine = crate::hashes::verify_headers(base, &base_xex)?;
-	let target_machine = crate::hashes::verify_headers(target, &target_xex)?;
+	let base_signer = crate::hashes::verify_headers(base, &base_xex)?;
+	let target_signer = crate::hashes::verify_headers(target, &target_xex)?;
 
 	let rejected = ModuleFlags::PATCH | ModuleFlags::PATCH_FULL;
 	if base_xex.header.module_flags.intersects(rejected) {
@@ -49,31 +73,39 @@ pub fn create_delta_patch(base: &[u8], target: &[u8]) -> Result<Vec<u8>> {
 	}
 
 	let base_format = base_xex.header.file_format_info()?;
-	if !matches!(base_format.compression_type, CompressionType::Basic | CompressionType::Normal) {
-		return Err(Xex2Error::InvalidCompressionFormat(base_format.compression_type as u16).into_report());
+	let KeyedImage { image: mut base_image, key_machine: base_key } =
+		basefile::extract_keyed(base, &base_xex, base_signer)?;
+	// The kernel has no loader for an uncompressed base image, but it loads
+	// none when the patch copies no bytes of it (`XexpLoadFile`).
+	if base_format.compression_type == CompressionType::None {
+		base_image.clear();
 	}
-
-	let base_image = base_xex.extract_basefile(base)?;
-	let target_image = target_xex.extract_basefile(target)?;
+	let KeyedImage { image: target_image, key_machine: target_key } =
+		basefile::extract_keyed(target, &target_xex, target_signer)?;
+	let machine = machine.or(target_key).unwrap_or(target_signer);
 	let target_image_size = u32::try_from(target_image.len())
 		.map_err(|_| Xex2Error::ImageSizeTooLarge { image_size: target_image.len() }.into_report())?;
 
 	let base_headers = &base[..base_xex.header.data_offset as usize];
-	let target_headers = &target[..target_xex.header.data_offset as usize];
+	let mut target_headers = target[..target_xex.header.data_offset as usize].to_vec();
+	let rekeyed = target_key.filter(|current| *current != machine);
+	if let Some(current) = rekeyed {
+		rewrap_file_key(&mut target_headers, &target_xex, current, machine);
+	}
+	if rekeyed.is_some() || (machine == TargetMachine::Devkit && target_signer == TargetMachine::Retail) {
+		sign_headers(&mut target_headers, &target_xex)?;
+	}
+	let target_xex = Xex2::parse(&target_headers)?;
 	let header_copy_size = base_headers.len().min(target_headers.len());
 	let image_copy_size = base_image.len().min(target_image.len());
 
-	let header_records = replacement_records(target_headers, |offset| base_headers.get(offset).copied().unwrap_or(0))?;
+	let header_records = replacement_records(&target_headers, |offset| base_headers.get(offset).copied().unwrap_or(0))?;
 	let image_records = replacement_records(&target_image, |offset| base_image.get(offset).copied().unwrap_or(0))?;
 	let blocks = link_blocks(data_blocks(image_records)?);
 
-	let target_session_key = session_key(&target_xex, target_machine);
-	let base_image_key = match base_format.encryption_type {
-		EncryptionType::None => AesKey([0u8; 16]),
-		EncryptionType::Normal => {
-			let base_session_key = session_key(&base_xex, base_machine);
-			crypto::wrap_file_key(&base_session_key, &target_session_key)
-		}
+	let base_image_key = match base_key {
+		None => AesKey([0u8; 16]),
+		Some(base_key) => crypto::wrap_file_key(&session_key(&base_xex, base_key), &session_key(&target_xex, machine)),
 	};
 
 	let descriptor = descriptor(
@@ -89,7 +121,29 @@ pub fn create_delta_patch(base: &[u8], target: &[u8]) -> Result<Vec<u8>> {
 	build_patch_file(&target_xex, target_image_size, &file_format, &descriptor, &blocks.data)
 }
 
-fn session_key(xex: &Xex2, machine: crate::writer::TargetMachine) -> AesKey {
+/// Wrap the file key in `headers`, which is wrapped for `current`, for
+/// `machine`. The header hash does not cover it; the signature does.
+fn rewrap_file_key(headers: &mut [u8], xex: &Xex2, current: TargetMachine, machine: TargetMachine) {
+	let master = crypto::master_key(machine, xex.security_info.image_info.image_flags);
+	let file_key = crypto::wrap_file_key(&session_key(xex, current), &master);
+	let offset = xex.header.security_offset as usize + IMAGE_INFO_OFFSET + FILE_KEY_OFFSET;
+	headers[offset..offset + file_key.len()].copy_from_slice(&*file_key);
+}
+
+/// Sign the ImageInfo in `headers` with the development key.
+fn sign_headers(headers: &mut [u8], xex: &Xex2) -> Result<()> {
+	const SIGNATURE_OFFSET: usize = 8;
+
+	let security_offset = xex.header.security_offset as usize;
+	let image_info = security_offset + IMAGE_INFO_OFFSET;
+	let signed_size = xex.security_info.image_info.info_size as usize - xex.security_info.rsa_signature.len();
+	let signature = crate::hashes::sign_image_info(&headers[image_info..image_info + signed_size])?;
+	headers[security_offset + SIGNATURE_OFFSET..image_info].copy_from_slice(&signature);
+
+	Ok(())
+}
+
+fn session_key(xex: &Xex2, machine: TargetMachine) -> AesKey {
 	let image_flags = xex.security_info.image_info.image_flags;
 	let master = crypto::master_key(machine, image_flags);
 

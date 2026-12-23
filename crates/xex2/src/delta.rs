@@ -27,6 +27,7 @@
 mod write;
 
 pub use write::create_delta_patch;
+pub use write::create_delta_patch_for;
 
 use rootcause::IntoReport;
 use sha1::Digest;
