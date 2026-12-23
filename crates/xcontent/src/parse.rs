@@ -31,31 +31,35 @@ mod metadata_offsets {
 	pub const VOLUME_DESCRIPTOR: u64 = 0x379;
 	pub const DATA_FILE_COUNT: u64 = 0x39D;
 	pub const DEVICE_ID: u64 = 0x3FD;
-	pub const PUBLISHER_NAME: u64 = 0x1611;
-	pub const TITLE_NAME: u64 = 0x1691;
+	pub const PUBLISHER_NAME: usize = 0x1611;
+	pub const TITLE_NAME: usize = 0x1691;
 	pub const TRANSFER_FLAGS: u64 = 0x1711;
 	pub const INSTALLER_TYPE_THRESHOLD: usize = 0x971A;
 	pub const INSTALLER_METADATA_SIZE: usize = 0x15F4;
 }
 
-fn read_null_wide_string(cursor: &mut Cursor<&[u8]>, input: &[u8]) -> String {
-	let position = cursor.position() as usize;
-	let mut end = None;
-	for i in (0..input.len() - position).step_by(2) {
-		if input[position + i] == 0 && input[position + i + 1] == 0 {
-			end = Some(position + i);
-			break;
-		}
-	}
-	let end = end.unwrap_or(input.len());
-	cursor.set_position((end + 2) as u64);
+/// The publisher or title name at `offset`.
+fn read_name(input: &[u8], offset: usize) -> Result<String, XContentError> {
+	const NAME_SIZE: usize = 0x80;
 
-	let byte_range = &input[position..end];
-	let mut utf16 = Vec::with_capacity(byte_range.len() / 2);
-	for chunk in byte_range.chunks(2) {
-		utf16.push(((chunk[0] as u16) << 8) | chunk[1] as u16);
+	let field = input.get(offset..offset + NAME_SIZE).ok_or(XContentError::InvalidHeader)?;
+
+	Ok(FixedLengthNullWideString::read(field).0)
+}
+
+/// An image of `size` bytes from the space for the largest, which the cursor passes.
+fn read_thumbnail(cursor: &mut Cursor<&[u8]>, size: u32) -> Result<Vec<u8>, XContentError> {
+	let size = size as usize;
+	if size > MAX_THUMBNAIL_SIZE {
+		return Err(XContentError::InvalidHeader);
 	}
-	String::from_utf16_lossy(&utf16)
+
+	let end = cursor.position() + MAX_THUMBNAIL_SIZE as u64;
+	let mut image = vec![0u8; size];
+	cursor.read_exact(&mut image)?;
+	cursor.set_position(end);
+
+	Ok(image)
 }
 
 #[derive(Debug, Serialize)]
@@ -139,6 +143,22 @@ impl XContentHeader {
 			end_of_header_offset,
 			metadata,
 		})
+	}
+
+	/// Where a console keeps the package, from the root of the storage. XAM
+	/// looks for a title update by its base version, for any other package by
+	/// its content ID.
+	pub fn storage_path(&self) -> String {
+		let metadata = &self.metadata;
+		let file_name = match metadata.installer_type {
+			Some(InstallerType::TitleUpdate) => format!("tu{:08x}_00000000", u32::from(metadata.base_version)),
+			_ => self.content_id.to_string(),
+		};
+
+		format!(
+			"Content/{:016X}/{:08X}/{:08X}/{file_name}",
+			metadata.creator_xuid, metadata.title_id, metadata.content_type as u32,
+		)
 	}
 
 	pub fn data_start_offset(&self) -> usize {
@@ -246,28 +266,21 @@ impl XContentMetadata {
 		let display_name = localized(offsets::DISPLAY_NAMES, offsets::DISPLAY_NAMES_EX);
 		let display_description = localized(offsets::DESCRIPTIONS, offsets::DESCRIPTIONS_EX);
 
-		cursor.set_position(metadata_offsets::PUBLISHER_NAME);
-		let publisher_name = read_null_wide_string(cursor, input);
-
-		cursor.set_position(metadata_offsets::TITLE_NAME);
-		let title_name = read_null_wide_string(cursor, input);
+		let publisher_name = read_name(input, metadata_offsets::PUBLISHER_NAME)?;
+		let title_name = read_name(input, metadata_offsets::TITLE_NAME)?;
 
 		cursor.set_position(metadata_offsets::TRANSFER_FLAGS);
 		let transfer_flags = cursor.read_u8()?;
 		let thumbnail_image_size = cursor.read_u32::<BigEndian>()?;
 		let title_thumbnail_image_size = cursor.read_u32::<BigEndian>()?;
 
-		let mut thumbnail_image = vec![0u8; thumbnail_image_size as usize];
-		cursor.read_exact(&mut thumbnail_image)?;
-		cursor.set_position(cursor.position() + (MAX_THUMBNAIL_SIZE - thumbnail_image_size as usize) as u64);
+		let thumbnail_image = read_thumbnail(cursor, thumbnail_image_size)?;
+		let title_image = read_thumbnail(cursor, title_thumbnail_image_size)?;
 
-		let mut title_image = vec![0u8; title_thumbnail_image_size as usize];
-		cursor.read_exact(&mut title_image)?;
-		cursor.set_position(cursor.position() + (MAX_THUMBNAIL_SIZE - title_thumbnail_image_size as usize) as u64);
-
-		let aligned_header = ((header_size as usize) + PAGE_ALIGNMENT_MASK) & !PAGE_ALIGNMENT_MASK;
-		let installer_type = if aligned_header - metadata_offsets::INSTALLER_TYPE_THRESHOLD
-			> metadata_offsets::INSTALLER_METADATA_SIZE
+		let aligned_header =
+			header_size.checked_next_multiple_of(PAGE_ALIGNMENT as u32).ok_or(XContentError::InvalidHeader)? as usize;
+		let installer_type = if aligned_header
+			> metadata_offsets::INSTALLER_TYPE_THRESHOLD + metadata_offsets::INSTALLER_METADATA_SIZE
 		{
 			Some(InstallerType::try_from(cursor.read_u32::<BigEndian>()?).map_err(|_| XContentError::InvalidHeader)?)
 		} else {
@@ -333,13 +346,7 @@ impl XContentPackage {
 	}
 
 	pub fn storage_path(&self) -> String {
-		format!(
-			"Content/{:016X}/{:08X}/{:08X}/{}",
-			self.header.metadata.creator_xuid,
-			self.header.metadata.title_id,
-			self.header.metadata.content_type as u32,
-			self.header.content_id,
-		)
+		self.header.storage_path()
 	}
 }
 

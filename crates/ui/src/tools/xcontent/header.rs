@@ -927,10 +927,7 @@ fn metadata_info(grid: &mut InfoGrid<'_>, info: &HeaderInfo) {
 	});
 	grid.optional("Installer type", installer);
 
-	let path = format!(
-		"Content/{:016X}/{:08X}/{:08X}/{}",
-		metadata.creator_xuid, metadata.title_id.0, metadata.content_type as u32, info.header.content_id
-	);
+	let path = info.header.storage_path();
 	// Wrapped: the path is wider than the column. The filter matches its label only.
 	grid.row("Storage path", |ui| {
 		let response = ui.add(egui::Label::new(RichText::new(&path).monospace()).wrap());

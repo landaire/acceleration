@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use xcontent::XContentHeader;
 use xcontent::XContentPackage;
 
 /// Cargo and Buck2 set CARGO_MANIFEST_DIR when they run a test. Buck2 sets it
@@ -192,4 +193,31 @@ mod signature_verification {
 			);
 		}
 	}
+}
+
+#[test]
+fn malformed_headers_are_errors() {
+	const HEADER_SIZE: usize = 0x340;
+	const THUMBNAIL_SIZE: usize = 0x1712;
+	const TITLE_THUMBNAIL_SIZE: usize = 0x1716;
+
+	let (data, _) = load_package("live_small_a.bin");
+	for (offset, value) in [
+		(HEADER_SIZE, u32::MAX),
+		(THUMBNAIL_SIZE, 0x4001),
+		(THUMBNAIL_SIZE, u32::MAX),
+		(TITLE_THUMBNAIL_SIZE, u32::MAX),
+	] {
+		let mut data = data.clone();
+		data[offset..offset + 4].copy_from_slice(&value.to_be_bytes());
+		assert!(XContentHeader::parse(&data).is_err(), "{offset:#x} = {value:#x}");
+	}
+	for len in [0x344, 0x500, 0x1613, 0x1712, 0x2000] {
+		assert!(XContentHeader::parse(&data[..len]).is_err(), "{len:#x}");
+	}
+
+	// A header too small for installer metadata has none.
+	let mut data = data;
+	data[HEADER_SIZE..HEADER_SIZE + 4].copy_from_slice(&0x1000u32.to_be_bytes());
+	assert!(XContentHeader::parse(&data).unwrap().metadata.installer_type.is_none());
 }

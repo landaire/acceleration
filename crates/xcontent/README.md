@@ -5,7 +5,7 @@ tl;dr
 - Read Xbox 360 XContent packages (CON, LIVE, PIRS): the header, the metadata, and the STFS or SVOD file system.
 - Edit an existing package in place. Every field and file you do not change is kept.
 - Create new STFS packages from a few required fields.
-- Rehash and sign on commit, as a CON package with a console's key vault, or as a LIVE or PIRS package with the devkit key, the retail key, or your own key.
+- Rehash and sign on commit, as a CON package with a console's key vault, or as a LIVE or PIRS package with the devkit key or your own key.
 
 ## Usage
 
