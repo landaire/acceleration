@@ -465,7 +465,8 @@ mod tests {
 			.find(|offset| {
 				BigEndian::read_u32(&source[*offset..*offset + 4]) == OptionalHeaderKey::FileFormatInfo as u32
 			})
-			.unwrap() + 4;
+			.unwrap()
+			+ 4;
 		BigEndian::write_u32(&mut source[value_offset..value_offset + 4], target as u32);
 
 		let relocated_source = Xex2::parse(&source).unwrap();

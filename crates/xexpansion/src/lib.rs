@@ -773,10 +773,7 @@ mod tests {
 		let target = Target { build: HvBuild(17489), ..TARGET_16547 };
 		let report = super::verify(&package, &key(), &target).unwrap();
 		assert_eq!((report.minimum_build, report.maximum_build), (17489, 17490));
-		assert_eq!(
-			verify(&package, &key()),
-			Err(VerifyError::MinimumBuild { minimum: 17489, build: HvBuild(16547) })
-		);
+		assert_eq!(verify(&package, &key()), Err(VerifyError::MinimumBuild { minimum: 17489, build: HvBuild(16547) }));
 		let target = Target { build: HvBuild(17490), ..TARGET_16547 };
 		assert_eq!(
 			super::verify(&package, &key(), &target),
