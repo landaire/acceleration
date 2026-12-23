@@ -80,9 +80,10 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           TARGET: ${{ matrix.target }}
+          REF: ${{ inputs.ref }}
         run: >-
           ${{ matrix.shell }} python3 build_defs/package_release.py
-          --version "$VERSION" --target "$TARGET" --out-dir dist
+          --version "$VERSION" --target "$TARGET" --revision "${REF:0:12}" --out-dir dist
 
       # The Flatpak bundle needs flatpak and the runtime and SDK it targets
       # (FLATPAK_BRANCH in build_defs/package_app.py; build-init requires the
@@ -155,9 +156,11 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           TARGET: ${{ matrix.target }}
+          REF: ${{ inputs.ref }}
         run: >-
           python build_defs/package_release.py
           --version $env:VERSION --target $env:TARGET
+          --revision $($env:REF.Substring(0, 12))
           --out-dir $env:GITHUB_WORKSPACE\dist
 
       - name: Package the desktop app

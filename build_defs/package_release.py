@@ -2,6 +2,7 @@
 """Builds the workspace executables with the release profile and archives them.
 
 Usage: build_defs/package_release.py --version VERSION --target TRIPLE
+                                     [--revision REVISION] [--build-date DATE]
                                      [--buck2 PATH] [--out-dir DIR]
 
 Runs from the repository root. The executables are the `rust_binary` rules
@@ -13,6 +14,7 @@ version, so a tool has the same path in every release; the DotSlash files in
 """
 
 import argparse
+import datetime
 import json
 import subprocess
 import sys
@@ -37,7 +39,7 @@ def buck2(buck2_path, *args):
     return subprocess.run([buck2_path, *args], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
 
 
-def build_executables(buck2_path):
+def build_executables(buck2_path, revision, build_date):
     """Returns the path of every executable, relative to the project root."""
     targets = buck2(buck2_path, "uquery", EXECUTABLES).split()
     if not targets:
@@ -45,7 +47,18 @@ def build_executables(buck2_path):
     with tempfile.TemporaryDirectory() as scratch:
         report_path = Path(scratch) / "report.json"
         subprocess.run(
-            [buck2_path, "build", "-c", "rust.profile=release", f"--build-report={report_path}", *targets],
+            [
+                buck2_path,
+                "build",
+                "-c",
+                "rust.profile=release",
+                "-c",
+                f"acceleration.revision={revision}",
+                "-c",
+                f"acceleration.build_date={build_date}",
+                f"--build-report={report_path}",
+                *targets,
+            ],
             cwd=ROOT,
             check=True,
         )
@@ -80,11 +93,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--version", required=True, help="the release version, for example 0.4.0")
     parser.add_argument("--target", required=True, help="the target triple that names the archive")
+    # The same configuration as build_defs/package_app.py, which then reuses the build.
+    parser.add_argument("--revision", default="", help="the revision in the window title of acceleration_ui")
+    parser.add_argument(
+        "--build-date", default=None, help="the date in the window title, YYYY-MM-DD (default: today, UTC)"
+    )
     parser.add_argument("--buck2", default=str(BUCK2), help="the buck2 executable (default: bin/buck2)")
     parser.add_argument("--out-dir", type=Path, default=ROOT, help="the directory to write the archive to")
     args = parser.parse_args()
 
-    executables = build_executables(args.buck2)
+    build_date = args.build_date or datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    executables = build_executables(args.buck2, args.revision, build_date)
     name = f"acceleration-{args.version}-{args.target}"
     extension = ".zip" if "windows" in args.target else ".tar.gz"
     archive = args.out_dir.resolve() / (name + extension)
