@@ -45,17 +45,17 @@ Libraries and tools for Xbox 360 file formats.
 
 ## Executables
 
-Each [GitHub release](https://github.com/landaire/acceleration/releases) has the desktop app, Acceleration, as a macOS disk image, a Linux Flatpak bundle and a Windows portable zip. It also has an archive for each platform with `acceleration`, `acceleration_ui`, `xex2ool`, `xflash`, `fatxtool` and `shadowboot`. The published tools also install from crates.io, for example `cargo install xex2ool`.
+Each [GitHub release](https://github.com/landaire/acceleration/releases) has the desktop app, Acceleration, as a macOS disk image, a Linux Flatpak bundle and a Windows portable zip. It also has an archive for each platform with `acceleration`, `acceleration_ui`, `xex2ool`, `xexpansion`, `xflash`, `fatxtool` and `shadowboot`. The published tools also install from crates.io, for example `cargo install xex2ool`.
 
 | File | Contents |
 |---|---|
-| `Acceleration-<tag>-macos-arm64.dmg` | The desktop app for macOS arm64 |
-| `Acceleration-<tag>-x86_64.flatpak` | The desktop app for Linux x86_64, as a Flatpak bundle |
-| `Acceleration-<tag>-windows-x86_64-portable.zip` | The desktop app for Windows x86_64 |
-| `acceleration-<tag>-x86_64-unknown-linux-gnu.tar.gz` | Executables for Linux x86_64 |
-| `acceleration-<tag>-aarch64-apple-darwin.tar.gz` | Executables for macOS arm64 |
-| `acceleration-<tag>-x86_64-pc-windows-msvc.zip` | Executables for Windows x86_64 |
-| `acceleration`, `acceleration_ui`, `fatxtool`, `shadowboot`, `xex2ool`, `xflash` | DotSlash files for every platform |
+| `Acceleration-<version>-macos-{arm64,x86_64}.dmg` | The desktop app for macOS |
+| `Acceleration-<version>-{x86_64,aarch64}.flatpak` | The desktop app for Linux, as a Flatpak bundle |
+| `Acceleration-<version>-windows-{x86_64,arm64}-portable.zip` | The desktop app for Windows |
+| `acceleration-<version>-{x86_64,aarch64}-unknown-linux-gnu.tar.gz` | Executables for Linux |
+| `acceleration-<version>-{aarch64,x86_64}-apple-darwin.tar.gz` | Executables for macOS |
+| `acceleration-<version>-{x86_64,aarch64}-pc-windows-msvc.zip` | Executables for Windows |
+| `acceleration`, `acceleration_ui`, `fatxtool`, `shadowboot`, `xex2ool`, `xexpansion`, `xflash` | DotSlash files for every platform |
 
 Once a day, if `main` has moved since the last nightly, its head is published as a nightly pre-release tagged `nightly-YYYY-MM-DD-COMMIT`. Nightlies are kept, so you can pin one the same way as a versioned release.
 
@@ -195,11 +195,11 @@ See [`crates/shadowboot/README.md`](crates/shadowboot/README.md) for the layer c
 
 ## Releases
 
-A `vX.Y.Z` tag that names the workspace version publishes a GitHub release with the archives. Every day the `nightly` pre-release is rebuilt from the default branch when the branch has changed since the last one. Its archives are named `acceleration-nightly-<target>`.
+A `vX.Y.Z` tag that names the workspace version publishes a GitHub release with the archives. The nightly pre-releases are described under [Executables](#executables). Their tag takes the place of the version in the file names.
 
 ## Building
 
-[Buck2](https://buck2.build/) builds, tests and lints the workspace on Linux x86_64, macOS arm64 and Windows x86_64.
+[Buck2](https://buck2.build/) builds, tests and lints the workspace on Linux, macOS and Windows, each on x86_64 and arm64.
 
 If you do not have a package manager that makes buck2 easily available, run `bin/buck2` (`bin\buck2.cmd` on Windows) wherever this file says `buck2`, or add `bin` to your `PATH`. The first run downloads [DotSlash](https://dotslash-cli.com) and the Buck2 release that `toolchains/buck2` pins into `.tools`. Buck2 then downloads the Rust release that `rust-toolchain.toml` names, a pinned nightly rustfmt, a Python interpreter, and every crate it needs.
 
