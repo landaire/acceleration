@@ -134,6 +134,15 @@ fn minimum_library_versions() {
 }
 
 #[test]
+fn module_version() {
+	let version = Version { major: 1, minor: 2, build: 3, revision: 4 };
+	let source = restricted();
+	let patched = rebuild(&source, |rebuilder| rebuilder.set_version(version));
+
+	assert_eq!(verified(&patched).header.execution_info().unwrap().version, version);
+}
+
+#[test]
 fn bounding_path() {
 	let xex = removing(RemoveLimits { bounding_path: true, ..Default::default() });
 	assert_eq!(xex.header.bounding_path(), None);

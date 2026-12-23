@@ -48,6 +48,7 @@ use crate::opt::ResourceEntry;
 use crate::opt::resource_info_bytes;
 use crate::patch::Patch;
 use xenon_types::FileOffset;
+use xenon_types::Version;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetEncryption {
@@ -251,6 +252,8 @@ pub(crate) struct EditPlan {
 	pub file_key: Option<xenon_types::AesKey>,
 	pub load_address: Option<xenon_types::VirtualAddress>,
 	pub date_range: Option<DateRangeEdit>,
+	/// Module version in the ExecutionInfo optional header.
+	pub version: Option<Version>,
 	pub bounding_path: Option<BoundingPath>,
 	pub added_resources: Vec<ResourceEntry>,
 	/// Existing resources (matched by name) to repoint to a new address/size.
@@ -284,6 +287,7 @@ impl EditPlan {
 			&& self.file_key.is_none()
 			&& self.load_address.is_none()
 			&& self.date_range.is_none()
+			&& self.version.is_none()
 			&& self.bounding_path.is_none()
 			&& self.added_resources.is_empty()
 			&& self.replaced_resources.is_empty()
@@ -734,6 +738,18 @@ fn stage_blob_edits(xex: &Xex2, source: &[u8], plan: &EditPlan) -> Result<Vec<Bl
 			}
 			b
 		});
+	}
+	if let Some(version) = plan.version {
+		const VERSION: std::ops::Range<usize> = 4..8;
+
+		let key = OptionalHeaderKey::ExecutionInfo;
+		let span = xex
+			.header
+			.optional_header_source_range(source, key)
+			.ok_or_else(|| Xex2Error::MissingOptionalHeader(key as u32).into_report())?;
+		let mut blob = source[span.as_range()].to_vec();
+		blob[VERSION].copy_from_slice(&u32::from(version).to_be_bytes());
+		edits.push(BlobEdit { offset: span.offset, bytes: blob });
 	}
 	if plan.limits.console_id {
 		stage(&mut edits, OptionalHeaderKey::ConsoleSerialList, &|len| vec![0u8; len]);

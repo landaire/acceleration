@@ -122,6 +122,13 @@ impl<'a> Rebuilder<'a> {
 		self
 	}
 
+	/// Set the module version in the ExecutionInfo header, which the file must
+	/// have.
+	pub fn set_version(mut self, version: xenon_types::Version) -> Self {
+		self.plan.version = Some(version);
+		self
+	}
+
 	pub fn set_bounding_path(mut self, path: BoundingPath) -> Self {
 		self.plan.bounding_path = Some(path);
 		self
