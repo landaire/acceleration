@@ -61,7 +61,7 @@ release_tool(
 
 # On Linux the driver can be GCC or Clang: the `-fuse-ld=lld` that the
 # prelude adds resolves to the lld that rustc bundles, so no system lld is
-# needed.
+# needed. rustc names it to the driver itself on x86_64 only.
 path_cxx_tools(
     name = "linux-cxx-tools",
     ar = "ar.sh",
@@ -69,6 +69,7 @@ path_cxx_tools(
     compiler_type = "gcc",
     cxx = "cxx.sh",
     linker_type = "gnu",
+    lld_release = ":rust-release",
 )
 
 path_cxx_tools(

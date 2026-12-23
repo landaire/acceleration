@@ -2,8 +2,14 @@
 
 load("@prelude//cxx:cxx_toolchain_types.bzl", "LinkerType")
 load("@prelude//toolchains:cxx.bzl", "CxxToolsInfo")
+load(":rust.bzl", "RustReleaseInfo")
 
 def _path_cxx_tools_impl(ctx: AnalysisContext) -> list[Provider]:
+    linker = cmd_args(ctx.attrs.cxx)
+    if ctx.attrs.lld_release != None:
+        release = ctx.attrs.lld_release[RustReleaseInfo]
+        linker.add(cmd_args(release.sysroot, format = "-B{}/lib/rustlib/" + release.host_triple + "/bin/gcc-ld"))
+
     return [
         DefaultInfo(),
         CxxToolsInfo(
@@ -16,7 +22,7 @@ def _path_cxx_tools_impl(ctx: AnalysisContext) -> list[Provider]:
             cvtres_compiler = None,
             archiver = ctx.attrs.ar,
             archiver_type = "gnu",
-            linker = ctx.attrs.cxx,
+            linker = linker,
             linker_type = LinkerType(ctx.attrs.linker_type),
         ),
     ]
@@ -33,5 +39,7 @@ path_cxx_tools = rule(
         "compiler_type": attrs.string(),
         "cxx": attrs.source(),
         "linker_type": attrs.string(),
+        # The Rust release whose lld the linker driver runs for `-fuse-ld=lld`.
+        "lld_release": attrs.option(attrs.dep(providers = [RustReleaseInfo]), default = None),
     },
 )
