@@ -29,15 +29,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # nixpkgs has no x86_64-darwin packages, so that build uses the
+        # runner's Python, as outside the dev shell.
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+            shell: devenv shell --
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
+            shell: devenv shell --
           - os: macos-15
             target: aarch64-apple-darwin
+            shell: devenv shell --
           - os: macos-15-intel
             target: x86_64-apple-darwin
+            shell: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -45,16 +51,19 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - uses: cachix/install-nix-action@v30
+        if: matrix.shell != ''
         with:
           nix_path: nixpkgs=channel:nixos-unstable
 
       - uses: cachix/cachix-action@v15
+        if: matrix.shell != ''
         with:
           name: landaire-gh-public
           extraPullNames: devenv
           authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
 
       - name: Install devenv
+        if: matrix.shell != ''
         run: nix profile install nixpkgs#devenv
 
       - name: Select the cached execution platform
@@ -72,7 +81,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           TARGET: ${{ matrix.target }}
         run: >-
-          devenv shell -- python3 build_defs/package_release.py
+          ${{ matrix.shell }} python3 build_defs/package_release.py
           --version "$VERSION" --target "$TARGET" --out-dir dist
 
       # The Flatpak bundle needs flatpak and the runtime and SDK it targets
@@ -94,7 +103,7 @@ jobs:
           TARGET: ${{ matrix.target }}
           REF: ${{ inputs.ref }}
         run: >-
-          devenv shell -- python3 build_defs/package_app.py
+          ${{ matrix.shell }} python3 build_defs/package_app.py
           --version "$VERSION" --target "$TARGET" --revision "${REF:0:12}" --out-dir dist
 
       - uses: actions/upload-artifact@v4

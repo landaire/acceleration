@@ -99,6 +99,15 @@ def _rust_release_toolchain_impl(ctx: AnalysisContext) -> list[Provider]:
     def tool(name):
         return RunInfo(args = cmd_args(release.sysroot, format = "{}/bin/" + name + release.executable_suffix))
 
+    # The prelude links with `-fuse-ld=lld`. rustc names the directory of its
+    # bundled lld to the C compiler driver on x86_64 Linux, but not on ARM64.
+    linker_flags = []
+    if release.host_triple == "aarch64-unknown-linux-gnu":
+        linker_flags = [cmd_args(
+            release.sysroot,
+            format = "-Clink-arg=-B{}/lib/rustlib/" + release.host_triple + "/bin/gcc-ld",
+        )]
+
     return [
         DefaultInfo(),
         RustToolchainInfo(
@@ -106,10 +115,10 @@ def _rust_release_toolchain_impl(ctx: AnalysisContext) -> list[Provider]:
             compiler = tool("rustc"),
             default_edition = ctx.attrs.default_edition,
             panic_runtime = PanicRuntime("unwind"),
-            rustc_flags = ctx.attrs.rustc_flags,
+            rustc_flags = ctx.attrs.rustc_flags + linker_flags,
             rustc_target_triple = release.host_triple,
             rustdoc = tool("rustdoc"),
-            rustdoc_flags = ctx.attrs.rustdoc_flags,
+            rustdoc_flags = ctx.attrs.rustdoc_flags + linker_flags,
         ),
     ]
 
