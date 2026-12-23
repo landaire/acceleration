@@ -26,7 +26,7 @@ use xex2::Xex2;
 use xex2::builder::EncryptionTarget;
 use xex2::builder::Xex2Builder;
 use xex2::delta::FILE_HEADER_LIMIT;
-use xex2::delta::apply_delta_patch;
+use xex2::delta::apply_delta_patch_for;
 use xex2::opt::ModuleFlags;
 use xex2::writer::TargetCompression;
 use xex2::writer::TargetEncryption;
@@ -109,17 +109,18 @@ fn build(modules: &[ModuleUpdate<'_>], options: &TitleUpdateOptions) -> Result<T
 	title_update::build(modules, options, &StrongSigningKey::builtin(ConsoleKind::Devkit))
 }
 
-/// Applies the patch at `path` in the package to `original`, and returns the
-/// version and image of the module it produces.
-fn install(original: &[u8], update: &TitleUpdate, path: &str) -> (Version, Vec<u8>) {
+/// Applies the patch at `path` in the package to `original` as `console` does,
+/// and returns the version and image of the module it produces.
+fn install(original: &[u8], update: &TitleUpdate, path: &str, console: TargetMachine) -> (Version, Vec<u8>) {
 	let source = SliceSource(update.package.as_slice());
 	let package = Package::open_stfs(&source).unwrap();
 	package.verify(&source).unwrap();
 	let patch = package.filesystem().read_file(&source, path).unwrap();
-	let module = apply_delta_patch(original, &patch, FILE_HEADER_LIMIT).unwrap();
-	let version = module.xex().unwrap().header.execution_info().unwrap().version;
+	let module = apply_delta_patch_for(original, &patch, FILE_HEADER_LIMIT, console).unwrap();
+	let info = module.xex().unwrap().header.execution_info().unwrap();
+	assert_eq!(info.base_version, BASE);
 
-	(version, module.image)
+	(info.version, module.image)
 }
 
 fn files(update: &TitleUpdate) -> Vec<String> {
@@ -138,7 +139,8 @@ fn a_plain_build_updates_an_encrypted_original_on_either_console() {
 		let update = build(&[module(&original, Some(&updated))], &options).unwrap();
 
 		assert_eq!(files(&update), ["default.xexp"]);
-		assert!(install(&original, &update, "default.xexp") == (version(1, 2), image(0x22)), "{console:?}");
+		let installed = install(&original, &update, "default.xexp", console);
+		assert!(installed == (version(1, 2), image(0x22)), "{console:?}");
 	}
 }
 
@@ -153,6 +155,7 @@ fn versions_and_names_follow_published_updates() {
 	let package = XContentPackage::parse(&update.package).unwrap();
 	package.verify_signature(&update.package).unwrap();
 	assert_eq!(package.header.signature_type, XContentSignatureType::Live);
+	assert_eq!(package.storage_path(), update.path());
 	let metadata = &package.header.metadata;
 	assert!(matches!(metadata.installer_type, Some(InstallerType::TitleUpdate)));
 	assert_eq!(metadata.content_type as u32, 0xB0000);
@@ -185,8 +188,55 @@ fn every_disc_gets_a_patch_in_its_own_folder() {
 	let update = build(&[module(&first, Some(&updated)), module(&second, None)], &options(1)).unwrap();
 
 	assert_eq!(files(&update), ["disc001/default.xexp", "disc002/default.xexp"]);
-	assert!(install(&first, &update, "disc001/default.xexp") == (version(1, 2), image(0x22)));
-	assert!(install(&second, &update, "disc002/default.xexp") == (version(1, 2), image(0x11)));
+	let console = TargetMachine::Retail;
+	assert!(install(&first, &update, "disc001/default.xexp", console) == (version(1, 2), image(0x22)));
+	assert!(install(&second, &update, "disc002/default.xexp", console) == (version(1, 2), image(0x11)));
+}
+
+/// The hypervisor leaves the base version of a patched title that differs from
+/// its version, so the patch must carry the original's.
+#[test]
+fn an_updated_file_of_a_later_release_keeps_the_base_version_of_the_original() {
+	let original = original();
+	let later = builder(image(0x22), version(0, 42)).base_version(version(0, 42)).build().unwrap();
+
+	let update = build(&[module(&original, Some(&later))], &options(1)).unwrap();
+
+	assert!(install(&original, &update, "default.xexp", TargetMachine::Retail) == (version(1, 2), image(0x22)));
+}
+
+#[test]
+fn files_of_different_discs_are_rejected() {
+	let first = on_disc(&original(), 1, 2);
+	let second = on_disc(&original(), 2, 2);
+	let updated = updated(BASE);
+
+	for (other, disc) in [(on_disc(&updated, 2, 2), Some(2)), (updated.clone(), None)] {
+		let error = build(&[module(&first, Some(&other)), module(&second, None)], &options(1)).unwrap_err();
+		let TitleUpdateError::DiscMismatch { original: Some(original), updated } = error else {
+			panic!("{error}");
+		};
+		assert_eq!((original.number, updated.map(|disc| disc.number)), (1, disc));
+	}
+
+	for number in [0, 3] {
+		let error = Executable::parse(Role::Original, &on_disc(&original(), number, 2)).unwrap_err();
+		assert!(matches!(error, TitleUpdateError::DiscNumber { count: 2, .. }), "{error}");
+	}
+}
+
+#[test]
+fn an_update_for_fewer_regions_is_noticed() {
+	let regions = |regions: u32| {
+		let xex = original();
+		let mut out = Vec::new();
+		Xex2::parse(&xex).unwrap().rebuild(&xex).set_game_regions(regions).write_to(&mut out).unwrap();
+		Executable::parse(Role::Original, &out).unwrap()
+	};
+	let (all, america) = (regions(u32::MAX), regions(0xFF));
+
+	assert!(all.runs_in_regions_of(&america));
+	assert!(!america.runs_in_regions_of(&all));
 }
 
 #[test]
@@ -233,6 +283,10 @@ fn numbers_end_with_the_build_field() {
 
 	let last = original(version(65_535, 2), version(65_533, 2));
 	assert!(matches!(UpdateNumber::suggested(&last, None), Err(TitleUpdateError::NoUpdateNumber { .. })));
+
+	let highest = |build| Version { major: 15, minor: 15, build, revision: 255 };
+	let last = original(highest(65_535), highest(65_534));
+	assert!(matches!(UpdateNumber::suggested(&last, None), Err(TitleUpdateError::NoUpdateNumber { .. })));
 }
 
 #[test]
@@ -256,6 +310,9 @@ fn mistaken_inputs_are_rejected() {
 
 	let library = builder(image(0x22), BASE).module_flags(ModuleFlags::TITLE | ModuleFlags::DLL).build().unwrap();
 	assert!(matches!(error(&library, &updated), TitleUpdateError::NotTitleExecutable { role: Role::Original }));
+
+	let later = builder(image(0x22), version(5, 2)).build().unwrap();
+	assert!(matches!(error(&original, &later), TitleUpdateError::NumberBelowUpdated { .. }));
 
 	let mut unsigned = updated.clone();
 	unsigned[Xex2::parse(&updated).unwrap().header.security_offset as usize + 8] ^= 1;

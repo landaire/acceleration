@@ -34,8 +34,15 @@ impl fmt::Display for Role {
 /// The place of an executable in a title of several discs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Disc {
+	/// From 1 to `count`.
 	pub number: u8,
 	pub count: u8,
+}
+
+impl fmt::Display for Disc {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "disc {} of {}", self.number, self.count)
+	}
 }
 
 /// What the headers of an executable say about it.
@@ -110,7 +117,7 @@ impl Executable {
 		if flags.intersects(ModuleFlags::PATCH | ModuleFlags::PATCH_FULL) {
 			return Err(TitleUpdateError::PatchFile { role });
 		}
-		if !flags.contains(ModuleFlags::TITLE) || flags.contains(ModuleFlags::DLL) {
+		if !flags.contains(ModuleFlags::TITLE) || flags.intersects(ModuleFlags::DLL | ModuleFlags::USER_MODE) {
 			return Err(TitleUpdateError::NotTitleExecutable { role });
 		}
 
@@ -118,6 +125,10 @@ impl Executable {
 		let signed_by = xex2::hashes::verify_headers(bytes, &xex).map_err(unusable)?;
 		let format = xex.header.file_format_info().map_err(unusable)?;
 		let execution_info = xex.header.execution_info().ok_or(TitleUpdateError::NoExecutionInfo { role })?;
+		let (number, count) = (execution_info.disc_number, execution_info.disc_count);
+		if count > 1 && !(1..=count).contains(&number) {
+			return Err(TitleUpdateError::DiscNumber { role, number, count });
+		}
 
 		Ok(Self {
 			execution_info,
@@ -134,13 +145,24 @@ impl Executable {
 
 		(info.disc_count > 1).then_some(Disc { number: info.disc_number, count: info.disc_count })
 	}
+
+	/// Whether the executable runs in every region that `other` runs in. The
+	/// hypervisor checks the regions of the patched headers, so an update
+	/// without one of the original's stops the title there.
+	pub fn runs_in_regions_of(&self, other: &Self) -> bool {
+		other.program.game_regions & !self.program.game_regions == 0
+	}
 }
 
-/// Checks that `updated` is a later program of the same title as `original`.
+/// Checks that `updated` is a later program of the same title and disc as
+/// `original`.
 pub fn check_pair(original: &Executable, updated: &Executable) -> Result<(), TitleUpdateError> {
 	let (from, to) = (&original.execution_info, &updated.execution_info);
 	if from.title_id != to.title_id {
 		return Err(TitleUpdateError::TitleMismatch { original: from.title_id, updated: to.title_id });
+	}
+	if original.disc() != updated.disc() {
+		return Err(TitleUpdateError::DiscMismatch { original: original.disc(), updated: updated.disc() });
 	}
 	if u32::from(to.version) < u32::from(from.version) {
 		return Err(TitleUpdateError::UpdatedIsOlder { original: from.version, updated: to.version });
@@ -152,17 +174,15 @@ pub fn check_pair(original: &Executable, updated: &Executable) -> Result<(), Tit
 	Ok(())
 }
 
-/// Checks that `originals` are executables of one release of a title, with
-/// every disc of it. Returns the first.
-///
-/// XAM offers a package to each executable of its title and base version. One
-/// without a patch in the package does not start.
-pub fn check_original_set<'a>(
-	originals: impl IntoIterator<Item = &'a Executable> + Clone,
+/// Checks that `originals` are executables of one release of a title. Returns
+/// the first.
+pub fn check_same_release<'a>(
+	originals: impl IntoIterator<Item = &'a Executable>,
 ) -> Result<&'a Executable, TitleUpdateError> {
-	let first = originals.clone().into_iter().next().ok_or(TitleUpdateError::NoModules)?;
+	let mut originals = originals.into_iter();
+	let first = originals.next().ok_or(TitleUpdateError::NoModules)?;
 	let count = first.disc().map(|disc| disc.count);
-	for other in originals.clone() {
+	for other in originals {
 		let (first_info, other_info) = (&first.execution_info, &other.execution_info);
 		if first_info.title_id != other_info.title_id {
 			return Err(TitleUpdateError::OriginalTitles { first: first_info.title_id, other: other_info.title_id });
@@ -179,7 +199,19 @@ pub fn check_original_set<'a>(
 		}
 	}
 
-	let count = count.unwrap_or(0);
+	Ok(first)
+}
+
+/// Checks that `originals` are executables of one release of a title, with
+/// every disc of it. Returns the first.
+///
+/// XAM offers a package to each executable of its title and base version. One
+/// without a patch in the package does not start.
+pub fn check_original_set<'a>(
+	originals: impl IntoIterator<Item = &'a Executable> + Clone,
+) -> Result<&'a Executable, TitleUpdateError> {
+	let first = check_same_release(originals.clone())?;
+	let count = first.disc().map_or(0, |disc| disc.count);
 	for number in 1..=count {
 		if !originals.clone().into_iter().filter_map(Executable::disc).any(|disc| disc.number == number) {
 			return Err(TitleUpdateError::MissingDisc { number, count });
@@ -189,12 +221,23 @@ pub fn check_original_set<'a>(
 	Ok(first)
 }
 
-/// Rewrites the module version of the XEX `bytes`, which leaves it signed with
-/// the development key.
-pub(crate) fn with_version(role: Role, bytes: &[u8], version: Version) -> Result<Vec<u8>, TitleUpdateError> {
+/// Rewrites the versions of the XEX `bytes`, which leaves it signed with the
+/// development key.
+pub(crate) fn with_versions(
+	role: Role,
+	bytes: &[u8],
+	version: Version,
+	base_version: Version,
+) -> Result<Vec<u8>, TitleUpdateError> {
 	let unusable = |report| TitleUpdateError::Executable { role, report };
 	let mut out = Vec::with_capacity(bytes.len());
-	Xex2::parse(bytes).map_err(unusable)?.rebuild(bytes).set_version(version).write_to(&mut out).map_err(unusable)?;
+	Xex2::parse(bytes)
+		.map_err(unusable)?
+		.rebuild(bytes)
+		.set_version(version)
+		.set_base_version(base_version)
+		.write_to(&mut out)
+		.map_err(unusable)?;
 
 	Ok(out)
 }

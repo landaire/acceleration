@@ -45,7 +45,7 @@ impl UpdateNumber {
 		u16::try_from(steps)
 			.ok()
 			.and_then(Self::new)
-			.filter(|number| Self::highest(original).is_some_and(|highest| *number <= highest))
+			.filter(|number| number.version(original).is_ok())
 			.ok_or(TitleUpdateError::NoUpdateNumber { base_version: original.execution_info.base_version })
 	}
 

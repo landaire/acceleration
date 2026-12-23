@@ -7,8 +7,9 @@ use xcontent::xecrypt::StrongSigningKey;
 use xenon_io::MemorySource;
 use xenon_io::SharedBytes;
 use xenon_types::Version;
+use xex2::Xex2;
 use xex2::delta::FILE_HEADER_LIMIT;
-use xex2::delta::apply_delta_patch;
+use xex2::delta::apply_delta_patch_for;
 use xex2::delta::create_delta_patch_for;
 use xex2::writer::TargetMachine;
 
@@ -17,7 +18,7 @@ use crate::executable::Executable;
 use crate::executable::Role;
 use crate::executable::check_original_set;
 use crate::executable::check_pair;
-use crate::executable::with_version;
+use crate::executable::with_versions;
 use crate::name::ExecutableName;
 use crate::number::UpdateNumber;
 
@@ -80,8 +81,9 @@ impl TitleUpdate {
 }
 
 /// Builds the title update for `modules`, a LIVE package signed with `key`.
-/// Every patch is applied to its original before it is packaged, so an update
-/// that does not produce the updated images is never returned.
+/// Every patch is applied to its original as the chosen console does before it
+/// is packaged, so an update that does not produce the updated images is never
+/// returned.
 pub fn build(
 	modules: &[ModuleUpdate<'_>],
 	options: &TitleUpdateOptions,
@@ -95,13 +97,26 @@ pub fn build(
 	if modules.iter().all(|module| module.updated.is_none()) {
 		return Err(TitleUpdateError::NothingUpdated);
 	}
+	let mut newest = None;
 	for (module, original) in modules.iter().zip(&originals) {
 		if let Some(updated) = module.updated {
-			check_pair(original, &Executable::parse(Role::Updated, updated)?)?;
+			let updated = Executable::parse(Role::Updated, updated)?;
+			check_pair(original, &updated)?;
+			newest = newest.max(Some(u32::from(updated.execution_info.version)));
 		}
 	}
 
 	let version = options.number.version(first)?;
+	if let Some(newest) = newest
+		&& u32::from(version) < newest
+	{
+		return Err(TitleUpdateError::NumberBelowUpdated {
+			number: options.number,
+			version,
+			updated: Version::from(newest),
+		});
+	}
+
 	let mut patches: Vec<Patch> = Vec::with_capacity(modules.len());
 	for (module, original) in modules.iter().zip(&originals) {
 		let path = patch_path(original, &module.name);
@@ -109,7 +124,7 @@ pub fn build(
 			return Err(TitleUpdateError::DuplicatePatch { path });
 		}
 
-		let bytes = module_patch(module, version, options.console, &path)?;
+		let bytes = module_patch(module, original, version, options.console, &path)?;
 		patches.push(Patch { path, bytes });
 	}
 
@@ -127,7 +142,7 @@ pub fn build(
 
 /// Where the console looks for the patch of `name`: XAM links `UPDATE:` to a
 /// folder per disc for a title of several discs, else to the package root.
-fn patch_path(original: &Executable, name: &ExecutableName) -> String {
+pub fn patch_path(original: &Executable, name: &ExecutableName) -> String {
 	match original.disc() {
 		Some(disc) => format!("disc{:03}/{}", disc.number, name.patch_name()),
 		None => name.patch_name(),
@@ -136,6 +151,7 @@ fn patch_path(original: &Executable, name: &ExecutableName) -> String {
 
 fn module_patch(
 	module: &ModuleUpdate<'_>,
+	original: &Executable,
 	version: Version,
 	console: TargetMachine,
 	path: &str,
@@ -144,12 +160,19 @@ fn module_patch(
 		Some(updated) => (Role::Updated, updated),
 		None => (Role::Original, module.original),
 	};
-	let target = with_version(role, bytes, version)?;
+	// The updated file can be of a later release, with a base version that the
+	// title would then report to XAM.
+	let target = with_versions(role, bytes, version, original.execution_info.base_version)?;
 
 	let patch = create_delta_patch_for(module.original, &target, console)
 		.map_err(|report| TitleUpdateError::Patch { path: path.to_owned(), report })?;
-	apply_delta_patch(module.original, &patch, FILE_HEADER_LIMIT)
-		.map_err(|report| TitleUpdateError::PatchCheck { path: path.to_owned(), report })?;
+	let check_failed = |report| TitleUpdateError::PatchCheck { path: path.to_owned(), report };
+	let patched = apply_delta_patch_for(module.original, &patch, FILE_HEADER_LIMIT, console).map_err(check_failed)?;
+	let image = Xex2::parse(bytes).and_then(|xex| xex.extract_basefile(bytes)).map_err(check_failed)?;
+	let patched_version = patched.xex().map_err(check_failed)?.header.execution_info().map(|info| info.version);
+	if patched.image != image || patched_version != Some(version) {
+		return Err(TitleUpdateError::PatchResult { path: path.to_owned() });
+	}
 
 	Ok(patch)
 }

@@ -16,14 +16,14 @@ impl ExecutableName {
 		const MAX_LEN: usize = 39;
 		const EXTENSION: &str = ".xex";
 
-		let has_stem = name.len() > EXTENSION.len();
-		let has_extension = name
+		let has_stem = name
 			.len()
 			.checked_sub(EXTENSION.len())
-			.and_then(|at| name.get(at..))
-			.is_some_and(|extension| extension.eq_ignore_ascii_case(EXTENSION));
+			.and_then(|at| name.split_at_checked(at))
+			.filter(|(_, extension)| extension.eq_ignore_ascii_case(EXTENSION))
+			.is_some_and(|(stem, _)| stem.trim() == stem && stem.bytes().any(|byte| byte != b'.'));
 		let is_plain = name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-$ ".contains(&byte));
-		if !has_stem || !has_extension || !is_plain || name.len() > MAX_LEN {
+		if !has_stem || !is_plain || name.len() > MAX_LEN {
 			return Err(TitleUpdateError::ExecutableName { name: name.to_owned() });
 		}
 
@@ -111,7 +111,18 @@ mod tests {
 
 	#[test]
 	fn names_the_package_cannot_hold_are_rejected() {
-		for name in ["", ".xex", "default.exe", "disc001/default.xex", "d\u{e9}faut.xex", &format!("{:036}.xex", 0)] {
+		for name in [
+			"",
+			".xex",
+			" .xex",
+			"..xex",
+			" default.xex",
+			"default .xex",
+			"default.exe",
+			"disc001/default.xex",
+			"d\u{e9}faut.xex",
+			&format!("{:036}.xex", 0),
+		] {
 			assert!(ExecutableName::new(name).is_err(), "{name:?}");
 		}
 	}

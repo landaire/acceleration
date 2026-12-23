@@ -4,6 +4,7 @@ use xcontent::XContentError;
 use xenon_types::TitleId;
 use xenon_types::Version;
 
+use crate::executable::Disc;
 use crate::executable::Role;
 use crate::number::UpdateNumber;
 
@@ -17,11 +18,15 @@ pub enum TitleUpdateError {
 	NotTitleExecutable { role: Role },
 	#[error("the {role} executable has no execution info, so its title is not known")]
 	NoExecutionInfo { role: Role },
+	#[error("the {role} executable is of disc {number} of a title on {count} discs")]
+	DiscNumber { role: Role, number: u8, count: u8 },
 	#[error("{name:?} is not the file name of an executable on the console, such as default.xex")]
 	ExecutableName { name: String },
 
 	#[error("the files are of different titles: {:08X} and {:08X}", .original.0, .updated.0)]
 	TitleMismatch { original: TitleId, updated: TitleId },
+	#[error("the original file is of {} and the updated file of {}", disc_name(*.original), disc_name(*.updated))]
+	DiscMismatch { original: Option<Disc>, updated: Option<Disc> },
 	#[error("the updated file has version {updated}, older than the original's {original}; the files may be swapped")]
 	UpdatedIsOlder { original: Version, updated: Version },
 	#[error("the original and the updated file hold the same program")]
@@ -44,6 +49,8 @@ pub enum TitleUpdateError {
 
 	#[error("update {number} has version {version}, which is not newer than the original's {original}")]
 	NumberTooLow { number: UpdateNumber, version: Version, original: Version },
+	#[error("update {number} has version {version}, which is older than the updated file's {updated}")]
+	NumberBelowUpdated { number: UpdateNumber, version: Version, updated: Version },
 	#[error("update {number} has no version after base version {base_version}")]
 	NumberTooHigh { number: UpdateNumber, base_version: Version },
 	#[error("no update number gives a version after the files' that starts from base version {base_version}")]
@@ -53,8 +60,14 @@ pub enum TitleUpdateError {
 	Patch { path: String, report: xex2::error::Report },
 	#[error("the patch {path} does not produce the updated executable: {}", .report.current_context())]
 	PatchCheck { path: String, report: xex2::error::Report },
+	#[error("the patch {path} produces another executable than the updated one")]
+	PatchResult { path: String },
 	#[error("{path} cannot be stored in the package: {source}")]
 	PatchFileName { path: String, source: StfsError },
 	#[error("the package cannot be written: {0}")]
 	Package(#[from] XContentError),
+}
+
+fn disc_name(disc: Option<Disc>) -> String {
+	disc.map_or_else(|| "a title on one disc".to_owned(), |disc| disc.to_string())
 }
