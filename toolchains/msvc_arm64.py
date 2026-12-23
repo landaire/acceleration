@@ -45,6 +45,11 @@ def find_in_path(executable, is_optional=False):
     return Tool(Path(which))
 
 
+def newest(versions):
+    """The highest of dotted version strings, or None."""
+    return max(versions, key=lambda version: [int(part) for part in version.split(".") if part.isdigit()], default=None)
+
+
 def get_ucrt_dir():
     registry = winreg.ConnectRegistry(None, winreg.HKEY_LOCAL_MACHINE)
     key_name = "SOFTWARE\\Microsoft\\Windows Kits\\Installed Roots"
@@ -57,8 +62,7 @@ def get_ucrt_dir():
         if entry.name.startswith("10.") and entry.joinpath("ucrt", "arm64").is_dir()
     ]
 
-    max_version = max(available_versions) if available_versions else None
-    return kits_root, max_version
+    return kits_root, newest(available_versions)
 
 
 def get_sdk10_dir():
@@ -82,8 +86,7 @@ def get_sdk10_dir():
         if entry.joinpath("um", "arm64", "kernel32.lib").is_file()
     ]
 
-    max_version = max(available_versions) if available_versions else None
-    return installation_folder, max_version
+    return installation_folder, newest(available_versions)
 
 
 def find_with_vswhere_exe():
