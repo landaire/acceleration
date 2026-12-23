@@ -137,9 +137,11 @@ fn minimum_library_versions() {
 fn module_version() {
 	let version = Version { major: 1, minor: 2, build: 3, revision: 4 };
 	let source = restricted();
-	let patched = rebuild(&source, |rebuilder| rebuilder.set_version(version));
+	let base_version = Version { revision: 5, ..version };
+	let patched = rebuild(&source, |rebuilder| rebuilder.set_version(version).set_base_version(base_version));
 
-	assert_eq!(verified(&patched).header.execution_info().unwrap().version, version);
+	let info = verified(&patched).header.execution_info().unwrap();
+	assert_eq!((info.version, info.base_version), (version, base_version));
 }
 
 #[test]

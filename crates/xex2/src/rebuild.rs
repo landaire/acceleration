@@ -129,6 +129,13 @@ impl<'a> Rebuilder<'a> {
 		self
 	}
 
+	/// Set the base version in the ExecutionInfo header, which the file must
+	/// have.
+	pub fn set_base_version(mut self, version: xenon_types::Version) -> Self {
+		self.plan.base_version = Some(version);
+		self
+	}
+
 	pub fn set_bounding_path(mut self, path: BoundingPath) -> Self {
 		self.plan.bounding_path = Some(path);
 		self

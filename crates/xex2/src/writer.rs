@@ -254,6 +254,8 @@ pub(crate) struct EditPlan {
 	pub date_range: Option<DateRangeEdit>,
 	/// Module version in the ExecutionInfo optional header.
 	pub version: Option<Version>,
+	/// Base version in the ExecutionInfo optional header.
+	pub base_version: Option<Version>,
 	pub bounding_path: Option<BoundingPath>,
 	pub added_resources: Vec<ResourceEntry>,
 	/// Existing resources (matched by name) to repoint to a new address/size.
@@ -288,6 +290,7 @@ impl EditPlan {
 			&& self.load_address.is_none()
 			&& self.date_range.is_none()
 			&& self.version.is_none()
+			&& self.base_version.is_none()
 			&& self.bounding_path.is_none()
 			&& self.added_resources.is_empty()
 			&& self.replaced_resources.is_empty()
@@ -739,8 +742,9 @@ fn stage_blob_edits(xex: &Xex2, source: &[u8], plan: &EditPlan) -> Result<Vec<Bl
 			b
 		});
 	}
-	if let Some(version) = plan.version {
+	if plan.version.is_some() || plan.base_version.is_some() {
 		const VERSION: std::ops::Range<usize> = 4..8;
+		const BASE_VERSION: std::ops::Range<usize> = 8..12;
 
 		let key = OptionalHeaderKey::ExecutionInfo;
 		let span = xex
@@ -748,7 +752,11 @@ fn stage_blob_edits(xex: &Xex2, source: &[u8], plan: &EditPlan) -> Result<Vec<Bl
 			.optional_header_source_range(source, key)
 			.ok_or_else(|| Xex2Error::MissingOptionalHeader(key as u32).into_report())?;
 		let mut blob = source[span.as_range()].to_vec();
-		blob[VERSION].copy_from_slice(&u32::from(version).to_be_bytes());
+		for (field, version) in [(VERSION, plan.version), (BASE_VERSION, plan.base_version)] {
+			if let Some(version) = version {
+				blob[field].copy_from_slice(&u32::from(version).to_be_bytes());
+			}
+		}
 		edits.push(BlobEdit { offset: span.offset, bytes: blob });
 	}
 	if plan.limits.console_id {
