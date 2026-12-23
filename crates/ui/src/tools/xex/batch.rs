@@ -1115,7 +1115,7 @@ async fn outcome(data: Vec<u8>, name: &str, prepared: &Prepared) -> Outcome {
 			}
 		}
 		Prepared::TitleUpdate(update) => {
-			let patch = match update::read_patch(update, name).await {
+			let patch = match update::read_patch(update, &data, name).await {
 				Ok(patch) => patch,
 				Err(error @ (UpdateError::NoPatch { .. } | UpdateError::Ambiguous { .. })) => {
 					return Outcome::Skipped(error.to_string());

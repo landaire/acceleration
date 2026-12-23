@@ -417,7 +417,7 @@ impl XexTool {
 				self.job_label = "Applying title update";
 				let base_name = file.name();
 				self.job.set(Task::spawn(ctx, async move {
-					let patch = match update::read_patch(&update, &base_name).await {
+					let patch = match update::read_patch(&update, &bytes, &base_name).await {
 						Ok(patch) => patch,
 						Err(error) => return JobResult::Failed(error.to_string()),
 					};
