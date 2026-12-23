@@ -146,12 +146,16 @@ fn parse_spa(spa: &[u8]) -> SpaTitle {
 	let (Some(entry_capacity), Some(entry_count), Some(free_capacity)) = (word(8), word(12), word(16)) else {
 		return SpaTitle::default();
 	};
-	let data_start = HEADER_SIZE + entry_capacity as usize * ENTRY_SIZE + free_capacity as usize * FREE_ENTRY_SIZE;
+	let table_end = (entry_capacity as usize).checked_mul(ENTRY_SIZE).and_then(|len| len.checked_add(HEADER_SIZE));
+	let data_start = (free_capacity as usize)
+		.checked_mul(FREE_ENTRY_SIZE)
+		.and_then(|free| table_end.and_then(|end| end.checked_add(free)));
+	let (Some(table), Some(data_start)) = (table_end.and_then(|end| spa.get(HEADER_SIZE..end)), data_start) else {
+		return SpaTitle::default();
+	};
 
 	let entry = |namespace: u16, id: u64| -> Option<&[u8]> {
-		(0..entry_count.min(entry_capacity) as usize).find_map(|index| {
-			let at = HEADER_SIZE + index * ENTRY_SIZE;
-			let bytes = spa.get(at..at + ENTRY_SIZE)?;
+		table.as_chunks::<ENTRY_SIZE>().0.iter().take(entry_count as usize).find_map(|bytes| {
 			let entry_namespace = u16::from_be_bytes([bytes[0], bytes[1]]);
 			let entry_id = u64::from_be_bytes(bytes[2..10].try_into().expect("eight bytes"));
 			if entry_namespace != namespace || entry_id != id {

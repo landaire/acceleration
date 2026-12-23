@@ -19,6 +19,7 @@ use title_update::ExecutableName;
 use title_update::Role;
 use title_update::TitleUpdateError;
 use title_update::UpdateNumber;
+use xenon_types::TitleId;
 use xex2::header::CompressionType;
 use xex2::header::EncryptionType;
 use xex2::writer::TargetMachine;
@@ -103,7 +104,10 @@ impl Slot {
 		}
 	}
 
+	/// Replaces the file, and drops a file dialog or check still running for the last one.
 	fn give(&mut self, file: FileHandle) {
+		self.picking = TaskSlot::new();
+		self.loading = TaskSlot::new();
 		self.state = SlotState::Loading(file.name());
 		self.pending = Some(file);
 	}
@@ -234,6 +238,8 @@ enum Saved {
 pub struct TitleUpdateTool {
 	id: u64,
 	rows: Vec<Row>,
+	/// The title that the name, number and console below were chosen for.
+	title_id: Option<TitleId>,
 	/// `None` follows the original file.
 	title_name: Option<String>,
 	/// `None` follows the files' versions.
@@ -254,6 +260,7 @@ impl TitleUpdateTool {
 		Self {
 			id: next_id(),
 			rows: vec![Row::new()],
+			title_id: None,
 			title_name: None,
 			number: None,
 			console: None,
@@ -312,10 +319,27 @@ impl TitleUpdateTool {
 	fn problems(&self) -> Vec<String> {
 		let mut problems: Vec<String> = self.rows.iter().filter_map(Row::problem).collect();
 		let originals: Vec<&Executable> = self.rows.iter().filter_map(|row| row.original.executable()).collect();
-		if originals.len() == self.rows.len()
-			&& let Err(error) = title_update::check_original_set(originals.iter().copied())
-		{
-			problems.push(error.to_string());
+		if !originals.is_empty() {
+			let originals = originals.iter().copied();
+			let checked = if originals.len() == self.rows.len() {
+				title_update::check_original_set(originals)
+			} else {
+				title_update::check_same_release(originals)
+			};
+			problems.extend(checked.err().map(|error| error.to_string()));
+		}
+		let mut paths: Vec<String> = Vec::with_capacity(self.rows.len());
+		for row in &self.rows {
+			if let Some(original) = row.original.executable()
+				&& let Ok(name) = ExecutableName::new(&row.name)
+			{
+				let path = title_update::patch_path(original, &name);
+				if paths.iter().any(|other| other.eq_ignore_ascii_case(&path)) {
+					problems.push(TitleUpdateError::DuplicatePatch { path }.to_string());
+				} else {
+					paths.push(path);
+				}
+			}
 		}
 		if !originals.is_empty() && self.rows.iter().all(|row| row.updated.is_empty()) {
 			problems.push("Choose the updated file of the executable you changed".to_owned());
@@ -342,26 +366,43 @@ impl TitleUpdateTool {
 		self.build_error = None;
 	}
 
-	/// Gives each disc of the title a row, and puts the rows in disc order.
-	fn arrange_discs(&mut self) {
-		for row in &mut self.rows {
-			if let Some(original) = row.original.executable() {
-				row.disc = original.disc().map(|disc| disc.number);
-			}
+	/// Follows a change of the chosen files: gives each disc of the title a row, in disc order,
+	/// and drops the choices made for another title.
+	fn follow_files(&mut self) {
+		let title_id = self.first().map(|loaded| loaded.executable.execution_info.title_id);
+		let nothing_chosen = self.rows.iter().all(Row::is_empty);
+		if nothing_chosen || title_id.is_some_and(|title_id| self.title_id != Some(title_id)) {
+			self.title_id = title_id;
+			self.title_name = None;
+			self.number = None;
+			self.console = None;
 		}
 
 		let count = self.first().and_then(|loaded| loaded.executable.disc()).map_or(0, |disc| disc.count);
-		let has_original = self.first().is_some();
-		self.rows.retain(|row| !(has_original && row.is_empty() && !row.extra));
+		for row in &mut self.rows {
+			row.disc = match row.original.executable() {
+				Some(original) => original.disc().map(|disc| disc.number),
+				None => row.disc.filter(|disc| *disc <= count),
+			};
+		}
+		if nothing_chosen {
+			self.rows.truncate(1);
+			for row in &mut self.rows {
+				row.extra = false;
+			}
+			return;
+		}
+
+		let held: Vec<Option<u8>> = self.rows.iter().filter(|row| !row.is_empty()).map(|row| row.disc).collect();
+		// An empty row stays while it waits for its disc.
+		self.rows
+			.retain(|row| !row.is_empty() || row.extra || row.disc.is_some_and(|disc| !held.contains(&Some(disc))));
 		for number in 1..=count {
 			if !self.rows.iter().any(|row| row.disc == Some(number)) {
 				self.rows.push(Row { disc: Some(number), ..Row::new() });
 			}
 		}
 		self.rows.sort_by_key(|row| (row.disc, row.extra));
-		if self.rows.is_empty() {
-			self.rows.push(Row::new());
-		}
 	}
 
 	fn poll(&mut self, ctx: &egui::Context, cx: &mut ToolContext<'_>) {
@@ -380,7 +421,7 @@ impl TitleUpdateTool {
 		}
 		if finished {
 			self.changed();
-			self.arrange_discs();
+			self.follow_files();
 		}
 
 		if let Some(result) = self.building.poll() {
@@ -585,7 +626,7 @@ impl TitleUpdateTool {
 		}
 		if changed {
 			self.changed();
-			self.arrange_discs();
+			self.follow_files();
 		}
 	}
 
@@ -639,7 +680,10 @@ impl TitleUpdateTool {
 							(Console::Devkit, "Development kit"),
 						];
 						for (choice, label) in choices {
-							changed |= ui.radio_value(&mut console, Some(choice), label).changed();
+							if ui.radio_value(&mut console, Some(choice), label).changed() {
+								self.console = console;
+								changed = true;
+							}
 						}
 					});
 				});
@@ -650,7 +694,6 @@ impl TitleUpdateTool {
 			);
 		});
 		if changed {
-			self.console = console;
 			self.changed();
 		}
 	}
@@ -665,6 +708,12 @@ impl TitleUpdateTool {
 			if original.signed_by == TargetMachine::Devkit {
 				warnings.push(format!(
 					"{}: the original is not the game's own file, because it carries a development signature. The update works only where the console holds this same file",
+					row.label()
+				));
+			}
+			if row.updated.executable().is_some_and(|updated| !updated.runs_in_regions_of(original)) {
+				warnings.push(format!(
+					"{}: the updated file allows fewer regions than the original. The game does not start on consoles of the regions it leaves out",
 					row.label()
 				));
 			}
